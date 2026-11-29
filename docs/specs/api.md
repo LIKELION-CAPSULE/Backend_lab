@@ -53,6 +53,8 @@
 | 47 | 대화 | POST | `/api/mates/{mateId}/conversation/reset` | 대화 초기화 |
 | 48 | 온보딩 | GET | `/api/login-mates` | 로그인 화면 메이트 |
 | 49 | 인증 | POST | `/api/auth/social/KAKAO/signup` | 카카오 가입 완료 |
+| 50 | 연결 | GET | `/api/mates/{mateId}/episodes` | 에피소드 목록 |
+| 51 | 연결 | PUT | `/api/mates/{mateId}/episode` | 에피소드 고르기 |
 
 순서 15는 노션에 없음 (번호 비어 있음). 본문의 순서는 대체로 번호순이고, 49는 6 바로 뒤에 있다.
 
@@ -1130,7 +1132,8 @@ H02에서 아바타를 저장하면 `onboardingRequired`가 false가 되고 H03 
 | characters | Array | 이번에 말하는 캐릭터만 (1:1 룸이면 1개) |
 | characters[].characterId | Long | 캐릭터 id |
 | characters[].content | String | 말풍선 대사 (한두 문장) |
-| characters[].emotion | String | 대사의 표정 이름. **목록은 캐릭터 설정(`character_profiles.expressions`)이 정한다** (말포이: `삐짐` · `행복`(함박웃음) · `경멸` · `하품` · `화남` · `웃음` · `수줍음` · `집중`, 승희 확정 2026-11-05). LLM은 대사만 쓰고, 대사가 다 만들어진 뒤 결정 모델(Jev)이 대사를 보고 이 목록 중 하나를 고른다(보기마다 언제 쓰는지는 `character_profiles.expression_guide`). 그래서 목록 밖 값은 나오지 않는다. 결정이 늦거나(1.5초) 실패하면 null(표정을 바꾸지 않음) (2026-11-06). 말포이 동작(모션)은 숨쉬기 같은 기본 동작뿐이라 `motion`은 보통 null. 설정이 없는 캐릭터는 공통 후보(`HAPPY` · `SHY` · `ANGRY` · `SAD` · `SURPRISED` · `NEUTRAL`). ⚠️ 고정 대사(`fallback: true`)일 때 값은 확정 필요 (지금 구현은 null) |
+| characters[].narration | String | 말풍선 위 지문 (20 `narration`과 같음, 2026-11-29). 미리 쓴 대사(`fallback` 포함)는 null |
+| characters[].emotion | String | 대사의 표정 이름. **목록은 캐릭터 설정(`character_profiles.expressions`)이 정한다** (채린: `기본` · `웃음` · `짜증` · `부끄러움`, 서도현: `기본` · `옅은 미소` · `어이없음` · `멋쩍음`, 2026-11-29. 단계별 해금 없음). 메이트(에피소드가 있는 캐릭터)는 답의 `표정:` 줄이 고르고, 목록 밖이면 결정 모델(Jev)이 대사를 보고 고른다(2026-11-29). 그 밖의 캐릭터는 대사가 다 만들어진 뒤 결정 모델이 고른다(보기마다 언제 쓰는지는 `character_profiles.expression_guide`). 그래서 목록 밖 값은 나오지 않는다. 결정이 늦거나(1.5초) 실패하면 null(표정을 바꾸지 않음) (2026-11-06). 말포이 동작(모션)은 숨쉬기 같은 기본 동작뿐이라 `motion`은 보통 null. 설정이 없는 캐릭터는 공통 후보(`HAPPY` · `SHY` · `ANGRY` · `SAD` · `SURPRISED` · `NEUTRAL`). ⚠️ 고정 대사(`fallback: true`)일 때 값은 확정 필요 (지금 구현은 null) |
 | characters[].motion | Object | `group`, `file` — 감정에 맞는 모션 (없으면 null → 18 동작 유지) |
 | characters[].expression | Object | `name`, `file` — 감정에 맞는 표정 (없으면 null) |
 | characters[].fallback | Boolean | LLM 7초 초과로 고정 대사를 썼는지 |
@@ -1243,6 +1246,7 @@ H02에서 아바타를 저장하면 `onboardingRequired`가 false가 되고 H03 
 | requestId | String | 요청 id 그대로 (늦게 온 답 걸러내기) |
 | characterId | Long | 요청의 `characterId` 그대로 |
 | content · emotion · motion · expression · fallback · audioBase64 | | 19번 `characters[]` 한 칸과 같음 |
+| narration | String | 말풍선 **위에** 보여 줄 지문 (제타처럼 짧은 서술: 동작 · 소리 · 시선 · 속마음). 캐릭터 모습 · 표정 · 배경 · 의상은 화면이 보여 주므로 지문에 쓰지 않는다. 음성으로 읽지 않는다. 대체 대사 · 안전 경고 · 지문 없는 답은 null (2026-11-29) |
 | affinity | Object | 이 대화로 바뀐 호감도: `delta`(0이면 변화 없음), `points`, `stage` · `stageName`, `level`, `levelUp`(옛 필드). 필드는 18번 `affinity`와 같음. `fallback`이면 `delta` 0 |
 | mode | String | 이 답장에 쓴 대화 모드 (`BASIC` · `ADVANCED`) |
 | charged | Integer | 이번에 깎인 크레딧 (기본 0 · 고급 30). `fallback`이면 0 |
@@ -1286,7 +1290,8 @@ H02에서 아바타를 저장하면 `onboardingRequired`가 false가 되고 H03 
   "requestId": "9c3a...",
   "characterId": 1,
   "content": "갑자기 그런 말 하지 마. …집중 깨져.",
-  "emotion": "수줍음",
+  "narration": "펜이 손에서 미끄러져 책상 위로 굴러간다. 줍는 척 고개를 숙인다.",
+  "emotion": "부끄러움",
   "motion": null,
   "expression": { "name": "수줍음", "file": "exp/expression7.exp3.json" },
   "affinity": { "delta": 2, "points": 52, "stage": 2, "stageName": "친한 사이", "level": 1, "levelUp": false },
@@ -1320,6 +1325,8 @@ H02에서 아바타를 저장하면 `onboardingRequired`가 false가 되고 H03 
 - 확정 필요: 메이트별 배경 목록 · 이미지 · `guide` 문구, 너무 자주 바뀌지 않게 할 규칙(예: 몇 턴 안에는 다시 안 바꿈) (J-18)
 
 #### 서버가 하는 일
+
+> 2026-11-29 메이트(채린 · 서도현, 에피소드가 있는 캐릭터)는 아래 2 · 3 대신: 답장 전 결정 모델 없이 코드가 기억 · 로어북 카드를 키워드로 고르고, LLM 한 번이 `표정 / 지문 / 말` 세 줄로 답한다(표정 = `emotion`, 지문 = `narration`, 말 = `content`). 장면 · 말투는 이 연결에 고정한 에피소드(51), 이번 연결 대화는 최근 30개. 옛 호감도 점수(5)는 매기지 않는다. 아래는 에피소드가 없는 캐릭터의 흐름
 
 1. 사용자 메시지 저장 (`chat_messages`)
 2. 결정 모델: 캐릭터가 아는 사실(최대 20개) + "선택 안 함" 중 이번 말에 꺼낼 사실 하나를 고름 (1.5초 안에 못 고르면 선택 안 함)
@@ -1469,7 +1476,7 @@ H02에서 아바타를 저장하면 `onboardingRequired`가 false가 되고 H03 
 | relation | Object | 친밀도 (5단계 · 2026-11-23): `stageBefore` · `stageAfter`(1~5) · `stageName`(끝난 뒤 단계 이름, 메이트마다 다름) · `stageUp` · `creditedSeconds`(이번에 인정된 시간) · `nextStageSeconds`(다음 단계까지 남은 인정 시간, 5단계면 null) · `stageProgress`(지금 단계 안에서 얼마나 왔는지 0~100, 5단계면 100. SCR-21 친밀도 막대, 2026-11-24 (화면 대조)) · `unlocked[]`(이번에 열린 것 `type`(EXPRESSION · VOICE_LINE) · `title` · `unlockStage` · `expressionName` · `assetUrl`) |
 | referralReward | Object | 이 연결로 초대 보상(받은 사람 몫)을 받았으면 `{ "amount": 1000 }`, 아니면 null (8단계 · 2026-11-23) |
 | betaFeedbackAvailable | Boolean | 오늘(오전 5시 기준) 베타 평가(42 `RATING`)를 아직 안 했으면 true → 연결 기록 위에 평가 카드 (SCR-55, 2026-11-23) |
-| closingLine | String | 완료 대사 (리포트 · 카드 공용). 캐릭터 설정에 완료 대사(`character_lines` CLOSING)가 있으면 지금 관계 단계의 그 문장(PM: 말포이는 고정. 단계별 문장은 확정 필요), 없으면 AI. 직접 끝냈는데 목표 시간의 절반도 못 채웠으면 공부 포기 대사(GIVE_UP, 임시 J-15, 문구 확정 필요). 기준 시간은 공부 시간 `studySeconds`(자리 지킴 + 자리 비움, 쉬는 시간 제외)로 확정, 목표 시간을 정하지 않은 세션은 포기로 보지 않음 (절반 · 직접 끝냄 조건은 확정 필요) |
+| closingLine | String | 완료 대사 (리포트 · 카드 공용). 캐릭터 설정에 완료 대사(`character_lines` CLOSING)가 있으면 지금 관계 단계의 그 문장(PM: 말포이는 고정. 단계별 문장은 확정 필요), 없으면 AI. (공부 포기 대사 GIVE_UP은 2026-11-23 목표 시간이 없어져 나오지 않고, 2026-11-29 코드에서도 지움) |
 
 > 2026-11-04 (호감도 최종안): 공부 시간은 호감도를 올리지 않고 레벨에만 씀. 레벨 = 자리 지킴 60분당 1 (임시, PM 확인 필요)
 
@@ -1762,11 +1769,11 @@ json
 
 | 이벤트 | 몇 번 | data |
 | --- | --- | --- |
-| `reply` | 0번 이상 | `{"content": "지금까지 만들어진 답장"}`. **지금까지의 글 전체**(조각이 아님). 받을 때마다 말풍선 글을 이 값으로 바꿈 |
+| `reply` | 0번 이상 | `{"content": "지금까지 만들어진 답장", "narration": "지금까지의 지문"}`. 둘 다 **지금까지의 글 전체**(조각이 아님). 받을 때마다 말풍선 글 · 지문을 이 값으로 바꿈. 지문이 먼저 와서 처음 몇 번은 `content`가 `""`일 수 있음. `narration`은 20 `narration`과 같고 없으면 null (2026-11-29) |
 | `audio` | 0번 이상 | 음성 조각 `{"seq": 0, "format": "mp3", "data": "<base64>"}`. `seq` 순서대로 이어 붙여 재생. `reply` · `done` 사이사이와 `done` 뒤에도 옴 (2026-11-24) |
 | `audio_end` | 0 또는 1번, 맨 마지막 | `{"chunks": 12, "complete": true}`. 음성이 켜진 턴(`done.voice` true)에만. `complete` false면 음성이 중간에 끊김 (글은 `done` 그대로) |
 | `done` | 1번 (음성이 켜진 턴은 뒤에 `audio` · `audio_end`가 더 옴) | 20번 응답과 같은 JSON. `content`가 최종 답장이라 말풍선을 이 값으로 확정 (마지막 `reply`와 조금 다를 수 있음: 앞뒤 공백 · 따옴표 정리). 표정 · 호감도 · 배경(`background`, 2026-11-23)도 여기서 |
-| `error` | `done` 대신 1번 | 공통 에러 모양 `{"success": false, "code", "message", "detail"}`. 스트림을 연 뒤에 생긴 오류만 (예: 답하는 사이 공부가 끝남 → `CONNECTION_ENDED`) |
+| `error` | `done` 대신 1번 | 공통 에러 모양 `{"success": false, "code", "message", "detail"}`. 스트림을 연 뒤에 생긴 오류만 (예: 답하는 사이 연결이 끝남 → `CONNECTION_ENDED`) |
 
 ```
 event: reply
@@ -1980,7 +1987,7 @@ data: {"chunks":2,"complete":true}
 
 | 이름 | 타입 | 설명 |
 | --- | --- | --- |
-| messages | Array | 최신순. `requestId`(사용자 말과 그 답장이 같은 값) · `sender`(`USER` · `MATE`) · `content` · `inputType` · `rating` · `createdAt` · `connectionId` |
+| messages | Array | 최신순. `requestId`(사용자 말과 그 답장이 같은 값) · `sender`(`USER` · `MATE`) · `content` · `narration`(메이트 답장의 지문, 20과 같음. 사용자 말은 null, 2026-11-29) · `inputType` · `rating` · `createdAt` · `connectionId` |
 | nextCursor | String | 더 이전 대화가 있으면 다음 요청에 넣는 값. 없으면 null |
 
 - `inputType`(TEXT · QUICK · VOICE): 사용자 말에만 있음(메이트 답장은 null). 2026-11-23 전에 저장된 말은 null
@@ -1990,8 +1997,8 @@ data: {"chunks":2,"complete":true}
 ```json
 {
   "messages": [
-    { "requestId": "7c1e2f0a-...", "sender": "MATE", "content": "또 마감이야? 끝나면 나한테 자랑해.", "inputType": null, "rating": null, "createdAt": "2026-12-01T12:10:02Z", "connectionId": 812 },
-    { "requestId": "7c1e2f0a-...", "sender": "USER", "content": "오늘 마감 있어서 좀 바빠", "inputType": null, "rating": null, "createdAt": "2026-12-01T12:10:00Z", "connectionId": 812 }
+    { "requestId": "7c1e2f0a-...", "sender": "MATE", "content": "또 마감이야? 끝나면 나한테 자랑해.", "narration": "화면 너머로 작게 한숨 쉬는 소리가 들린다.", "inputType": null, "rating": null, "createdAt": "2026-12-01T12:10:02Z", "connectionId": 812 },
+    { "requestId": "7c1e2f0a-...", "sender": "USER", "content": "오늘 마감 있어서 좀 바빠", "narration": null, "inputType": null, "rating": null, "createdAt": "2026-12-01T12:10:00Z", "connectionId": 812 }
   ],
   "nextCursor": "1042"
 }
@@ -2479,6 +2486,58 @@ data: {"chunks":2,"complete":true}
 
 - 메시지는 지우지 않고 가린다(`hidden_at`, 신고 41과 같음): 대화방(32) · 다음 답장의 이전 대화에서 빠짐. 친밀도 · 호감도 · 해금 · 크레딧은 그대로
 - 안전 정지(403 CHAT_SUSPENDED)는 풀리지 않음
+
+## 50. GET /api/mates/{mateId}/episodes — 에피소드 목록
+- 분류: 연결
+- 설명: 이 메이트의 장면(에피소드) 목록 · 열렸는지 · 다음 연결에서 쓸 장면. 장면은 친밀도 단계로 열리고, 다 열리면 고를 수 있다(51)
+- 백엔드: 2026-11-28 (ADR 0039)
+
+> 2026-11-28: 추가. 결정(E-1): 해금은 친밀도 단계, 다 열린 뒤에는 자유롭게 이동. 확정 필요(E-3 · E-5): 고르는 화면 · 새 장면이 열렸을 때 알리는 방법은 프론트 · 기획
+
+- 테이블: `character_profiles.episodes` · `mate_episode_choices` · 인증: 필요
+
+#### 🛬 Response
+
+| 이름 | 타입 | 설명 |
+| --- | --- | --- |
+| current | String | 다음 연결에서 쓸 장면 코드. 다 열렸고 고른 게 있으면 그것, 아니면 열린 것 중 마지막. 에피소드가 없는 메이트면 null. 지금 연결 중인 장면과 다를 수 있다(장면은 연결마다 처음 정한 값으로 끝까지 간다, 2026-11-29) |
+| selectable | Boolean | 고를 수 있는지 (에피소드가 다 열렸을 때만 true) |
+| stage | Integer | 지금 친밀도 단계 1~5 (37과 같은 값) |
+| episodes | Array | 파일 순서. 없으면 `[]` |
+| episodes[].code · title | String | 장면 코드(`EP01`) · 이름 |
+| episodes[].unlockStage | Integer | 이 친밀도 단계부터 열림 |
+| episodes[].unlocked | Boolean | 지금 열렸는지 |
+
+```json
+{ "current": "EP03", "selectable": false, "stage": 3,
+  "episodes": [ { "code": "EP01", "title": "노을 진 방과 후 교실", "unlockStage": 1, "unlocked": true },
+                { "code": "EP04", "title": "불 켜진 학교 도서관", "unlockStage": 4, "unlocked": false } ] }
+```
+
+> ✅ **200 OK** · ❌ **404** MATE_NOT_FOUND
+
+## 51. PUT /api/mates/{mateId}/episode — 에피소드 고르기
+- 분류: 연결
+- 설명: 장면이 다 열린 뒤 다음에 쓸 장면을 고른다. **다음 연결부터** 그 장면 (지금 연결은 처음 정한 장면 그대로)
+- 백엔드: 2026-11-28 (ADR 0039)
+
+> 2026-11-28: 추가 (E-1 '다 해금된 이후에는 자유롭게 이동')
+>
+> 2026-11-29: 장면은 연결 단위로 고정. 연결에서 처음 말할 때(인사 · 첫 답장) 정하고 끝날 때까지 그대로라, 친밀도가 오르거나 여기서 새로 골라도 다음 접속부터 바뀐다 (`mate_connection_episodes`)
+
+- 테이블: `mate_episode_choices` · `mate_connection_episodes` · 인증: 필요
+
+#### 🛫 Request
+
+| 이름 | 타입 | 필수 | 설명 |
+| --- | --- | --- | --- |
+| code | String | ✅ | 장면 코드 (50의 `episodes[].code`) |
+
+#### 🛬 Response
+
+50과 같은 모양 (`current`가 고른 장면)
+
+> ✅ **200 OK** · ❌ **404** MATE_NOT_FOUND · EPISODE_NOT_FOUND (없는 코드) · **409** EPISODE_LOCKED (아직 다 열리지 않음)
 
 ## 48. GET /api/login-mates — 로그인 화면 메이트
 - 분류: 온보딩
