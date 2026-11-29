@@ -14,7 +14,7 @@ public final class CreditTypes {
      * @param attendanceExpiresAt 출석분이 사라지는 시각 (다음 오전 5시)
      * @param low 100 미만
      * @param exhausted 0
-     * @param attendanceGrantedNow 이 요청에서 오늘 출석분을 방금 지급했으면 true (SCR-39 출석 토스트, 2026-11-23)
+     * @param attendanceGrantedNow 이 요청에서 오늘 출석분을 방금 지급했으면 true (SCR-39 출석 토스트, 2026-11-23). 지금은 53 응답에서만
      */
     public record Credits(
             int todayRemaining,

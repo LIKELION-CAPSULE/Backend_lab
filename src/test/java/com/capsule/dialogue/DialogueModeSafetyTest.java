@@ -111,8 +111,9 @@ class DialogueModeSafetyTest {
     long sessionId;
 
     @BeforeEach
-    void setUp() {
+    void setUp() throws Exception {
         userId = newUser();
+        checkIn();
         sessionId = jdbc.queryForObject(
                 "INSERT INTO connections (user_id, character_id) VALUES (?, 1) RETURNING id", Long.class, userId);
         when(sessionQuery.find(sessionId))
@@ -124,6 +125,12 @@ class DialogueModeSafetyTest {
         when(reactionQuery.pick(anyLong(), anyString(), any())).thenReturn(Reaction.NONE);
         when(relationQuery.view(anyLong(), eq(CHARACTER_ID)))
                 .thenReturn(new RelationView(CHARACTER_ID, 1, "단계1", 80, 0, null, 1, "단계1", 0, 3600));
+    }
+
+    /** 오늘 출석분 1,500 받기 (53 버튼. 크레딧 조회는 출석분을 주지 않는다) */
+    private void checkIn() throws Exception {
+        mvc.perform(post("/api/attendance/check-in").with(jwt().jwt(j -> j.subject(String.valueOf(userId)))))
+                .andExpect(status().isCreated());
     }
 
     // --- 대화 모드 · 크레딧 (20 · 28, 33 '크레딧 규칙') ---
@@ -172,7 +179,7 @@ class DialogueModeSafetyTest {
 
     @Test
     void advancedModeWithoutEnoughCreditsIsRejectedAndSavesNothing() throws Exception {
-        send(UUID.randomUUID(), "처음", "TEXT", "ADVANCED").andExpect(status().isOk()); // 출석분 지급 + 30
+        send(UUID.randomUUID(), "처음", "TEXT", "ADVANCED").andExpect(status().isOk()); // 30 차감
         jdbc.update("UPDATE credit_grants SET remaining = least(remaining, 29) WHERE user_id = ?", userId);
         clearInvocations();
 
@@ -270,7 +277,7 @@ class DialogueModeSafetyTest {
 
         jdbc.update("UPDATE users SET settings = '{}'::jsonb WHERE id = ?", userId);
         send(UUID.randomUUID(), "처음", "TEXT", null).andExpect(status().isOk());
-        streamed(UUID.randomUUID(), "출석 지급", "ADVANCED", false); // 출석분 지급 (1,500 − 30)
+        streamed(UUID.randomUUID(), "처음", "ADVANCED", false); // 1,500 − 30
         jdbc.update("UPDATE credit_grants SET remaining = 19 WHERE user_id = ?", userId);
         // 보이스 20보다 적으면 에러가 아니라 글만 (그 기능만 멈춤)
         assertThat(streamed(UUID.randomUUID(), "안녕", null, true))
@@ -310,7 +317,7 @@ class DialogueModeSafetyTest {
 
     @Test
     void creditsShortAfterVoiceStartedChargeOnlyWhatIsLeftAndResendMatches() throws Exception {
-        send(UUID.randomUUID(), "처음", "TEXT", "ADVANCED").andExpect(status().isOk()); // 출석분 지급 + 30
+        send(UUID.randomUUID(), "처음", "TEXT", "ADVANCED").andExpect(status().isOk()); // 30 차감
         // 음성을 켠 뒤 LLM이 답하는 사이 다른 요청이 써서 35만 남음: 고급+보이스 50은 안 되고 고급 30만
         doAnswer(inv -> {
                     if (inv.getArgument(0) == LlmPurpose.CHAT)
@@ -344,7 +351,7 @@ class DialogueModeSafetyTest {
 
     @Test
     void creditsRunningOutWhileAnsweringRollsBackTo409() throws Exception {
-        send(UUID.randomUUID(), "처음", "TEXT", "ADVANCED").andExpect(status().isOk()); // 출석분 지급 + 30
+        send(UUID.randomUUID(), "처음", "TEXT", "ADVANCED").andExpect(status().isOk()); // 30 차감
         // 잔액을 본 뒤 LLM이 답하는 사이 다른 요청이 크레딧을 다 썼다
         doAnswer(inv -> {
                     if (inv.getArgument(0) == LlmPurpose.CHAT)
@@ -371,8 +378,9 @@ class DialogueModeSafetyTest {
                 .andExpect(jsonPath("$.data.mode").value("BASIC"))
                 .andExpect(jsonPath("$.data.charged").value(0))
                 .andExpect(jsonPath("$.data.credits").value(nullValue()));
-        assertThat(jdbc.queryForObject("SELECT count(*) FROM credit_grants WHERE user_id = ?", Integer.class, userId))
-                .isZero(); // 보지도 않았다 (출석 지급도 없음)
+        assertThat(jdbc.queryForObject(
+                        "SELECT count(*) FROM credit_ledger WHERE user_id = ? AND type = 'USE'", Integer.class, userId))
+                .isZero(); // 깎지 않았다
         assertThat(jdbc.queryForObject(
                         "SELECT input_type FROM chat_messages WHERE request_id = ? AND sender = 'USER'",
                         String.class,

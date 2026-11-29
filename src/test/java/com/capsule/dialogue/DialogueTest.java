@@ -189,6 +189,9 @@ class DialogueTest {
                         new MotionRef("TapBody", "motions/wave.motion3.json"),
                         new ExpressionRef("웃음", "exp/smile.exp3.json")));
         UUID requestId = UUID.randomUUID();
+        // 보이스 20을 낼 출석분 (53 버튼. 크레딧 조회는 출석분을 주지 않는다)
+        mvc.perform(post("/api/attendance/check-in").with(jwt().jwt(j -> j.subject(String.valueOf(userId)))))
+                .andExpect(status().isCreated());
 
         react(10, "{\"requestId\":\"" + requestId + "\",\"tts\":true}")
                 .andExpect(status().isOk())
