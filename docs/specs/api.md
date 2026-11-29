@@ -600,7 +600,7 @@
 | H02 헤어 · 의상 · 외모 · 배경 탭, '헤어 1~8' | 목업 (API 없음) |
 | H02 '카메라를 끄면 이 아바타가 보여요' (연결 중 내 캠 타일은 영상 대신 이 아바타) | 같은 모델을 연결 화면 내 캠 타일에서 씀 |
 
-> ⚠️ 기획 (2026-11-05): 카메라를 켜도 H07 내 칸에는 영상 대신 아바타를 보여주고, 아바타가 사용자 동작(고개 돌림 · 하품 · 졸음 · 손 흔들기)을 따라 한다. **따라 하기는 프론트가 카메라 감지 결과로 직접** 한다 (서버 API 없음, 18 '규칙' 참고)
+> ⚠️ 기획 (2026-11-05): 카메라를 켜도 연결 화면 내 캠 타일에는 영상 대신 아바타를 보여주고, 아바타가 사용자 동작(고개 돌림 · 하품 · 졸음 · 손 흔들기)을 따라 한다. **따라 하기는 프론트가 카메라 감지 결과로 직접** 한다 (서버 API 없음, 18 '규칙' 참고)
 
 - 아바타 모델 조건: 얼굴 트래킹용 표준 파라미터(`ParamAngleX` · `ParamAngleY` · `ParamAngleZ` · `ParamEyeLOpen` · `ParamEyeROpen` · `ParamMouthOpenY`)가 있어야 함. 손을 따라 하려면 팔 · 손목 파라미터가 있는 모델이고 상반신에 손이 보이는 구도여야 함 (예: Live2D 공식 샘플 Haru · Chitose. 2D 모델이라 팔이 움직이는 범위는 모델이 정한 만큼). 없으면 손은 따라 하지 않음 (확정 필요)
 
@@ -926,7 +926,7 @@ H02에서 아바타를 저장하면 `onboardingRequired`가 false가 되고 H03 
 - 설명: 카메라 상태(얼굴 보임 · 자리 비움 · 복귀)와 말 걸기 타이머를 1건씩 전송 → 저장 → eventId + 메이트 반응(표정)
 - 와이어프레임: 연결 화면 카메라 인식 · 말 걸기 빈도
 
-> 2026-11-23 (12/1 베타 4단계): **이벤트 4종으로 바꿈** `PRESENT` · `AWAY` · `RETURN` · `IDLE_TALK` (쉬는 시간 · 동작 이벤트 삭제). 응답은 `{eventId, reaction}`, 호감도는 이벤트로 바뀌지 않음(친밀도는 함께한 시간으로). 대사(`line`)는 아직 19번으로. 아래 '이벤트 8종' 이후 옛 내용은 참고로만 남김 (실제 규칙은 바로 아래 '베타 이벤트')
+> 2026-11-23 (12/1 베타 4단계): **이벤트 4종으로 바꿈** `PRESENT` · `AWAY` · `RETURN` · `IDLE_TALK` (쉬는 시간 · 동작 이벤트 삭제). 응답은 `{eventId, reaction}`, 호감도는 이벤트로 바뀌지 않음(친밀도는 함께한 시간으로). 대사(`line`)는 아직 19번으로. 옛 이벤트 8종 내용은 2026-11-29에 지움 (규칙은 바로 아래 '베타 이벤트')
 
 #### 베타 이벤트 (2026-11-23)
 
@@ -1414,7 +1414,7 @@ json
 {  "connectionId": 512,  "startedAt": "2026-11-07T05:00:02Z", "endedAt": "2026-11-07T06:05:10Z", "endType": "NORMAL",  "connectedSeconds": 3300, "presentSeconds": 2880, "awaySeconds": 300, "messageCount": 18,  "returnCount": 2,  "mate": { "id": 1, "name": "채린", "illustrationUrl": "https://cdn.../chaerin/full.png", "myRole": "같은 반 친구" },  "relation": { "stageBefore": 2, "stageAfter": 3, "stageName": "친구", "stageUp": true, "creditedSeconds": 2880, "nextStageSeconds": 36000, "unlocked": [ { "type": "EXPRESSION", "title": "수줍은 웃음", "unlockStage": 3, "expressionName": "shy", "assetUrl": null } ] },  "closingLine": "내일도 늦으면 딸기우유 쏘는 거다. …조심히 가.",  "referralReward": null}
 ```
 
-> ✅ **200 OK** (이미 끝난 세션도 200 + 같은 결과)
+> ✅ **200 OK** (이미 끝난 연결도 200 + 같은 결과)
 
 > ❌ **400** INVALID_CONNECTION_TIME (21과 같은 검사) · INVALID_REQUEST (모르는 `endType`) · **404** CONNECTION_NOT_FOUND
 
@@ -1616,7 +1616,7 @@ json
 
 | 화면 요소 | 이 API가 하는 일 |
 | --- | --- |
-| 마이페이지 '회원 탈퇴' (추가 필요) | 확인 창("대화 기억과 일정이 모두 지워져요") → 이 API → H01 |
+| 마이페이지 '회원 탈퇴' (추가 필요) | 확인 창("메이트와의 대화 · 기억이 모두 지워져요") → 이 API → H01 |
 
 > ⚠️ 현재 와이어프레임에 탈퇴 진입점과 확인 창이 없음 (H03 '마이페이지'가 목업). 추가 필요
 
@@ -1632,7 +1632,7 @@ json
 
 > ✅ **204 No Content** · 리프레시 토큰 쿠키를 비움 → 프론트는 토큰을 버리고 H01로. 이미 탈퇴한 계정이어도 204
 
-> ❌ **409** CONNECTION_IN_PROGRESS (진행 중 세션이 있음. "공부를 끝낸 뒤 탈퇴할 수 있어요" → 세션 이어하기 후 종료)
+> ❌ **409** CONNECTION_IN_PROGRESS (진행 중 연결이 있음. "연결을 끊은 뒤 탈퇴할 수 있어요" → 이어하기 후 연결 끊기)
 
 #### 서버가 하는 일 (한 트랜잭션)
 
@@ -1730,7 +1730,7 @@ data: {"requestId":"9c3a...","characterId":4,"content":"딸기우유? …사 오
 
 ```
 event: reply
-data: {"content":"알지."}
+data: {"content":"딸기우유?","narration":"창밖을 보던 고개가 천천히 돌아온다."}
 
 event: audio
 data: {"seq":0,"format":"mp3","data":"SUQzBAAAAA..."}
