@@ -815,13 +815,15 @@ H02에서 아바타를 저장하면 `onboardingRequired`가 false가 되고 H03 
 | serverTime | String | 서버 시각 (타이머 보정) |
 | firstMeet | Boolean | 이 메이트와 처음 연결이면 true (SCR-49 첫 만남) |
 | relation | Object | 친밀도 `stage`(1~5) · `stageName` (상단 바, 5단계 · 2026-11-23) |
-| greeting | Object | 인사 반응 `trigger`(`GREETING`) · `intensity`(null) · `line` · `expression` · `audio`. `line`은 대사 생성 전이라 지금은 null, `expression`은 반응표의 표정 이름 (없으면 null), `audio`는 음성 단계 전이라 null |
+| greeting | Object | 인사 반응 `trigger`(`GREETING`) · `intensity`(null) · `line` · `expression` · `audio`. `line`은 메이트의 첫마디: 이 연결 장면의 '최초 연결 시' 미리 쓴 대사(캐릭터 설정 `character_lines` GREETING 중 그 장면이 열리는 단계 묶음, 연결마다 돌려 씀. 에피소드가 없는 메이트는 친밀도 단계 묶음). 대사가 없으면 null. 프론트는 연결 화면 말풍선에 띄운다. 대화 기록(32)에는 남지 않는다(19 상태 반응과 같음). `expression`은 대사에 붙은 표정이 있으면 그 표정, 없으면 반응표의 GREETING 표정 (둘 다 없으면 null). `audio`는 null (2026-11-30) |
 | minorRemainingSeconds | Integer | 만 19세 미만이면 오늘(오전 5시 기준) 남은 연결 시간(초), 아니면 null |
 | credits | Object | 상단 바 '오늘 남은 크레딧' (33의 `Credits`, 7단계 · 2026-11-23) |
 | backgrounds | Array | 이 메이트의 배경 전체 `code` · `name` · `imageUrl` (정렬 순서). 프론트가 미리 받아 두고 20 · 28의 `background`가 오면 바꿈. 배경이 없는 메이트면 빈 배열 |
 | background | String | 지금 배경 `code`. 에피소드에 배경이 붙은 메이트(채린 · 서도현)는 이 연결에 고정한 에피소드의 배경, 아니면 메이트 기본 배경. 배경이 없는 메이트면 null |
 | episode | String | 이 연결의 장면(에피소드) 코드(`EP01`). 연결이 끝날 때까지 그대로. 에피소드가 없는 메이트면 null (2026-11-29) |
 | outfit | Object | 이 장면의 의상 `code` · `name` · `imageUrl`(의상 그림, 없으면 null). 의상에 Live2D 모델이 등록돼 있으면 `mate`의 모델 칸(`format` · `modelJsonUrl` · … · `reactionsUrl`)이 그 의상 모델이다. 의상이 없는 메이트 · 장면이면 null (2026-11-29). **Aliving2D 모델(`format` `ALIVING2D_V2`)은 모델 하나 안에서 갈아입는다**: 플레이어 `player.outfits`에서 `label`이 `outfit.code`와 같은 의상을 찾아 `setOutfit(name)`, 없거나 `outfit`이 null이면 `setOutfit('default')` (2026-11-29 ADR 0041 추가) |
+
+> 2026-11-30: `greeting.line`에 메이트 첫마디(그 장면의 '최초 연결 시' 미리 쓴 대사)를 넣음 (옛: 늘 null이라 연결해도 메이트가 먼저 말하지 않았음)
 
 > 2026-11-29 (에피소드 배경 · 의상, ADR 0041): 장면(에피소드)을 연결 시작에서 정한다(옛: 처음 말할 때). 에피소드에 배경이 붙어 있으면 `background`가 그 배경이고, 연결이 끝날 때까지 바뀌지 않는다(20 '배경'). 의상도 장면을 따라 `outfit`으로, 의상 모델이 있으면 `mate` 모델이 바뀐다. 장면 · 배경 · 의상은 다음 연결에서 바뀐다(친밀도가 올랐거나 51로 골랐으면)
 
@@ -841,7 +843,7 @@ H02에서 아바타를 저장하면 `onboardingRequired`가 false가 되고 H03 
   "serverTime": "2026-11-07T05:00:02Z",
   "firstMeet": false,
   "relation": { "stage": 3, "stageName": "친구" },
-  "greeting": { "trigger": "GREETING", "intensity": null, "line": null, "expression": "웃음", "audio": null },
+  "greeting": { "trigger": "GREETING", "intensity": null, "line": "…왔냐. 늦었잖아. 빨리 앉기나 해.", "expression": null, "audio": null },
   "minorRemainingSeconds": null,
   "credits": { "todayRemaining": 1320, "attendanceRemaining": 1320, "attendanceExpiresAt": "2026-11-07T20:00:00Z", "inviteBalance": 0, "low": false, "exhausted": false },
   "backgrounds": [
