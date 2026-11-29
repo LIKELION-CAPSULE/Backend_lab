@@ -758,7 +758,7 @@ H02에서 아바타를 저장하면 `onboardingRequired`가 false가 되고 H03 
 - 프론트: 삭제
 
 ## 16. POST /api/connections — 연결 시작
-- 분류: 공부 세션
+- 분류: 연결
 - 설명: 메이트 1명과 연결 생성 + 메이트 · 내 아바타 모델
 - 와이어프레임: H06 시작하기 → H07
 - 노션: https://app.notion.com/p/515b9a07e59282da86b901b17c7c86fc
@@ -853,8 +853,8 @@ H02에서 아바타를 저장하면 `onboardingRequired`가 false가 되고 H03 
 - 청소년 남은 시간 = 3시간 − (오늘 끝난 연결의 연결 시간 합 + 진행 중 연결의 마지막 heartbeat 연결 시간)
 
 ## 17. POST /api/connections/{connectionId}/resume — 연결 이어하기
-- 분류: 공부 세션
-- 설명: 비정상 종료된 세션 이어하기. 끊긴 구간은 자동 휴식 처리
+- 분류: 연결
+- 설명: 비정상으로 나간 연결(탭 닫힘 · 새로고침 · 네트워크 끊김) 이어서 연결하기. 마지막 heartbeat 값부터
 - 와이어프레임: H18 이어서 시작할게 · H04 진행 중인 공부로
 - 노션: https://app.notion.com/p/93ab9a07e59283a19ef981931ec863cf
 
@@ -913,7 +913,7 @@ H02에서 아바타를 저장하면 `onboardingRequired`가 false가 되고 H03 
 2. 얼굴이 보이면 `PRESENT`, heartbeat 재시작
 
 ## 18. POST /api/connections/{connectionId}/events — 상태 기록
-- 분류: 공부 세션
+- 분류: 연결
 - 설명: 카메라 상태(얼굴 보임 · 자리 비움 · 복귀)와 말 걸기 타이머를 1건씩 전송 → 저장 → eventId + 메이트 반응(표정)
 - 와이어프레임: 연결 화면 카메라 인식 · 말 걸기 빈도
 
@@ -1191,7 +1191,7 @@ H02에서 아바타를 저장하면 `onboardingRequired`가 false가 되고 H03 
 
 ## 20. POST /api/connections/{connectionId}/messages — 메시지 전송
 - 분류: 대화
-- 설명: 대화 → 캐릭터별 답장 + 감정 모션 · 표정 + 바뀐 호감도 (TTS 선택)
+- 설명: 메시지 → 메이트 답장(대사 · 말풍선 위 지문 · 표정) + 표정 · 모션 (음성 선택). 옛 호감도 변화도 오지만 화면에는 쓰지 않는다
 - 와이어프레임: H08 휴식 대화 · H20 공부 중 채팅
 - 노션: https://app.notion.com/p/62bb9a07e592830dba5701795f33ec24
 
@@ -1351,7 +1351,7 @@ H02에서 아바타를 저장하면 `onboardingRequired`가 false가 되고 H03 
 > 2026-11-06 (2차): 답 길이 문장 수를 캐릭터 문구에서 운영 설정으로 뺌 (`reply-min-sentences` · `reply-max-sentences`, 기본 3 · 6, 승희 요청). 숫자를 바꿔 보며 정할 수 있게
 
 ## 21. POST /api/connections/{connectionId}/heartbeat — heartbeat
-- 분류: 공부 세션
+- 분류: 연결
 - 설명: 1분마다 생존 신호. 비정상 종료 판단 기준
 - 와이어프레임: H07 · H08 · H19 동안
 - 노션: https://app.notion.com/p/e6db9a07e59283b48e8681b64ccebdfb
@@ -1414,8 +1414,8 @@ H02에서 아바타를 저장하면 `onboardingRequired`가 false가 되고 H03 
 | 만 19세 미만 오늘 3시간 | 프론트가 22를 `endType: MINOR_LIMIT`로 부름 |
 
 ## 22. POST /api/connections/{connectionId}/end — 연결 끊기
-- 분류: 리포트
-- 설명: 공부 종료 + 정산 + 관계 갱신 → 공부 시간 · 자리 지킴률 · 달성률 · 호감도 변화
+- 분류: 연결 기록
+- 설명: 연결 끊기 + 정산 → 연결 시간 · 함께한 시간 · 자리 비움 · 친밀도 변화 · 완료 대사
 - 와이어프레임: H17 · H08 오늘은 여기까지 → H09
 - 노션: https://app.notion.com/p/b8db9a07e59282549ca381dbe650bd11
 
@@ -1533,8 +1533,8 @@ json
 - **자동 마감 · 비정상 종료는 프론트 값이 없음**: 6시간 방치로 배치가 닫을 땐 보내줄 프론트가 없어서, 그때는 **서버가 이벤트로 직접 계산**해야 함. 그래서 이벤트로 계산하는 로직은 서버에 계속 있어야 하고, 위 2번 검증에서도 그 계산값과 크게 차이 나면 서버 값으로 바꾸는 식으로 쓰면 조작도 같이 막을 수 있음
 
 ## 23. GET /api/connections/{connectionId} — 연결 기록 조회
-- 분류: 리포트
-- 설명: 리포트 · 카드 다시 불러오기 (공부 종료와 같은 응답)
+- 분류: 연결 기록
+- 설명: 연결 기록 · 카드 다시 불러오기 (연결 끊기와 같은 응답)
 - 와이어프레임: H09 새로고침 · H10 캡슐 카드
 - 노션: https://app.notion.com/p/1c2b9a07e59282c4aa7c8102c2003afb
 
