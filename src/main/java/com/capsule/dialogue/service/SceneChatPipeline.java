@@ -29,10 +29,9 @@ import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
 
 /**
- * 캐릭터 페르소나 답장 (ADR 0022 결정 19). 캐릭터 설정은 DB(CharacterContent).
- * LLM은 한 번: [페르소나 · 지금 관계 단계의 관계 설명 · 말투 샘플 · 상태 변화 예시 · 규칙 (단계마다 같아서 캐시)]
- * + [상황 카드: 지금 · 기억 · 지난 세션 같은 사실만] + 이번 세션 대화.
- * 어떻게 말할지는 모델에 맡기고, 코드는 틀릴 수 없는 사실만 넘긴다 (결정 15의 매 턴 기술 · 지식 카드 · 무작위 사건은 뺐다).
+ * 메이트 답장 (ADR 0037 · 0039 · 0040). 캐릭터 설정은 DB(CharacterContent, 원본은 characters/<code>/profile.yml).
+ * LLM은 한 번: [mate.system: 정체성 · 지금 장면 · 장면 말투 · 규칙 · 답 형식 (캐시)] + [상황 카드: 이번 턴의 소재] + 이번 연결 대화.
+ * 에피소드가 있는 설정이 없는 캐릭터는 공통 프롬프트(SimpleChatPipeline). 에피소드 없는 옛 장면 구조(말포이)는 2026-11-29에 지웠다
  */
 @Component
 @RequiredArgsConstructor
@@ -41,15 +40,11 @@ public class SceneChatPipeline implements ChatPipeline {
     private static final String TODAY = "TODAY";
     /** trace 키: 메이트 답의 숨긴 칸 (DialogueService가 chat_messages.aside에 저장) */
     public static final String ASIDE = "aside";
-    /** 한 말에 넣는 로어북 카드 수 상한: 여러 이름을 한꺼번에 꺼내도 프롬프트가 커지지 않게 */
-    public static final int LORE_CARDS = 2;
 
     private final LlmGateway llm;
     private final PromptService prompts;
     private final CharacterContents contents;
     private final SimpleChatPipeline generic;
-    private final FactPicker factPicker;
-    private final ExpressionPicker expressionPicker;
     private final RuntimeSettings<DialogueProperties> props;
     private final Clock clock;
 
@@ -61,68 +56,48 @@ public class SceneChatPipeline implements ChatPipeline {
     @Override
     public ChatOutcome reply(ChatInput in, LlmContext ctx, Consumer<String> onText) {
         long characterId = in.character().id();
-        // 설정을 아직 안 채운 캐릭터는 공통 프롬프트(SIMPLE)로 말한다: 새 캐릭터 행만 넣어도 대화는 된다
-        java.util.Optional<CharacterContent> found = contents.find(characterId);
+        // 에피소드가 있는 캐릭터 설정이 없으면 공통 프롬프트(SIMPLE)로 말한다: 새 캐릭터 행만 넣어도 대화는 된다
+        java.util.Optional<CharacterContent> found =
+                contents.find(characterId).filter(x -> !x.episodes().isEmpty());
         if (found.isEmpty()) return generic.reply(in, ctx, onText);
         // 장면: in.episode() 그대로 (서비스 = 이 연결에 고정한 장면, 실험실 = 고른 값). 없으면 친밀도로 열린 것 중 마지막
         CharacterContent c =
                 found.get().at(in.episode() != null ? in.episode() : found.get().episodeFor(in.stage(), null));
-        // 에피소드가 있는 캐릭터는 메이트 구조 (ADR 0037): 답장 전 LLM 없이 코드가 기억을 고른다
-        boolean mate = c.episode() != null;
-        PromptVersion system =
-                prompts.resolve(mate ? PromptKey.MATE_SYSTEM : PromptKey.SCENE_SYSTEM, characterId, in.pinnedPrompts());
-        // 아는 사실은 결정 모델이 고른 하나만 (없으면 안 넣음)
-        String fact = mate ? null : factPicker.pick(in, ctx).orElse(null);
+        // 메이트 구조 (ADR 0037): 답장 전 LLM 없이 코드가 기억 · 로어북을 고른다
+        PromptVersion system = prompts.resolve(PromptKey.MATE_SYSTEM, characterId, in.pinnedPrompts());
         DialogueProperties now = props.current(); // 운영 설정: 실험실에서 바꾸면 다음 답장부터
-        String card = mate
-                ? MateScene.card(c, in, today(c, clock), ctx.sessionId())
-                : card(
-                        c,
-                        in,
-                        fact,
-                        PromptVars.now(clock),
-                        today(c, clock),
-                        length(now.replyMinSentences(), now.replyMaxSentences()));
-        Map<String, String> vars =
-                mate ? MateScene.systemVars(c, in.stage(), in.nickname()) : systemVars(c, in.stage(), in.nickname());
+        String card = MateScene.card(c, in, today(c, clock), ctx.sessionId());
         List<Llm.SystemBlock> blocks = List.of(
-                new Llm.SystemBlock(PromptService.render(system.getBody(), vars), true),
+                new Llm.SystemBlock(
+                        PromptService.render(system.getBody(), MateScene.systemVars(c, in.stage(), in.nickname())),
+                        true),
                 new Llm.SystemBlock(card, false));
-        List<Llm.ChatTurn> messages = new ArrayList<>(PromptVars.turns(
-                in.history(), mate ? Math.max(MateScene.HISTORY, now.historyLines()) : now.historyLines()));
+        List<Llm.ChatTurn> messages =
+                new ArrayList<>(PromptVars.turns(in.history(), Math.max(MateScene.HISTORY, now.historyLines())));
         messages.add(new Llm.ChatTurn("user", in.userMessage()));
         Llm.Result r =
                 llm.complete(LlmPurpose.CHAT, blocks, messages, ctx.withPrompts(List.of(system.getId())), onText);
 
-        // 메이트는 표정 · 지문 · 말로 답한다: 말은 말풍선, 지문은 그 위에, 표정은 답이 고른 것.
-        // 목록 밖 표정이면 첫 표정(기본). 결정 모델을 다시 부르지 않는다
-        MateScene.Reply parsed = mate ? MateScene.parse(spoken(r)) : null; // spoken: 옛 JSON 모양 답이면 reply 글만
+        // 표정 · 지문 · 말: 말은 말풍선, 지문은 그 위에, 표정은 답이 고른 것. 목록 밖 표정이면 첫 표정(기본)
+        MateScene.Reply parsed = MateScene.parse(spoken(r)); // spoken: 옛 JSON 모양 답이면 reply 글만
         // 대사가 없는 답(표정 · 지문만)은 실패로: 서비스가 대체 대사로 넘긴다 (칸 이름이 화면 · 음성으로 나가지 않게)
-        if (mate && parsed.line().isBlank()) throw new IllegalStateException("메이트 답에 대사가 없음: " + r.text());
-        String reply = mate ? MateScene.spoken(parsed.line()) : spoken(r);
-        List<String> open = mate ? c.expressions() : List.of();
-        String emotion = !mate
-                ? expressionPicker.pick(c, in.userMessage(), reply, ctx) // 표정은 다 쓴 대사를 보고 결정 모델이
-                : open.contains(parsed.emotion()) ? parsed.emotion() : open.isEmpty() ? null : open.getFirst();
+        if (parsed.line().isBlank()) throw new IllegalStateException("메이트 답에 대사가 없음: " + r.text());
+        String reply = MateScene.spoken(parsed.line());
+        List<String> open = c.expressions();
+        String emotion = open.contains(parsed.emotion()) ? parsed.emotion() : open.isEmpty() ? null : open.getFirst();
 
         Map<String, Object> trace = new LinkedHashMap<>();
-        if (mate) {
-            trace.put("episode", c.episode().code());
-            trace.put(ASIDE, parsed.aside());
-        }
+        trace.put("episode", c.episode().code());
+        trace.put(ASIDE, parsed.aside());
         trace.put("pipeline", SCENE);
         trace.put("prompts", PromptVars.versions(List.of(system)));
         trace.put("stage", in.stage());
-        trace.put("fact", fact);
         trace.put("scene", card);
         trace.put("raw", r.text());
         return ChatOutcome.of(reply.strip(), emotion, trace);
     }
 
-    /**
-     * 답장 고정 블록(scene.system) 변수: 페르소나 + 지금 관계 단계의 관계 설명 · 말투 샘플.
-     * 상태 반응은 따로(scene.reaction: 바이블 · 규칙 + 반응 카드에 그 상황 예시만)
-     */
+    /** 고정 블록 공통 변수 (MateScene.systemVars가 장면 · 답 형식을 더한다): 바이블 · 규칙 · 이름 · 장면 말투 · 말투 예시 */
     public static Map<String, String> systemVars(CharacterContent c, int stage, String nickname) {
         Map<String, String> vars = new LinkedHashMap<>();
         vars.put("bible", c.bible());
@@ -155,35 +130,6 @@ public class SceneChatPipeline implements ChatPipeline {
         return json;
     }
 
-    /** 옛 구조(에피소드 없는 프로필)의 카드. 이번 턴의 사실만: 시각 · 기억 · 지난 세션 · 일정(첫 대화) · 피할 말버릇 · 지금(길이 · 구성, 맨 끝) */
-    public static String card(CharacterContent c, ChatInput in, String fact, String now, String today, String length) {
-        List<String> L = new ArrayList<>();
-        L.add("<상황>");
-        // 안 붙이면 매 턴 "새벽 네 시에"를 꺼냈다 (2026-11-06 품질 테스트 11턴 중 4~5번)
-        L.add("사용자: " + in.nickname() + " / 시각: " + now + " (시각은 물어보거나 꼭 필요할 때만 꺼낸다)");
-        // 근황은 이 세션 첫 대화에만: 매 턴 넣었더니 묻지 않아도 매번 꺼냈다(실제 키 평가)
-        if (today != null && in.history().isEmpty()) L.add(c.speaker() + " 오늘: " + today);
-        // 기억 (ADR 0022 결정 16): 아는 사실은 결정 모델이 이번 말에 맞춰 고른 하나만, 세션 카드는 최근 2장, 원문은 메시지로 15줄
-        if (fact != null) L.add("<꺼낼 수 있는 기억> " + fact + " (자연스러울 때만, 단정하지 말고)");
-        // 로어북: 사용자가 방금 꺼낸 원작 얘기만 (키워드가 걸린 카드 최대 2장, 안 걸리면 아무것도 안 넣음)
-        List<CharacterContent.Lore> lore = c.loreFor(in.userMessage(), LORE_CARDS);
-        if (!lore.isEmpty())
-            L.add("<사용자가 꺼낸 원작 얘기 (네 입장)>\n"
-                    + lore.stream().map(l -> "- " + l.title() + ": " + l.text()).collect(Collectors.joining("\n"))
-                    + "\n</사용자가 꺼낸 원작 얘기>");
-        if (in.summary() != null && !in.summary().isBlank())
-            L.add("<지난 세션 흐름 (최근 것이 아래)>\n" + in.summary() + "\n</지난 세션 흐름>");
-        // 사용자 일정은 이 세션 첫 대화에만 (PM 확정: 시작과 끝에만)
-        if (in.history().isEmpty() && !in.memories().isEmpty())
-            L.add("<사용자 일정>\n- " + String.join("\n- ", in.memories()) + "\n</사용자 일정>");
-        List<String> avoid = avoid(c, in.history());
-        if (!avoid.isEmpty()) L.add("피할 것: " + String.join(" / ", avoid));
-        // 말하는 법(캐릭터 설정 studyStyle)과 길이. 맨 끝에 둔다
-        L.add("지금: " + c.studyStyle() + " " + length);
-        L.add("</상황>");
-        return String.join("\n", L);
-    }
-
     /** 답 길이 한 줄 (명세 20, 운영 설정 reply-min-sentences ~ reply-max-sentences): "3~6문장 안팎으로 답한다." */
     public static String length(int min, int max) {
         return (min == max ? min + "문장" : min + "~" + max + "문장") + " 안팎으로 답한다.";
@@ -192,7 +138,7 @@ public class SceneChatPipeline implements ChatPipeline {
     /** JSON 답의 키 ("reply": · "emotion":) */
     private static final Pattern JSON_KEY = Pattern.compile("\"(reply|emotion)\"\\s*:");
 
-    /** 답장 대사: 글 그대로 (scene.system은 대사만 쓰게 한다, 표정은 ExpressionPicker). 옛 형식 · 가짜 AI의 JSON이면 그 reply */
+    /** 답장 글 그대로 (메이트는 이걸 MateScene.parse로 나눈다). 옛 형식 · 가짜 AI의 JSON이면 그 reply */
     public static String spoken(Llm.Result r) {
         JsonNode json = replyJson(r);
         String reply = replyText(r.text(), json);

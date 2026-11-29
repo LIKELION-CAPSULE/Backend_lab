@@ -137,5 +137,5 @@ Content-Type: application/json
 
 < ./character-1.json
 
-### 22. git의 처음 값(classpath:characters/malfoy/)으로 덮어쓰기
-POST {{lab}}/characters/reseed/malfoy
+### 22. git의 처음 값(classpath:characters/chaerin/)으로 덮어쓰기
+POST {{lab}}/characters/reseed/chaerin

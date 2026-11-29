@@ -2,7 +2,7 @@ package com.capsule.dialogue.service;
 
 /**
  * 스트리밍 중인 답장 원문에서 지금까지의 대사만 꺼낸다 (명세 28 `reply` 이벤트).
- * 답장 형식은 대사 글 그대로(scene.system, 표정은 ExpressionPicker), 옛 형식 {"reply": "대사", "emotion": "감정"}도 받는다.
+ * 메이트 답은 표정 · 지문 · 말 세 줄(mate.system), 공통 프롬프트는 대사 글, 옛 형식 {"reply": "대사", "emotion": "감정"}도 받는다.
  * 최종 답장은 끝난 뒤 SceneChatPipeline.spoken이 정한다: 여기 값은 미리보기일 뿐이다.
  */
 public final class ReplyStream {

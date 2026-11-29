@@ -40,7 +40,6 @@ class MateSceneTest {
     void chaerinRunsOnAnEpisode() {
         assertThat(CHAERIN.episode().code()).isEqualTo("EP01");
         assertThat(MateScene.systemVars(CHAERIN, 1, "민수").get("episode")).contains("방과 후 교실");
-        assertThat(SceneChatPipelineTest.MALFOY.episode()).isNull(); // 말포이는 옛 구조 그대로
     }
 
     @Test

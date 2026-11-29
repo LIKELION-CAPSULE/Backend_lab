@@ -90,7 +90,7 @@ public record CharacterContent(
                 null);
     }
 
-    /** 에피소드 없는 설정 (말포이 · 테스트) */
+    /** 에피소드 없는 설정 (테스트 · 실험실에서 에피소드를 비운 설정. 서비스에서는 공통 프롬프트로 답한다) */
     public CharacterContent(
             long characterId,
             String code,
@@ -168,7 +168,7 @@ public record CharacterContent(
         }
     }
 
-    /** 지금 장면: 맨 앞 에피소드 (at · 연결마다 고르는 건 episodeFor). 에피소드가 없으면(말포이) null */
+    /** 지금 장면: 맨 앞 에피소드 (at · 연결마다 고르는 건 episodeFor). 에피소드가 없으면 null */
     public Episode episode() {
         return episodes.isEmpty() ? null : episodes.getFirst();
     }
