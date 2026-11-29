@@ -172,8 +172,9 @@ public final class MateScene {
             if (rows.length > 1
                     && PARTIAL_LABEL.matcher(rows[rows.length - 1].strip()).matches())
                 rest = rest.substring(0, rest.length() - rows[rows.length - 1].length());
-            String s = rest.replaceAll("\\R", " ").strip();
-            return s.isEmpty() ? null : s;
+            // '말:'까지만 온 때(대사 전)도 메이트 형식이다: null(형식 아님)을 주면 부르는 쪽이 일반 글로 보고
+            // 표정 · 지문 칸까지 통째로 흘린다 (2026-11-29 운영 QA). 빈 값 = 아직 대사 없음
+            return rest.replaceAll("\\R", " ").strip();
         }
         String first = raw.strip().split("\\R", 2)[0];
         // 칸 이름이 다 오기 전("표", "지")도 기다린다: 다른 칸 첫 글자가 대사로 나가지 않게
