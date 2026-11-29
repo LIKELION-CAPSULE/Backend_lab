@@ -20,14 +20,14 @@ public class RecordController {
 
     private final RecordService service;
 
-    @Tag(name = ApiTags.STUDY_SESSION)
+    @Tag(name = ApiTags.CONNECTION)
     @Operation(summary = "37. 내 메이트", description = "한 번이라도 연결한 메이트와 메이트별 친밀도 · 표정 컬렉션 · 최근 기록 (명세: api.md 37)")
     @GetMapping("/api/mates/me")
     public ApiResponse<MyMatesResponse> myMates(@LoginUser long userId) {
         return ApiResponse.ok(service.myMates(userId));
     }
 
-    @Tag(name = ApiTags.STUDY_SESSION)
+    @Tag(name = ApiTags.CONNECTION)
     @Operation(
             summary = "38. 내 기록",
             description = "기간별(WEEK · MONTH · YEAR) 함께한 시간 · 연결 시간, 달력, 메이트별 요약, 최근 연결 (명세: api.md 38)")
