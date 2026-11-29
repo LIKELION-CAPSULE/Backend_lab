@@ -111,6 +111,8 @@
 -- 2026-11-25 변경 (로그인 화면 메이트, api.md 48)
 --   - live2d_models: engine_path · player_path · reactions_path 추가 (Aliving2D 엔진 스크립트 경로)
 --
+-- 2026-11-29 주석 정리 (테이블 변경 없음): 스터디 시절 주석(공부 시간 · 쉬는 시간 · 세션 · 동작 trigger)을 베타 용어로, 안 쓰는 옛 칸에 '옛 칸' 표시
+--
 -- 2026-11-29 변경 (에피소드 의상, ADR 0041)
 --   - character_outfits 추가: 메이트 의상(code · 이름 · 그림 · 의상 모델). 에피소드가 code로 가리키고, 연결 시작(16)이 그 장면의 의상을 준다
 --
@@ -369,7 +371,7 @@ CREATE TABLE live2d_expressions (
 CREATE TABLE live2d_reaction_maps (
     id            bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     model_id      bigint   NOT NULL REFERENCES live2d_models (id) ON DELETE CASCADE,
-    trigger_type  text     NOT NULL,   -- 허용 값은 서버 enum으로 관리 (지금: GREETING, AWAY, RETURN, BREAK, BREAK_END, DROWSY, YAWN, WAVE, HEAD_TURN = API 18의 '알아채는' 동작용 trigger / 감정 이름(예: HAPPY, SAD) = API 19 · 20의 감정 동작. 감정 목록은 서버 enum이 아니라 이 테이블의 데이터로 정함(디자이너 에셋에 따라 바뀜))
+    trigger_type  text     NOT NULL,   -- 허용 값은 서버 enum으로 관리 (지금: GREETING, AWAY, RETURN, IDLE = API 18의 '알아채는' 표정용 trigger. 옛 BREAK · BREAK_END · 동작 trigger 행은 쓰이지 않음 / 감정 이름(예: HAPPY, SAD) = API 19 · 20의 감정 동작. 감정 목록은 서버 enum이 아니라 이 테이블의 데이터로 정함(디자이너 에셋에 따라 바뀜))
     intensity     smallint CHECK (intensity BETWEEN 1 AND 3),   -- AWAY의 눈치 / 말 걸기 / 서운함. NULL이면 강도 무관 (그 강도 행이 없을 때도 씀)
     motion_id     bigint,
     expression_id bigint,
@@ -481,8 +483,7 @@ CREATE TABLE character_contents (
 CREATE INDEX idx_character_contents_character ON character_contents (character_id, type);
 
 -- 사용자 × 캐릭터 관계: 처음 만날 때 행을 만듦. 행이 없으면 아직 안 만난 것
--- 호감도는 세션이 끝나도 여기에 계속 남음 (사용자마다 다르므로 characters가 아니라 여기)
--- 호감도(캐릭터가 나를 어떻게 보는가)와 레벨(함께 공부한 시간)은 따로: 관계 단계 = 호감도 구간, 레벨 = 자리 지킴 시간
+-- 사용자 × 메이트 관계. 화면의 관계는 친밀도(credited_seconds · stage, 2026-11-23). 옛 호감도(relation_points)와 레벨은 코드에만 남고 화면에는 없음
 CREATE TABLE user_character_relations (
     id                    bigint      GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     user_id               bigint      NOT NULL REFERENCES users (id),
@@ -490,10 +491,10 @@ CREATE TABLE user_character_relations (
     relation_points       int         NOT NULL DEFAULT 50    -- 호감도 0~100, 50에서 시작. 대화 · 자리 비움 · 연속 출석으로만 바뀜. 범위를 넘는 만큼은 잘라 반영
                                       CHECK (relation_points BETWEEN 0 AND 100),
     level                 int         NOT NULL DEFAULT 1,    -- 레벨 = 1 + 자리 지킴 시간 ÷ 60분 (계산값을 같이 저장, 상한 없음)
-    total_study_seconds   int         NOT NULL DEFAULT 0,    -- 함께한 공부 시간 (쉬는 시간 제외, 세션 합계와 같아야 함)
+    total_study_seconds   int         NOT NULL DEFAULT 0,    -- 옛 칸 (스터디 시절 누적, 지금은 total_connected_seconds · credited_seconds를 씀. 이름 정리는 확정 필요)
     total_present_seconds int         NOT NULL DEFAULT 0 CHECK (total_present_seconds >= 0),  -- 그중 자리 지킴 (레벨 기준)
     streak_days           int         NOT NULL DEFAULT 0 CHECK (streak_days >= 0),            -- 연속 출석 일수 (한국 날짜)
-    last_study_date       date,                              -- 마지막으로 공부를 시작한 날 (한국 날짜)
+    last_study_date       date,                              -- 옛 칸 (옛 연속 출석용 마지막 날, 한국 날짜)
     last_severe_at        timestamptz,                       -- 심한 말(HATE_OR_SEXUAL)을 받은 마지막 시각. 그 한국 날짜에는 대화로 오르지 않음
     first_met_at          timestamptz NOT NULL DEFAULT now(),
     last_met_at           timestamptz NOT NULL DEFAULT now(),
@@ -540,7 +541,7 @@ CREATE INDEX idx_user_memories_user ON user_memories (user_id, type);
 -- 7. 연결 (S05, S06, S09, S10)
 -- ---------------------------------------------------------------------
 -- 2026-11-23: study_sessions → connections, session_events → connection_events, session_characters 삭제(character_id 칸으로)
--- 공부 시간 = focus_seconds + distract_seconds (쉬는 시간 제외). 시간 칸은 다음 단계(연결 새 기능)에서 바뀜
+-- 시간 칸은 프론트가 22 연결 끊기 · 21 heartbeat로 보낸 값 (connected · present · away · camera_on · pip)
 -- 연결은 사용자가 끊을 때만 끝남. 탭이 닫히면 heartbeat 기준으로 자동 마감
 CREATE TABLE connections (
     id                bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -584,8 +585,8 @@ CREATE TABLE connection_events (
     id             bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     connection_id  bigint      NOT NULL REFERENCES connections (id) ON DELETE CASCADE,
     type           text        NOT NULL CHECK (type IN ('PRESENT', 'AWAY', 'RETURN', 'IDLE_TALK',
-                                   'FOCUS', 'BREAK', 'DROWSY', 'YAWN', 'WAVE', 'HEAD_TURN')),
-    false_positive boolean     NOT NULL DEFAULT false,   -- '아니야' 버튼 (오탐이면 집중으로 계산)
+                                   'FOCUS', 'BREAK', 'DROWSY', 'YAWN', 'WAVE', 'HEAD_TURN')),  -- 둘째 줄은 옛 기록용 값 (새로 받지 않음)
+    false_positive boolean     NOT NULL DEFAULT false,   -- 옛 칸 ('아니야' 버튼, 베타에서 안 씀)
     occurred_at    timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX idx_connection_events_connection ON connection_events (connection_id, occurred_at);
@@ -620,7 +621,7 @@ CREATE UNIQUE INDEX uq_relation_logs_request
 CREATE UNIQUE INDEX uq_relation_logs_session_event
     ON relation_logs (relation_id, connection_event_id) WHERE connection_event_id IS NOT NULL;  -- 같은 이벤트는 캐릭터마다 한 번만
 
--- 공부 종료 정산 때의 레벨 (세션마다 한 번). 리포트를 다시 볼 때 같은 값을 주려고 남긴다 (레벨은 점수 기록으로 다시 계산할 수 없음)
+-- 연결 끊기(22) 정산 (연결마다 한 번). 23으로 다시 볼 때 같은 값을 주려고 남긴다. 친밀도 칸(credited · stage)이 지금 값, level 칸은 옛 호감도 레벨
 CREATE TABLE relation_settlements (
     relation_id     bigint      NOT NULL REFERENCES user_character_relations (id),
     connection_id   bigint      NOT NULL REFERENCES connections (id),
@@ -645,7 +646,7 @@ CREATE TABLE relation_settings (
 -- 8. 대화 LLM (S08)
 -- ---------------------------------------------------------------------
 -- 사용자 × 캐릭터마다 하나. 탈퇴 시 서버가 삭제
--- 대화 기억은 세 겹이고 모두 크기가 정해져 있다: 아는 사실(character_memories) · 지난 세션 흐름(conversation_recaps) · 이번 세션 원문(chat_messages)
+-- 대화 기억은 세 겹이고 모두 크기가 정해져 있다: 아는 사실(character_memories) · 지난 연결 흐름(conversation_recaps) · 대화 원문(chat_messages)
 CREATE TABLE conversations (
     id                 bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     user_id            bigint      NOT NULL REFERENCES users (id),
@@ -654,7 +655,7 @@ CREATE TABLE conversations (
     UNIQUE (user_id, character_id)
 );
 
--- 지난 세션 흐름: 공부 종료 때 그 세션만 카드 한 장 (예: "11/03 55분, 3단원 하다 지쳐서 일찍 끝냄"). 최근 2장만 남기고 다시 압축하지 않음
+-- 지난 연결 흐름: 연결 끊기 때 그 연결만 카드 한 장 (예: "11/03 55분, 딸기우유 내기 얘기하다 웃고 끝남"). 최근 2장만 남기고 다시 압축하지 않음
 CREATE TABLE conversation_recaps (
     id              bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     conversation_id bigint      NOT NULL REFERENCES conversations (id) ON DELETE CASCADE,
@@ -691,7 +692,7 @@ CREATE TABLE chat_messages (
     request_id      uuid        NOT NULL,                 -- 사용자 메시지와 그 답변이 같은 값
     sender          text        NOT NULL CHECK (sender IN ('USER', 'CHARACTER')),
     content         text        NOT NULL,
-    signal          text,                                 -- USER일 때 말의 종류 (같은 세션 안 반복 규칙: 고민 1번, 무례 반복, 칭찬 연타)
+    signal          text,                                 -- USER일 때 말의 종류 (같은 연결 안 반복 규칙: 고민 1번, 무례 반복, 칭찬 연타. 에피소드 없는 캐릭터만)
     created_at      timestamptz NOT NULL DEFAULT now(),
     recapped_at     timestamptz,                          -- 흐름 카드에 넣은 시각. null이면 아직 (2026-11-23)
     input_type      text CHECK (input_type IN ('TEXT', 'QUICK', 'VOICE')),  -- USER만 (2026-11-23 전 행은 null)
@@ -789,8 +790,8 @@ CREATE TABLE character_profiles (
     expressions          text[]      NOT NULL,           -- 고를 수 있는 표정 (19 · 20 응답 emotion 값)
     expression_guide     jsonb       NOT NULL DEFAULT '{}',  -- 표정 → 언제 쓰는지 (예: {"수줍음": "칭찬 · 다정한 말에"}). 대사를 다 만든 뒤 결정 모델이 이 설명을 보고 expressions 중 하나를 고른다
     stage_tones          jsonb       NOT NULL DEFAULT '{}',  -- 관계 단계 → 그 단계의 관계 설명 (거리감 · 호칭 · 챙김 수위, ADR 0022 결정 19)
-    study_style          text        NOT NULL,           -- 공부 중 답 길이 · 구성 (예: 1~2문장, 공부 얘기 중심)
-    break_style          text        NOT NULL,           -- 쉬는 시간 답 길이 · 구성 (예: 2~4문장, 공부 재촉 없이 수다)
+    study_style          text        NOT NULL,           -- 옛 칸 (스터디 시절 답 길이 지시, 읽는 프롬프트 없음. 지우기는 확정 필요)
+    break_style          text        NOT NULL,           -- 옛 칸 (위와 같음)
     samples              jsonb       NOT NULL DEFAULT '[]',  -- 관계 단계별 말투 샘플 [{"minStage", "user", "reply"}] (ADR 0022 결정 19)
     lore                 jsonb       NOT NULL DEFAULT '[]',  -- 로어북 [{"title", "keys": [...], "text"}]. 방금 주고받은 말에 keys 중 하나가 있으면 그 카드만 답장 프롬프트에 (옛 구조 2장 · 메이트 구조 3장). 설정도, 그 상황에서만 필요한 규칙도 같은 모양 (ADR 0040)
     episodes             jsonb       NOT NULL DEFAULT '[]',  -- 에피소드(장면) [{"code", "title", "prompt", "unlockStage", "tone", "samples", "dialogues", "lore", "talks"}]. 있으면 답장이 메이트 구조로 돈다 (ADR 0037 · 0039 · 0040)
@@ -801,8 +802,8 @@ CREATE TABLE character_profiles (
 );
 
 -- 상황별 미리 쓴 대사: 같은 상황이면 sort 순서대로 돌려 쓴다
---   situation: GREETING · AWAY · AWAY_2 · AWAY_3 · RETURN · BREAK · BREAK_END · DROWSY · YAWN · WAVE · HEAD_TURN · REPLY_FALLBACK · CLOSING
---              · GIVE_UP(공부 포기 완료 대사) · TODAY(캐릭터의 오늘 근황, sort = 요일 월 0 ~ 일 6)
+--   situation: GREETING · AWAY · AWAY_2 · AWAY_3 · RETURN · IDLE · REPLY_FALLBACK · CLOSING
+--              · TODAY(캐릭터의 오늘 근황, sort = 요일 월 0 ~ 일 6). 옛 BREAK · BREAK_END · 동작 · GIVE_UP 행은 쓰이지 않음
 CREATE TABLE character_lines (
     id           bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     character_id bigint NOT NULL REFERENCES character_profiles (character_id) ON DELETE CASCADE,
@@ -825,7 +826,7 @@ CREATE TABLE character_scores (
     PRIMARY KEY (character_id, signal)
 );
 
--- 피할 말버릇 (예: 첫마디 금지, 세션에 한 번)
+-- 피할 말버릇 (예: 첫마디 금지, 연결에 한 번)
 CREATE TABLE character_habits (
     id           bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     character_id bigint NOT NULL REFERENCES character_profiles (character_id) ON DELETE CASCADE,
