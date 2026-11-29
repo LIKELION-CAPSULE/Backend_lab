@@ -92,6 +92,19 @@ SET name = '말포이', is_active = false
 WHERE id = 1
   AND EXISTS (SELECT 1 FROM characters c WHERE c.name = '채린' AND c.id <> 1);
 
+-- 관리 API로 만든 채린은 단계 이름 칸이 비어 있어 내 메이트(37) stageName이 null이었다 (프론트 요청 2026-11-29).
+-- 빈 행에만 PRD 8장 이름을 채운다 (관리 API로 넣은 이름은 덮지 않음)
+UPDATE characters
+SET stage_names = '{처음 만남, 아는 사이, 친구, 친한 친구, 단짝}'
+WHERE name = '채린' AND stage_names = '{}';
+
+-- 공용 개발 DB에는 옛 남학생 메이트 '서진'(카드 이미지 없음)이 서도현과 따로 남아 있다. 서도현이 있으면 공개 목록(48 · 3)에서 숨긴다.
+-- 지우지 않는다: 옛 연결 기록이 이 행을 가리킨다
+UPDATE characters
+SET is_active = false
+WHERE name = '서진'
+  AND EXISTS (SELECT 1 FROM characters c WHERE c.name = '서도현');
+
 -- id를 직접 넣었으므로 시퀀스를 맞춘다 (안 하면 다음 INSERT가 id 1부터 시작해 충돌)
 SELECT setval(pg_get_serial_sequence('live2d_models', 'id'), (SELECT max(id) FROM live2d_models));
 SELECT setval(pg_get_serial_sequence('live2d_motions', 'id'), (SELECT max(id) FROM live2d_motions));
