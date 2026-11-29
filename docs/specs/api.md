@@ -809,7 +809,9 @@ H02에서 아바타를 저장하면 `onboardingRequired`가 false가 되고 H03 
 | minorRemainingSeconds | Integer | 만 19세 미만이면 오늘(오전 5시 기준) 남은 연결 시간(초), 아니면 null |
 | credits | Object | 상단 바 '오늘 남은 크레딧' (33의 `Credits`, 7단계 · 2026-11-23) |
 | backgrounds | Array | 이 메이트의 배경 전체 `code` · `name` · `imageUrl` (정렬 순서). 프론트가 미리 받아 두고 20 · 28의 `background`가 오면 바꿈. 배경이 없는 메이트면 빈 배열 |
-| background | String | 지금 배경 `code` (시작은 메이트 기본 배경). 배경이 없는 메이트면 null |
+| background | String | 지금 배경 `code`. 에피소드에 배경이 붙은 메이트(채린)는 이 연결에 고정한 에피소드의 배경, 아니면 메이트 기본 배경. 배경이 없는 메이트면 null |
+
+> 2026-11-29 (에피소드 배경, ADR 0041): 장면(에피소드)을 연결 시작에서 정한다(옛: 처음 말할 때). 에피소드에 배경이 붙어 있으면 `background`가 그 배경이고, 연결이 끝날 때까지 바뀌지 않는다(20 '배경')
 
 > 2026-11-23 (메이트 배경, ADR 0032): `backgrounds` · `background` 추가. 배경은 대화 흐름에 따라 서버가 바꾼다 (20 '배경')
 
@@ -1319,6 +1321,7 @@ H02에서 아바타를 저장하면 `onboardingRequired`가 false가 되고 H03 
 #### 배경 (2026-11-23, ADR 0032)
 
 - 배경은 메이트마다 여러 장(`character_backgrounds`)이고, 연결을 시작하면 기본 배경 (16 `backgrounds` · `background`)
+- 2026-11-29 (ADR 0041): 에피소드에 배경이 붙은 메이트(채린)는 연결 시작에서 정한 에피소드의 배경으로 시작하고 **답장으로 바꾸지 않는다** (`background` 늘 null). 아래는 에피소드 배경이 없는 메이트의 규칙
 - 답장이 끝나면 결정 모델이 사용자 말 + 답장 + 지금 배경을 보고 "그대로" 또는 다른 배경 하나를 고른다 (표정 고르기와 같이, 1.5초 안에 못 고르면 그대로). 보기 설명은 배경마다 `guide`
 - 바뀌면 `connections.background_code`에 저장하고 응답 `background`로 알림. 이어하기(17)는 마지막 배경으로 시작
 - 배경이 2장 미만인 메이트, 대체 대사(`fallback`) · 안전 경고 턴, 같은 `requestId` 재전송은 고르지 않음 (`background` null)
@@ -2523,7 +2526,7 @@ data: {"chunks":2,"complete":true}
 
 > 2026-11-28: 추가 (E-1 '다 해금된 이후에는 자유롭게 이동')
 >
-> 2026-11-29: 장면은 연결 단위로 고정. 연결에서 처음 말할 때(인사 · 첫 답장) 정하고 끝날 때까지 그대로라, 친밀도가 오르거나 여기서 새로 골라도 다음 접속부터 바뀐다 (`mate_connection_episodes`)
+> 2026-11-29: 장면은 연결 단위로 고정. 연결을 시작할 때(16, ADR 0041. 옛: 처음 말할 때) 정하고 끝날 때까지 그대로라, 친밀도가 오르거나 여기서 새로 골라도 다음 접속부터 바뀐다 (`mate_connection_episodes`)
 
 - 테이블: `mate_episode_choices` · `mate_connection_episodes` · 인증: 필요
 

@@ -695,7 +695,7 @@ CREATE TABLE mate_episode_choices (
     updated_at   timestamptz NOT NULL,
     PRIMARY KEY (user_id, character_id)
 );
--- 연결마다 쓰는 장면 (2026-11-29): 연결에서 처음 말할 때(인사 · 첫 답장) 정하고 끝날 때까지 그대로. 장면은 다음 접속에서 바뀐다
+-- 연결마다 쓰는 장면 (2026-11-29): 연결을 시작할 때 정하고(ADR 0041. 옛: 처음 말할 때, 지금도 행이 없으면 인사 · 첫 답장이 만든다) 끝날 때까지 그대로. 장면은 다음 접속에서 바뀐다
 CREATE TABLE mate_connection_episodes (
     connection_id bigint      PRIMARY KEY,                -- connections.id (session 모듈, FK 없음)
     user_id       bigint      NOT NULL,                   -- 탈퇴 때 지우려고
