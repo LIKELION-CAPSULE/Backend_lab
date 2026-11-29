@@ -8,7 +8,7 @@
 | ID | 모듈 | 담당 | 무엇이 미정인가 | 코드 위치 | 지금 Fake 동작 | 근거 명세 |
 |---|---|---|---|---|---|---|
 | J-01 | dialogue | seunghee | 이벤트 반응 대사 생성 | dialogue/client/FakeLlmClient.java | 고정 문장 반환 | api.md 19 |
-| J-02 | relation | seunghee | 공부 시간·이벤트 → 호감도 증가 공식 | relation/service/AffinityPolicy.java | 이벤트당 +1 | api.md 18, 22 |
+| J-02 | relation | seunghee | 함께한 시간 → 친밀도 단계 기준 | relation/service/IntimacyPolicy.java | 1시간마다 1단계 | api.md 22 |
 ```
 
 규칙
