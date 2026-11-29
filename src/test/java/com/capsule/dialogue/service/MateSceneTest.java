@@ -123,6 +123,10 @@ class MateSceneTest {
         // 형식을 어겨도 표정 줄은 대사로 안 나간다
         assertThat(MateScene.parse("표정: 기본\n그래서 뭐.").line()).isEqualTo("그래서 뭐.");
         assertThat(MateScene.parse("그냥 대사만").line()).isEqualTo("그냥 대사만");
+        // 칸 이름 없이 *지문*을 섞어 쓴 답: 지문으로 옮긴다
+        MateScene.Reply inline = MateScene.parse("*이어폰을 뺀다.* …뭐야, 졸았냐?");
+        assertThat(inline.narration()).isEqualTo("이어폰을 뺀다.");
+        assertThat(inline.line()).isEqualTo("…뭐야, 졸았냐?");
         // 대사 없이 끊긴 답은 빈 대사: 부르는 쪽이 대체 대사로 넘긴다 (칸 이름이 화면에 나가지 않게)
         assertThat(MateScene.parse("표정: 웃음\n지문: 웃는다.").line()).isEmpty();
         // 스트리밍: 말 뒤에 다른 칸이 와도 · 칸 이름이 오는 중이어도 대사에 섞지 않는다

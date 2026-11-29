@@ -77,6 +77,7 @@ public final class MateScene {
     private static final Pattern LABEL = Pattern.compile("^\\s*(속|행동|표정|지문|말)\\s*[:：]\\s*(.*)$");
     private static final Pattern NARRATION =
             Pattern.compile("(?ms)^\\s*지문\\s*[:：]\\s*(.*?)(?=^\\s*(?:속|행동|표정|말)\\s*[:：]|\\z)");
+    private static final Pattern INLINE_NARRATION = Pattern.compile("\\*([^*\\n]{1,300})\\*");
     /** 스트리밍 중에 칸 이름이 다 오기 전 ("지", "표정", "말") */
     private static final Pattern PARTIAL_LABEL = Pattern.compile("(속|행|행동|표|표정|지|지문|말)\\s*");
 
@@ -111,6 +112,20 @@ public final class MateScene {
         }
         String line = joined(spoken.isEmpty() ? loose : spoken);
         String narration = joined(told);
+        if (narration.isEmpty()) {
+            // 칸 이름 없이 *지문*을 대사에 섞어 쓴 답 (상태 반응 fast 모델에서 나옴, 2026-11-29 QA): *…*를 지문으로 옮긴다
+            java.util.regex.Matcher star = INLINE_NARRATION.matcher(line);
+            List<String> lifted = new ArrayList<>();
+            while (star.find()) lifted.add(star.group(1).strip());
+            if (!lifted.isEmpty()) {
+                narration = String.join(" ", lifted);
+                line = INLINE_NARRATION
+                        .matcher(line)
+                        .replaceAll("")
+                        .replaceAll("\\s{2,}", " ")
+                        .strip();
+            }
+        }
         if (!narration.isEmpty()) aside.add("지문: " + narration);
         return new Reply(
                 line,
