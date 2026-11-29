@@ -353,6 +353,33 @@ public final class MateScene {
         return String.join("\n", L);
     }
 
+    /**
+     * 품질 테스트용: card가 이번 턴에 넣은 소재 이름. 설정 카드는 "설정: 제목", 꺼낼 얘기는 "꺼낼 얘기: 제목",
+     * 그 밖의 칸은 칸 이름 (근황 · 아는 사람 · 하다 만 이야기 · 떠오른 기억 · 지난 만남). 말투 · 대화 예시는 늘 들어가서 뺀다
+     */
+    public static List<String> materials(String card) {
+        if (card == null) return List.of();
+        List<String> out = new ArrayList<>();
+        String section = "";
+        for (String line : card.split("\n")) {
+            if (line.startsWith("<") && line.endsWith(">")) {
+                section = line;
+                if (line.startsWith("<네가 아는")) out.add("아는 사람");
+                else if (line.startsWith("<지난번에 하다 만")) out.add("하다 만 이야기");
+                else if (line.startsWith("<방금 말에 떠오른")) out.add("떠오른 기억");
+                else if (line.startsWith("<지난 만남")) out.add("지난 만남");
+            } else if (line.contains(" 오늘: ") && line.endsWith("(네 하루다. 물어보면 꺼낸다)")) out.add("근황");
+            else if (line.startsWith("이번에 네가 꺼낼 얘기: "))
+                out.add("꺼낼 얘기: "
+                        + line.substring("이번에 네가 꺼낼 얘기: ".length())
+                                .split(" — |\\. 상대 말에|\\(이런 결로")[0]
+                                .strip());
+            else if (section.startsWith("<방금 나온 얘기에 대해") && line.startsWith("- ") && line.contains(":"))
+                out.add("설정: " + line.substring(2, line.indexOf(':')).strip());
+        }
+        return out;
+    }
+
     private static void section(List<String> L, String title, List<Note> notes) {
         if (notes.isEmpty()) return;
         L.add("<" + title + ">\n- " + notes.stream().map(Note::content).collect(Collectors.joining("\n- ")));
