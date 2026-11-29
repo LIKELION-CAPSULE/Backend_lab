@@ -142,6 +142,7 @@ public record CharacterContent(
      * @param talks 이 장면에서 메이트가 먼저 꺼내는 얘기
      * @param dialogues 이 장면의 대화 예시 (여러 턴을 글 한 덩어리로). 턴마다 하나를 뽑아 보여 준다
      * @param background 이 장면의 화면 배경 (content 배경 code). 있으면 이 배경으로 시작하고 답장으로 바꾸지 않는다 (ADR 0041)
+     * @param outfit 이 장면의 의상 (content 의상 code). 의상에 모델이 있으면 연결 시작 때 메이트 모델이 그 모델 (ADR 0041)
      */
     public record Episode(
             String code,
@@ -153,7 +154,8 @@ public record CharacterContent(
             List<Lore> lore,
             List<Talk> talks,
             List<String> dialogues,
-            String background) {
+            String background,
+            String outfit) {
         public Episode {
             samples = samples == null ? List.of() : List.copyOf(samples);
             lore = lore == null ? List.of() : List.copyOf(lore);
@@ -162,7 +164,7 @@ public record CharacterContent(
         }
 
         public Episode(String code, String title, String prompt) {
-            this(code, title, prompt, null, null, null, null, null, null, null);
+            this(code, title, prompt, null, null, null, null, null, null, null, null);
         }
 
         public int unlockAt() {
@@ -199,13 +201,14 @@ public record CharacterContent(
         return open.getLast().code();
     }
 
+    /** 그 코드의 에피소드. 없는 코드면 빈 값 */
+    public java.util.Optional<Episode> episodeOf(String episodeCode) {
+        return episodes.stream().filter(e -> e.code().equals(episodeCode)).findFirst();
+    }
+
     /** 그 에피소드의 화면 배경 code (ADR 0041). 없는 코드거나 배경이 안 붙었으면 null */
     public String backgroundOf(String episodeCode) {
-        return episodes.stream()
-                .filter(e -> e.code().equals(episodeCode))
-                .map(Episode::background)
-                .findFirst()
-                .orElse(null);
+        return episodeOf(episodeCode).map(Episode::background).orElse(null);
     }
 
     /** 에피소드가 배경을 정하는 메이트인지: 그러면 답장으로 배경을 바꾸지 않는다 (ADR 0041) */

@@ -39,6 +39,7 @@ import com.capsule.dialogue.config.CharacterContentSeeder;
 import com.capsule.dialogue.config.DialogueProperties;
 import com.capsule.dialogue.dto.CharacterContent;
 import com.capsule.dialogue.dto.CharacterContent.Episode;
+import com.capsule.dialogue.dto.EpisodesResponse;
 import com.capsule.dialogue.dto.LlmPurpose;
 import com.capsule.dialogue.service.BackgroundPicker;
 import com.capsule.dialogue.service.CharacterContents;
@@ -139,6 +140,9 @@ class DialogueTest {
 
     @Autowired
     ConnectionOpeningHandler openingHandler;
+
+    @Autowired
+    com.capsule.dialogue.service.EpisodeService episodeService;
 
     @Autowired
     DialogueProperties props;
@@ -379,7 +383,8 @@ class DialogueTest {
                                 e.lore(),
                                 e.talks(),
                                 e.dialogues(),
-                                null))
+                                null,
+                                e.outfit()))
                         .toList())))
                 .when(characterContents)
                 .find(CHARACTER_ID);
@@ -428,21 +433,36 @@ class DialogueTest {
 
     @Test
     void connectionStartFixesTheSceneAndGivesItsBackground() {
-        // 16 연결 시작이 부르는 자리 (ADR 0041): 장면을 이 연결에 고정하고 그 장면의 배경. 친밀도 1이면 EP01
+        // 16 연결 시작이 부르는 자리 (ADR 0041): 장면을 이 연결에 고정하고 그 장면의 배경 · 의상. 친밀도 1이면 EP01
         doReturn(Optional.of(CharacterContentSeeder.load("chaerin", CHARACTER_ID)))
                 .when(characterContents)
                 .find(CHARACTER_ID);
         when(relationQuery.stage(userId, CHARACTER_ID)).thenReturn(1);
 
-        assertThat(openingHandler.open(sessionId, userId, CHARACTER_ID)).isEqualTo("classroom_sunset");
+        assertThat(openingHandler.open(sessionId, userId, CHARACTER_ID))
+                .isEqualTo(new ConnectionOpeningHandler.Opening("EP01", "classroom_sunset", "school_uniform"));
         assertThat(jdbc.queryForObject(
                         "SELECT episode_code FROM mate_connection_episodes WHERE connection_id = ?",
                         String.class,
                         sessionId))
                 .isEqualTo("EP01");
-        // 에피소드 설정이 없는 캐릭터면 null (메이트 기본 배경)
+        // 연결 중에 친밀도가 올라도 이어하기(17)에서 다시 부르면 같은 장면 (다음 연결부터 바뀜)
+        when(relationQuery.stage(userId, CHARACTER_ID)).thenReturn(5);
+        assertThat(openingHandler.open(sessionId, userId, CHARACTER_ID).episode())
+                .isEqualTo("EP01");
+        // 50 에피소드 목록: 장면마다 등록된 배경 · 의상만 (등록 전이면 null)
+        when(backgroundQuery.backgrounds(CHARACTER_ID))
+                .thenReturn(List.of(
+                        new BackgroundInfo("classroom_sunset", "노을 교실", "https://cdn.test/bg/ep01.webp", null, true)));
+        EpisodesResponse list = episodeService.list(userId, CHARACTER_ID);
+        assertThat(list.episodes().getFirst().background())
+                .isEqualTo(new EpisodesResponse.Look("classroom_sunset", "노을 교실", "https://cdn.test/bg/ep01.webp"));
+        assertThat(list.episodes().get(1).background()).isNull(); // study_room_night 미등록
+        assertThat(list.episodes().getFirst().outfit()).isNull(); // 의상 미등록
+        // 에피소드 설정이 없는 캐릭터면 모두 null (메이트 기본 배경 · 모델)
         doReturn(Optional.empty()).when(characterContents).find(CHARACTER_ID);
-        assertThat(openingHandler.open(sessionId, userId, CHARACTER_ID)).isNull();
+        assertThat(openingHandler.open(sessionId, userId, CHARACTER_ID))
+                .isEqualTo(ConnectionOpeningHandler.Opening.NONE);
     }
 
     @Test
