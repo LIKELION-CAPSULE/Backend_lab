@@ -40,6 +40,9 @@ class ContentAdminApiTest {
     @Autowired
     JdbcTemplate jdbc;
 
+    @Autowired
+    com.capsule.content.api.OutfitQuery outfitQuery;
+
     private ResultActions send(String method, String path, String body, String auth) throws Exception {
         var req = ("PUT".equals(method) ? put(path) : "PATCH".equals(method) ? patch(path) : post(path))
                 .contentType(MediaType.APPLICATION_JSON)
@@ -353,6 +356,95 @@ class ContentAdminApiTest {
             send("PUT", "/internal/content/mates/999999/voice", "{}", TOKEN).andExpect(status().isNotFound());
             send("PUT", url, "{}", null).andExpect(status().isUnauthorized());
             assertThat(voices.voice(999999)).isEmpty();
+        } finally {
+            jdbc.update("UPDATE characters SET is_active = false WHERE id = ?", mate);
+        }
+    }
+
+    @Test
+    void mateOutfitsAreReplacedAsAWholeAndCarryTheirModel() throws Exception {
+        String prefix = unique("of");
+        long model = register(prefix);
+        long mate = mateWith(register(unique("ofm")), "의상 메이트");
+        String url = "/internal/content/mates/" + mate + "/outfits";
+        try {
+            send("PUT", url, """
+                            {"outfits": [
+                              {"code": "school_uniform", "name": "기본 교복", "imagePath": "%soutfit/ep01.webp"},
+                              {"code": "gym_uniform", "name": "체육복", "modelId": %d}]}""".formatted(prefix, model), TOKEN)
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.codes[1]").value("gym_uniform"));
+            // 조회(16 · 50이 쓰는 OutfitQuery): 그림은 CDN 주소, 모델이 있으면 모델까지
+            assertThat(outfitQuery.outfits(mate))
+                    .extracting(o -> o.code())
+                    .containsExactly("school_uniform", "gym_uniform");
+            assertThat(outfitQuery.find(mate, "school_uniform").orElseThrow().imageUrl())
+                    .endsWith(prefix + "outfit/ep01.webp");
+            assertThat(outfitQuery.find(mate, "school_uniform").orElseThrow().model())
+                    .isNull();
+            assertThat(outfitQuery.find(mate, "gym_uniform").orElseThrow().model())
+                    .isNotNull();
+            assertThat(outfitQuery.find(mate, "nope")).isEmpty();
+
+            // 통째로 바꿈 · 검사
+            send("PUT", url, "{\"outfits\": [{\"code\": \"gym_uniform\", \"name\": \"체육복\"}]}", TOKEN)
+                    .andExpect(status().isOk());
+            assertThat(outfitQuery.outfits(mate)).extracting(o -> o.code()).containsExactly("gym_uniform");
+            send("PUT", url, "{\"outfits\": [{\"code\": \"Bad\", \"name\": \"x\"}]}", TOKEN)
+                    .andExpect(status().isBadRequest());
+            send("PUT", url, "{\"outfits\": [{\"code\": \"a\", \"name\": \"x\", \"modelId\": 99999999}]}", TOKEN)
+                    .andExpect(status().isBadRequest());
+            send("PUT", url, """
+                            {"outfits": [{"code": "a", "name": "x"}, {"code": "a", "name": "y"}]}""", TOKEN).andExpect(status().isBadRequest());
+            send("PUT", "/internal/content/mates/999999/outfits", "{\"outfits\": []}", TOKEN)
+                    .andExpect(status().isNotFound());
+            send("PUT", url, "{\"outfits\": []}", null).andExpect(status().isUnauthorized());
+        } finally {
+            jdbc.update("UPDATE characters SET is_active = false WHERE id = ?", mate);
+        }
+    }
+
+    @Test
+    void mateBackgroundsAreReplacedAsAWhole() throws Exception {
+        String prefix = unique("bg");
+        long mate = mateWith(register(prefix), "배경 메이트");
+        String url = "/internal/content/mates/" + mate + "/backgrounds";
+        String sql = "SELECT code || ':' || is_default || ':' || sort_order FROM character_backgrounds"
+                + " WHERE character_id = ? ORDER BY sort_order";
+        try {
+            send("PUT", url, """
+                            {"backgrounds": [
+                              {"code": "classroom_sunset", "name": "노을 진 교실", "imagePath": "%sbg/ep01.webp", "isDefault": true},
+                              {"code": "cafe_afternoon", "name": "주말 카페", "imagePath": "%sbg/ep03.webp", "guide": "카페에 있을 때"}]}""".formatted(prefix, prefix), TOKEN)
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.codes[1]").value("cafe_afternoon"));
+            assertThat(jdbc.queryForList(sql, String.class, mate))
+                    .containsExactly("classroom_sunset:true:1", "cafe_afternoon:false:2");
+
+            // 통째로 바꿈: 보내지 않은 배경은 지워진다
+            send("PUT", url, """
+                            {"backgrounds": [{"code": "cafe_afternoon", "name": "주말 카페", "imagePath": "%sbg/ep03.webp"}]}""".formatted(prefix), TOKEN).andExpect(status().isOk());
+            assertThat(jdbc.queryForList(sql, String.class, mate)).containsExactly("cafe_afternoon:false:1");
+
+            send(
+                            "PUT",
+                            url,
+                            "{\"backgrounds\": [{\"code\": \"Bad Code\", \"name\": \"x\", \"imagePath\": \"a.webp\"}]}",
+                            TOKEN)
+                    .andExpect(status().isBadRequest());
+            send("PUT", url, "{\"backgrounds\": [{\"code\": \"a\", \"name\": \"x\", \"imagePath\": \"a.mp3\"}]}", TOKEN)
+                    .andExpect(status().isBadRequest());
+            send("PUT", url, """
+                            {"backgrounds": [{"code": "a", "name": "x", "imagePath": "a.webp"},
+                                             {"code": "a", "name": "y", "imagePath": "b.webp"}]}""", TOKEN).andExpect(status().isBadRequest());
+            send("PUT", url, """
+                            {"backgrounds": [{"code": "a", "name": "x", "imagePath": "a.webp", "isDefault": true},
+                                             {"code": "b", "name": "y", "imagePath": "b.webp", "isDefault": true}]}""", TOKEN).andExpect(status().isBadRequest());
+            send("PUT", url, "{\"backgrounds\": [null]}", TOKEN).andExpect(status().isBadRequest());
+            send("PUT", "/internal/content/mates/999999/backgrounds", "{\"backgrounds\": []}", TOKEN)
+                    .andExpect(status().isNotFound());
+            send("PUT", url, "{\"backgrounds\": []}", null).andExpect(status().isUnauthorized());
+            assertThat(jdbc.queryForList(sql, String.class, mate)).containsExactly("cafe_afternoon:false:1");
         } finally {
             jdbc.update("UPDATE characters SET is_active = false WHERE id = ?", mate);
         }

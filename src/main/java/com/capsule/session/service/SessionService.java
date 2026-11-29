@@ -14,15 +14,20 @@ import com.capsule.content.api.ContentTypes.AvatarInfo;
 import com.capsule.content.api.ContentTypes.BackgroundInfo;
 import com.capsule.content.api.ContentTypes.CharacterInfo;
 import com.capsule.content.api.ContentTypes.MateInfo;
+import com.capsule.content.api.ContentTypes.ModelInfo;
+import com.capsule.content.api.ContentTypes.OutfitInfo;
 import com.capsule.content.api.ContentTypes.Reaction;
 import com.capsule.content.api.ContentTypes.UnlockInfo;
 import com.capsule.content.api.MateQuery;
+import com.capsule.content.api.OutfitQuery;
 import com.capsule.content.api.ReactionQuery;
 import com.capsule.content.api.UnlockQuery;
 import com.capsule.credit.api.CreditQuery;
 import com.capsule.relation.api.RelationCommands;
 import com.capsule.relation.api.RelationQuery;
 import com.capsule.relation.api.RelationTypes.IntimacySettlement;
+import com.capsule.session.api.ConnectionOpeningHandler;
+import com.capsule.session.api.ConnectionOpeningHandler.Opening;
 import com.capsule.session.api.SessionClosingHandler;
 import com.capsule.session.api.SessionTypes.SessionClosing;
 import com.capsule.session.config.SessionProperties;
@@ -40,6 +45,7 @@ import com.capsule.session.dto.HeartbeatResponse;
 import com.capsule.session.dto.HomeResponse;
 import com.capsule.session.dto.IntimacyView;
 import com.capsule.session.dto.Me;
+import com.capsule.session.dto.OutfitView;
 import com.capsule.session.dto.ReactionView;
 import com.capsule.session.dto.ReferralRewardView;
 import com.capsule.session.dto.ReportResponse;
@@ -92,6 +98,7 @@ public class SessionService {
     private final AvatarQuery avatars;
     private final MateQuery mates;
     private final BackgroundQuery backgrounds;
+    private final OutfitQuery outfits;
     private final CharacterQuery characters;
     private final ReactionQuery reactions;
     private final UnlockQuery unlocks;
@@ -100,6 +107,7 @@ public class SessionService {
     private final RelationQuery relationQuery;
     private final RelationCommands relationCommands;
     private final SessionClosingHandler closingHandler;
+    private final ConnectionOpeningHandler openingHandler;
     private final ActiveSessionLookup activeSessions;
     private final ReferralRewards referralRewards;
     private final BetaFeedbackQuery betaFeedback;
@@ -173,11 +181,15 @@ public class SessionService {
         StudySession s = sessions.save(new StudySession(userId, character.id(), now()));
         boolean firstMeet = !sessions.metBefore(userId, character.id(), s.getId()); // 취소한 연결은 만난 걸로 안 셈
         relationCommands.meet(userId, character.id());
+        // 장면(에피소드)을 여기서 정한다: 장면에 배경 · 의상이 붙어 있으면 그 배경 · 의상으로 시작 (ADR 0041)
+        Opening opening = openingHandler.open(s.getId(), userId, character.id());
+        if (opening.background() != null) sessions.updateBackground(s.getId(), opening.background());
+        Optional<OutfitInfo> outfit = outfits.find(character.id(), opening.outfit());
         AvatarInfo avatar = avatar(user);
         return new StartResponse(
                 s.getId(),
                 s.getStartedAt(),
-                figure(character),
+                figure(character, outfit),
                 figure(avatar),
                 me(user, avatar),
                 userSettings.settings(userId),
@@ -188,7 +200,9 @@ public class SessionService {
                 stageNow(mate, relationQuery.stage(userId, character.id())),
                 credits.current(userId),
                 backgroundViews(character.id()),
-                currentBackground(character.id(), null));
+                currentBackground(character.id(), opening.background()),
+                opening.episode(),
+                outfit.map(OutfitView::of).orElse(null));
     }
 
     // ---- 배경 (2026-11-23, ADR 0032)
@@ -264,9 +278,12 @@ public class SessionService {
         UserProfile user = user(userId);
         AvatarInfo avatar = avatar(user);
         ConnectionTimes t = s.lastHeartbeatTimes();
+        // 장면은 시작 때 이 연결에 고정돼 있어 다시 불러도 같은 장면 · 의상 (ADR 0041)
+        Opening opening = openingHandler.open(s.getId(), userId, s.characterId());
+        Optional<OutfitInfo> outfit = outfits.find(s.characterId(), opening.outfit());
         return new ResumeResponse(
                 s.getId(),
-                figure(character(s.characterId())),
+                figure(character(s.characterId()), outfit),
                 figure(avatar),
                 me(user, avatar),
                 t.connected(),
@@ -276,7 +293,9 @@ public class SessionService {
                 minorRemaining(user, s),
                 now(),
                 backgroundViews(s.characterId()),
-                currentBackground(s.characterId(), s.getBackgroundCode()));
+                currentBackground(s.characterId(), s.getBackgroundCode()),
+                opening.episode(),
+                outfit.map(OutfitView::of).orElse(null));
     }
 
     // ---- 18 상태 기록 · 21 heartbeat
@@ -584,19 +603,21 @@ public class SessionService {
         return characters.find(characterId).orElseThrow();
     }
 
-    private static Figure figure(CharacterInfo c) {
+    /** 메이트 그림 · 모델. 이 장면의 의상에 모델이 있으면 그 모델 (ADR 0041) */
+    private static Figure figure(CharacterInfo c, Optional<OutfitInfo> outfit) {
+        ModelInfo m = outfit.map(OutfitInfo::model).orElse(c.model());
         return new Figure(
                 c.id(),
                 c.name(),
                 c.profileImageUrl(),
-                c.model().format(),
-                c.model().modelJsonUrl(),
-                c.model().scale(),
-                c.model().offsetX(),
-                c.model().offsetY(),
-                c.model().engineUrl(),
-                c.model().playerUrl(),
-                c.model().reactionsUrl());
+                m.format(),
+                m.modelJsonUrl(),
+                m.scale(),
+                m.offsetX(),
+                m.offsetY(),
+                m.engineUrl(),
+                m.playerUrl(),
+                m.reactionsUrl());
     }
 
     private static Figure figure(AvatarInfo a) {

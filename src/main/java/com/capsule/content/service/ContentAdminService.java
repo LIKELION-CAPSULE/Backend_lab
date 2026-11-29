@@ -3,6 +3,8 @@ package com.capsule.content.service;
 import com.capsule.common.error.ApiException;
 import com.capsule.content.domain.ContentErrorCode;
 import com.capsule.content.dto.ContentAdminRequests.AvatarSaved;
+import com.capsule.content.dto.ContentAdminRequests.Background;
+import com.capsule.content.dto.ContentAdminRequests.BackgroundsSaved;
 import com.capsule.content.dto.ContentAdminRequests.CreateAvatar;
 import com.capsule.content.dto.ContentAdminRequests.CreateMate;
 import com.capsule.content.dto.ContentAdminRequests.Expression;
@@ -11,10 +13,14 @@ import com.capsule.content.dto.ContentAdminRequests.MateSaved;
 import com.capsule.content.dto.ContentAdminRequests.MateVoice;
 import com.capsule.content.dto.ContentAdminRequests.ModelRegistered;
 import com.capsule.content.dto.ContentAdminRequests.Motion;
+import com.capsule.content.dto.ContentAdminRequests.Outfit;
+import com.capsule.content.dto.ContentAdminRequests.OutfitsSaved;
 import com.capsule.content.dto.ContentAdminRequests.Reaction;
 import com.capsule.content.dto.ContentAdminRequests.RegisterModel;
+import com.capsule.content.dto.ContentAdminRequests.SetBackgrounds;
 import com.capsule.content.dto.ContentAdminRequests.SetMateImages;
 import com.capsule.content.dto.ContentAdminRequests.SetMateVoice;
+import com.capsule.content.dto.ContentAdminRequests.SetOutfits;
 import com.capsule.content.dto.ContentAdminRequests.SetRuntime;
 import com.capsule.content.dto.ContentAdminRequests.UpdateAvatar;
 import java.util.HashMap;
@@ -261,6 +267,99 @@ public class ContentAdminService {
         if (changed == 0) throw new ApiException(ContentErrorCode.MATE_NOT_FOUND);
         log.info("콘텐츠 관리: 메이트 {} 목소리 voice={} model={} sample={}", mateId, voice, model, sample);
         return new MateVoice(mateId, voice, model, instructions, sample);
+    }
+
+    static final Pattern BACKGROUND_CODE = Pattern.compile("[a-z][a-z0-9_]{0,39}");
+
+    /** 메이트 배경 목록 (ADR 0041). 통째로 바꾼다: 지운 배경을 쓰던 연결은 기본 배경으로 보인다 (BackgroundQuery.current) */
+    @Transactional
+    public BackgroundsSaved setBackgrounds(long mateId, SetBackgrounds r) {
+        List<Background> list = r.backgrounds() == null ? List.of() : r.backgrounds();
+        for (Background b : list) {
+            check(b != null, "배경 항목이 비어 있음");
+            check(b.code() != null && BACKGROUND_CODE.matcher(b.code()).matches(), "배경 code는 영문 소문자 이름: " + b.code());
+            check(text(b.name(), 40), "배경 name은 1~40자: " + b.code());
+            check(
+                    b.imagePath() != null
+                            && FILE.matcher(b.imagePath()).matches()
+                            && IMAGE.matcher(b.imagePath()).matches(),
+                    "imagePath는 버킷 안 이미지 경로: " + b.code());
+            check(b.guide() == null || b.guide().length() <= 200, "guide는 200자까지: " + b.code());
+        }
+        check(list.stream().map(Background::code).distinct().count() == list.size(), "배경 code가 겹침");
+        check(list.stream().filter(b -> Boolean.TRUE.equals(b.isDefault())).count() <= 1, "기본 배경은 하나");
+        boolean exists = jdbc.sql("SELECT count(*) FROM characters WHERE id = ?")
+                        .param(mateId)
+                        .query(Long.class)
+                        .single()
+                > 0;
+        if (!exists) throw new ApiException(ContentErrorCode.MATE_NOT_FOUND);
+        jdbc.sql("DELETE FROM character_backgrounds WHERE character_id = ?")
+                .param(mateId)
+                .update();
+        for (int i = 0; i < list.size(); i++) {
+            Background b = list.get(i);
+            jdbc.sql("""
+                    INSERT INTO character_backgrounds (character_id, code, name, image_url, guide, is_default, sort_order)
+                    VALUES (?, ?, ?, ?, ?, ?, ?)""")
+                    .params(
+                            mateId,
+                            b.code(),
+                            b.name().strip(),
+                            b.imagePath().strip(),
+                            blank(b.guide()),
+                            Boolean.TRUE.equals(b.isDefault()),
+                            i + 1)
+                    .update();
+        }
+        List<String> codes = list.stream().map(Background::code).toList();
+        log.info("콘텐츠 관리: 메이트 {} 배경 {}", mateId, codes);
+        return new BackgroundsSaved(mateId, codes);
+    }
+
+    /** 메이트 의상 목록 (ADR 0041). 통째로 바꾼다. 모델은 이미 등록된 모델 id만 (없으면 메이트 기본 모델) */
+    @Transactional
+    public OutfitsSaved setOutfits(long mateId, SetOutfits r) {
+        List<Outfit> list = r.outfits() == null ? List.of() : r.outfits();
+        for (Outfit o : list) {
+            check(o != null, "의상 항목이 비어 있음");
+            check(o.code() != null && BACKGROUND_CODE.matcher(o.code()).matches(), "의상 code는 영문 소문자 이름: " + o.code());
+            check(text(o.name(), 40), "의상 name은 1~40자: " + o.code());
+            check(
+                    blank(o.imagePath()) == null
+                            || (FILE.matcher(o.imagePath()).matches()
+                                    && IMAGE.matcher(o.imagePath()).matches()),
+                    "imagePath는 버킷 안 이미지 경로: " + o.code());
+            check(
+                    o.modelId() == null
+                            || jdbc.sql("SELECT count(*) FROM live2d_models WHERE id = ?")
+                                            .param(o.modelId())
+                                            .query(Long.class)
+                                            .single()
+                                    > 0,
+                    "없는 모델: " + o.modelId());
+        }
+        check(list.stream().map(Outfit::code).distinct().count() == list.size(), "의상 code가 겹침");
+        boolean exists = jdbc.sql("SELECT count(*) FROM characters WHERE id = ?")
+                        .param(mateId)
+                        .query(Long.class)
+                        .single()
+                > 0;
+        if (!exists) throw new ApiException(ContentErrorCode.MATE_NOT_FOUND);
+        jdbc.sql("DELETE FROM character_outfits WHERE character_id = ?")
+                .param(mateId)
+                .update();
+        for (int i = 0; i < list.size(); i++) {
+            Outfit o = list.get(i);
+            jdbc.sql("""
+                    INSERT INTO character_outfits (character_id, code, name, image_url, model_id, sort_order)
+                    VALUES (?, ?, ?, ?, ?, ?)""")
+                    .params(mateId, o.code(), o.name().strip(), blank(o.imagePath()), o.modelId(), i + 1)
+                    .update();
+        }
+        List<String> codes = list.stream().map(Outfit::code).toList();
+        log.info("콘텐츠 관리: 메이트 {} 의상 {}", mateId, codes);
+        return new OutfitsSaved(mateId, codes);
     }
 
     /** null(그대로) · 빈 값(지움)은 통과. 아니면 버킷 안 상대 경로 + 확장자 */

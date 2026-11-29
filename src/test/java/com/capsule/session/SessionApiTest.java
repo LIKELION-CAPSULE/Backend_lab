@@ -28,14 +28,18 @@ import com.capsule.content.api.ContentTypes.CharacterInfo;
 import com.capsule.content.api.ContentTypes.ExpressionRef;
 import com.capsule.content.api.ContentTypes.MateInfo;
 import com.capsule.content.api.ContentTypes.ModelInfo;
+import com.capsule.content.api.ContentTypes.OutfitInfo;
 import com.capsule.content.api.ContentTypes.Reaction;
 import com.capsule.content.api.ContentTypes.UnlockInfo;
 import com.capsule.content.api.MateQuery;
+import com.capsule.content.api.OutfitQuery;
 import com.capsule.content.api.ReactionQuery;
 import com.capsule.content.api.UnlockQuery;
 import com.capsule.relation.api.RelationCommands;
 import com.capsule.relation.api.RelationQuery;
 import com.capsule.relation.api.RelationTypes.IntimacySettlement;
+import com.capsule.session.api.ConnectionOpeningHandler;
+import com.capsule.session.api.ConnectionOpeningHandler.Opening;
 import com.capsule.session.api.SessionClosingHandler;
 import com.capsule.session.api.SessionQuery;
 import com.capsule.session.api.SessionTypes.SessionClosing;
@@ -152,6 +156,9 @@ class SessionApiTest {
     @MockitoBean // 시드 메이트에 배경 데이터를 넣지 않으려고 (실제 조회는 content BackgroundQueryTest)
     BackgroundQuery backgroundQuery;
 
+    @MockitoBean // 의상도 배경처럼 (기본: 의상 없음)
+    OutfitQuery outfitQuery;
+
     @MockitoBean
     CharacterQuery characterQuery;
 
@@ -170,6 +177,9 @@ class SessionApiTest {
     @MockitoBean
     SessionClosingHandler closingHandler;
 
+    @MockitoBean // 장면 · 에피소드 배경은 dialogue (DialogueTest). 여기서는 받은 배경으로 시작하는지만
+    ConnectionOpeningHandler openingHandler;
+
     long userId;
 
     @BeforeEach
@@ -181,6 +191,7 @@ class SessionApiTest {
         given(mateQuery.find(2L)).willReturn(Optional.of(COMING_SOON));
         given(mateQuery.activeMates()).willReturn(List.of(CHAERIN_MATE, COMING_SOON));
         given(characterQuery.find(1L)).willReturn(Optional.of(CHAERIN));
+        given(openingHandler.open(anyLong(), anyLong(), anyLong())).willReturn(Opening.NONE); // 장면 · 의상 없는 메이트
         given(relationQuery.intimacyOf(anyLong(), anyLong(), anyLong())).willReturn(SETTLEMENT);
         given(relationQuery.stage(anyLong(), anyLong())).willReturn(2);
         given(relationCommands.settleIntimacy(anyLong(), anyLong(), anyLong(), any(), anyInt(), anyInt()))
@@ -492,6 +503,48 @@ class SessionApiTest {
         jdbc.update("UPDATE connections SET background_code = 'old' WHERE id = ?", id);
         mvc.perform(post("/api/connections/{id}/resume", id).with(login(userId)))
                 .andExpect(jsonPath("$.data.background").value("classroom"));
+    }
+
+    @Test
+    void startsOnTheEpisodeBackground() throws Exception {
+        // 대화 쪽이 정한 장면의 배경이 있으면 기본 배경이 아니라 그 배경으로 시작하고 연결에 저장 (ADR 0041).
+        // 장면의 의상에 모델이 있으면 메이트 모델이 그 의상 모델
+        given(openingHandler.open(anyLong(), anyLong(), eq(1L)))
+                .willReturn(new Opening("EP02", "study_room_night", "gym_uniform"));
+        given(outfitQuery.find(1L, "gym_uniform"))
+                .willReturn(Optional.of(new OutfitInfo(
+                        "gym_uniform",
+                        "체육복",
+                        "https://cdn.test/outfit/ep02.webp",
+                        new ModelInfo("https://cdn.test/chaerin/ep02/model.json", 1.0, 0, 0))));
+        given(backgroundQuery.backgrounds(1L))
+                .willReturn(List.of(
+                        new BackgroundInfo("classroom_sunset", "노을 교실", "https://cdn.test/bg/ep01.webp", null, true),
+                        new BackgroundInfo("study_room_night", "야자실", "https://cdn.test/bg/ep02.webp", null, false)));
+        String body = startRequest(userId, 1)
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.background").value("study_room_night"))
+                .andExpect(jsonPath("$.data.episode").value("EP02"))
+                .andExpect(jsonPath("$.data.outfit.name").value("체육복"))
+                .andExpect(jsonPath("$.data.mate.modelJsonUrl").value("https://cdn.test/chaerin/ep02/model.json"))
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+        long id = ((Number) JsonPath.read(body, "$.data.connectionId")).longValue();
+        assertThat(jdbc.queryForObject("SELECT background_code FROM connections WHERE id = ?", String.class, id))
+                .isEqualTo("study_room_night");
+        mvc.perform(post("/api/connections/{id}/resume", id).with(login(userId)))
+                .andExpect(jsonPath("$.data.background").value("study_room_night"))
+                .andExpect(jsonPath("$.data.episode").value("EP02"))
+                .andExpect(jsonPath("$.data.outfit.code").value("gym_uniform"))
+                .andExpect(jsonPath("$.data.mate.modelJsonUrl").value("https://cdn.test/chaerin/ep02/model.json"));
+        // 의상이 없는 장면이면 메이트 기본 모델, outfit null
+        given(openingHandler.open(anyLong(), anyLong(), eq(1L))).willReturn(new Opening("EP01", null, null));
+        end(id, 0, 0, 0, 0, "CANCELLED").andExpect(status().isOk()); // 방금 시작한 연결이라 0초로 끝낸다
+        startRequest(userId, 1)
+                .andExpect(jsonPath("$.data.outfit").value(org.hamcrest.Matchers.nullValue()))
+                .andExpect(jsonPath("$.data.mate.modelJsonUrl")
+                        .value(CHAERIN.model().modelJsonUrl()));
     }
 
     // ---- 22 연결 끊기 · 23 연결 기록
