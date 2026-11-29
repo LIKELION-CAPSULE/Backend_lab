@@ -133,9 +133,9 @@ flowchart LR
 
 | 패키지 | 주요 클래스 |
 |---|---|
-| api | `MateQuery`(메이트 화면 칸), `CharacterQuery`(대화용 이름 · 모델), `AvatarQuery`, `BackgroundQuery`(메이트별 배경 목록), `UnlockQuery`(단계 사이에 열리는 해금 콘텐츠), `VoiceQuery`(메이트 목소리), `ReactionQuery`(trigger·감정 → 모션·표정), `ConversationLookup`(dialogue가 구현, 31 `hasConversation`), `ContentTypes` |
+| api | `MateQuery`(메이트 화면 칸), `CharacterQuery`(대화용 이름 · 모델), `AvatarQuery`, `BackgroundQuery`(메이트별 배경 목록), `OutfitQuery`(메이트별 의상 목록 · 의상 모델, ADR 0041), `UnlockQuery`(단계 사이에 열리는 해금 콘텐츠), `VoiceQuery`(메이트 목소리), `ReactionQuery`(trigger·감정 → 모션·표정), `ConversationLookup`(dialogue가 구현, 31 `hasConversation`), `ContentTypes` |
 | adapter | `MateQueryAdapter`, `CharacterQueryAdapter`, `AvatarQueryAdapter`, `BackgroundQueryAdapter`, `UnlockQueryAdapter`, `VoiceQueryAdapter`, `ReactionQueryAdapter`, `ContentMapper`(CDN 주소 붙이기) |
-| controller | `AvatarController`(9), `MateController`(31), `LoginMatesController`(48, 로그인 없이), `ContentAdminController`(`/internal/content/**`: 모델 · 메이트 등록, 모델 엔진 주소 · 아바타 · 메이트 이미지 · 목소리 · 배경 목록(ADR 0041) · 모델 바꾸기. 토큰 `CAPSULE_CONTENT_ADMIN_TOKEN`이 있을 때만 생기고 Swagger에서 숨김, ADR 0033) |
+| controller | `AvatarController`(9), `MateController`(31), `LoginMatesController`(48, 로그인 없이), `ContentAdminController`(`/internal/content/**`: 모델 · 메이트 등록, 모델 엔진 주소 · 아바타 · 메이트 이미지 · 목소리 · 배경 목록 · 의상 목록(ADR 0041) · 모델 바꾸기. 토큰 `CAPSULE_CONTENT_ADMIN_TOKEN`이 있을 때만 생기고 Swagger에서 숨김, ADR 0033) |
 | service | `ContentAdminService`(관리용 API 쓰기: 값 검사 → 한 트랜잭션으로 SQL) |
 | config | `ContentAdminSecurityConfig`(`/internal/content/**` 전용 보안 체인, `Authorization: Bearer <토큰>`) |
 | domain | `CharacterEntity`(`characters` = 메이트: 한 줄 소개 · 해시태그 · 연령 등급 · 세계관 · 내 역할 · 인트로 · 단계 이름 · 준비 중 · 이미지 · 목소리), `CharacterBackground`(`character_backgrounds`, ADR 0032), `UnlockContent`(`character_contents`: 해금 표정 `EXPRESSION` · 보이스 대사 `VOICE_LINE`, 단계 2~5), `Avatar`, `Live2dModel`(`format` 기본 `ALIVING2D_V2`, 엔진 주소), `Live2dMotion`, `Live2dExpression`, `ReactionMap`(`live2d_reaction_maps`) |
@@ -146,7 +146,7 @@ flowchart LR
 
 | 패키지 | 주요 클래스 |
 |---|---|
-| api | `SessionQuery`(dialogue가 연결 · 이벤트를 읽음), `ConnectionBackgrounds`(지금 배경 읽기 · 바꾸기), `ConnectionMessageCounter`(답장 때 대화 수 +1), `SessionClosingHandler`(dialogue가 구현), `ConnectionOpeningHandler`(연결 시작 때 장면 · 배경, dialogue가 구현, ADR 0041), `SessionTypes` |
+| api | `SessionQuery`(dialogue가 연결 · 이벤트를 읽음), `ConnectionBackgrounds`(지금 배경 읽기 · 바꾸기), `ConnectionMessageCounter`(답장 때 대화 수 +1), `SessionClosingHandler`(dialogue가 구현), `ConnectionOpeningHandler`(연결 시작 · 이어하기 때 장면 · 배경 · 의상, dialogue가 구현, ADR 0041), `SessionTypes` |
 | controller | `SessionController`(`/api/home`, `/api/connections`, `/api/connections/{connectionId}/resume · events · heartbeat · end`, `GET /api/connections/{connectionId}`), `RecordController`(`/api/mates/me` 37, `/api/records` 38) |
 | service | `SessionService`(연결 흐름 전부 + `@Scheduled autoCloseStale` 6시간 자동 마감), `RecordService`(37 · 38, 끝난 연결만 모음), `ConnectionDay`(오전 5시 기준 하루: 홈 오늘 시간 · 청소년 3시간 · 내 기록), `StudyTime`(이벤트로 자리 비움 계산) |
 | adapter | `SessionQueryAdapter`, `ConnectionBackgroundsAdapter`, `ConnectionMessageCounterAdapter`, `ActiveSessionLookupAdapter`, `ConnectionOwnerLookupAdapter` |
