@@ -1,5 +1,6 @@
 package com.capsule.dialogue.dto;
 
+import java.time.Instant;
 import java.util.List;
 
 /**
@@ -28,7 +29,7 @@ public record EpisodesResponse(String current, boolean selectable, int stage, Li
             String place,
             String summary,
             String sampleLine,
-            java.time.Instant unlockedAt) {}
+            Instant unlockedAt) {}
 
     /** 배경 · 의상 하나: code · 표시 이름 · 그림 주소(없으면 null) */
     public record Look(String code, String name, String imageUrl) {}

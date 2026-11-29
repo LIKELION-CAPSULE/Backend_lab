@@ -20,7 +20,6 @@ import com.capsule.relation.repository.RelationLogRepository;
 import com.capsule.relation.repository.RelationRepository;
 import com.capsule.relation.repository.RelationSettlementRepository;
 import jakarta.persistence.EntityManager;
-import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -306,10 +305,11 @@ public class RelationService implements RelationQuery, RelationCommands {
         Optional<Relation> relation = relations.findByUserIdAndCharacterId(userId, characterId);
         if (relation.isEmpty()) return Map.of();
         Map<Integer, Instant> out = new TreeMap<>(Map.of(1, relation.get().getFirstMetAt()));
-        // 단계 N에 처음 닿은 때 = N 이상으로 오른 정산 중 가장 이른 시각 (한 번에 두 단계를 오를 수도 있다)
-        for (Object[] row : relations.stageRaises(userId, characterId)) {
-            Instant at = row[1] instanceof Timestamp t ? t.toInstant() : (Instant) row[1];
-            for (int s = 2; s <= ((Number) row[0]).intValue(); s++) out.merge(s, at, (a, b) -> a.isBefore(b) ? a : b);
+        // 단계 N에 처음 닿은 때 = N을 넘어선 정산 중 가장 이른 시각 (한 번에 두 단계를 오를 수도 있다)
+        for (RelationSettlement s : settlements.stageRaises(relation.get().getId())) {
+            for (int n = s.getStageBefore() + 1; n <= s.getStageAfter(); n++) {
+                out.merge(n, s.getCreatedAt(), (a, b) -> a.isBefore(b) ? a : b);
+            }
         }
         return out;
     }

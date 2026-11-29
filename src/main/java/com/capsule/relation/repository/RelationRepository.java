@@ -88,17 +88,6 @@ public interface RelationRepository extends JpaRepository<Relation, Long> {
     @Query(value = "SELECT content_id FROM user_unlocked_contents WHERE user_id = :userId", nativeQuery = true)
     List<Long> unlockedContentIds(long userId);
 
-    /**
-     * 정산마다 오른 뒤 단계와 그 첫 시각 (단계 → 그 단계가 된 첫 정산 시각). 단계 N에 처음 닿은 때는 stage_after ≥ N인 가장 이른 값
-     * (api.md 50 unlockedAt)
-     */
-    @Query(value = """
-                    SELECT s.stage_after AS stage, min(s.created_at) AS reached_at
-                    FROM relation_settlements s JOIN user_character_relations r ON r.id = s.relation_id
-                    WHERE r.user_id = :userId AND r.character_id = :characterId AND s.stage_after > s.stage_before
-                    GROUP BY s.stage_after""", nativeQuery = true)
-    List<Object[]> stageRaises(long userId, long characterId);
-
     /** 깎인 점수가 0이어도(0점에서 심한 말) 그날 오름 멈춤이 걸리게 기록 대신 여기에 남긴다 */
     @Modifying(flushAutomatically = true)
     @Query("update Relation r set r.lastSevereAt = :at where r.id = :id")
