@@ -128,6 +128,10 @@ class MateSceneTest {
         assertThat(inline.line()).isEqualTo("…뭐야, 졸았냐?");
         // 대사 없이 끊긴 답은 빈 대사: 부르는 쪽이 대체 대사로 넘긴다 (칸 이름이 화면에 나가지 않게)
         assertThat(MateScene.parse("표정: 웃음\n지문: 웃는다.").line()).isEmpty();
+        // '말:'을 빼먹고 지문 다음 줄에 대사를 쓴 답 (2026-11-29 실제 키): 마지막 줄이 대사
+        MateScene.Reply unlabeled = MateScene.parse("표정: 기본\n지문: 빨대로 얼음을 젓는다.\n고개를 든다.\n왔냐. 우산은 챙겼냐?");
+        assertThat(unlabeled.line()).isEqualTo("왔냐. 우산은 챙겼냐?");
+        assertThat(unlabeled.narration()).isEqualTo("빨대로 얼음을 젓는다. 고개를 든다.");
         // 스트리밍: 말 뒤에 다른 칸이 와도 · 칸 이름이 오는 중이어도 대사에 섞지 않는다
         assertThat(ReplyStream.partial("표정: 기본\n말: 왜\n지문: 하품")).isEqualTo("왜");
         assertThat(ReplyStream.partial("표정: 기본\n말: 왜\n표")).isEqualTo("왜");
