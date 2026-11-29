@@ -58,6 +58,12 @@ public class EpisodeService {
                 .orElse(null);
     }
 
+    /** 연결 시작(16): 장면을 이 연결에 고정하고 그 장면의 배경 code (ADR 0041). 에피소드 · 배경이 없으면 null */
+    public String open(long connectionId, long userId, long characterId) {
+        String code = forConnection(connectionId, userId, characterId, relations.stage(userId, characterId));
+        return contents.find(characterId).map(c -> c.backgroundOf(code)).orElse(null);
+    }
+
     /** 51. 다음 연결부터 그 장면 (지금 연결은 처음 정한 장면 그대로) */
     public EpisodesResponse choose(long userId, long mateId, String code) {
         mate(mateId);

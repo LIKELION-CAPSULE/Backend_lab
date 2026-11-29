@@ -36,6 +36,7 @@ import com.capsule.content.api.UnlockQuery;
 import com.capsule.relation.api.RelationCommands;
 import com.capsule.relation.api.RelationQuery;
 import com.capsule.relation.api.RelationTypes.IntimacySettlement;
+import com.capsule.session.api.ConnectionOpeningHandler;
 import com.capsule.session.api.SessionClosingHandler;
 import com.capsule.session.api.SessionQuery;
 import com.capsule.session.api.SessionTypes.SessionClosing;
@@ -169,6 +170,9 @@ class SessionApiTest {
 
     @MockitoBean
     SessionClosingHandler closingHandler;
+
+    @MockitoBean // 장면 · 에피소드 배경은 dialogue (DialogueTest). 여기서는 받은 배경으로 시작하는지만
+    ConnectionOpeningHandler openingHandler;
 
     long userId;
 
@@ -492,6 +496,27 @@ class SessionApiTest {
         jdbc.update("UPDATE connections SET background_code = 'old' WHERE id = ?", id);
         mvc.perform(post("/api/connections/{id}/resume", id).with(login(userId)))
                 .andExpect(jsonPath("$.data.background").value("classroom"));
+    }
+
+    @Test
+    void startsOnTheEpisodeBackground() throws Exception {
+        // 대화 쪽이 정한 장면의 배경이 있으면 기본 배경이 아니라 그 배경으로 시작하고 연결에 저장 (ADR 0041)
+        given(openingHandler.open(anyLong(), anyLong(), eq(1L))).willReturn("study_room_night");
+        given(backgroundQuery.backgrounds(1L))
+                .willReturn(List.of(
+                        new BackgroundInfo("classroom_sunset", "노을 교실", "https://cdn.test/bg/ep01.webp", null, true),
+                        new BackgroundInfo("study_room_night", "야자실", "https://cdn.test/bg/ep02.webp", null, false)));
+        String body = startRequest(userId, 1)
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.background").value("study_room_night"))
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+        long id = ((Number) JsonPath.read(body, "$.data.connectionId")).longValue();
+        assertThat(jdbc.queryForObject("SELECT background_code FROM connections WHERE id = ?", String.class, id))
+                .isEqualTo("study_room_night");
+        mvc.perform(post("/api/connections/{id}/resume", id).with(login(userId)))
+                .andExpect(jsonPath("$.data.background").value("study_room_night"));
     }
 
     // ---- 22 연결 끊기 · 23 연결 기록

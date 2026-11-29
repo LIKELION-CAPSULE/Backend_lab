@@ -135,7 +135,7 @@ flowchart LR
 |---|---|
 | api | `MateQuery`(메이트 화면 칸), `CharacterQuery`(대화용 이름 · 모델), `AvatarQuery`, `BackgroundQuery`(메이트별 배경 목록), `UnlockQuery`(단계 사이에 열리는 해금 콘텐츠), `VoiceQuery`(메이트 목소리), `ReactionQuery`(trigger·감정 → 모션·표정), `ConversationLookup`(dialogue가 구현, 31 `hasConversation`), `ContentTypes` |
 | adapter | `MateQueryAdapter`, `CharacterQueryAdapter`, `AvatarQueryAdapter`, `BackgroundQueryAdapter`, `UnlockQueryAdapter`, `VoiceQueryAdapter`, `ReactionQueryAdapter`, `ContentMapper`(CDN 주소 붙이기) |
-| controller | `AvatarController`(9), `MateController`(31), `LoginMatesController`(48, 로그인 없이), `ContentAdminController`(`/internal/content/**`: 모델 · 메이트 등록, 모델 엔진 주소 · 아바타 · 메이트 이미지 · 목소리 · 모델 바꾸기. 토큰 `CAPSULE_CONTENT_ADMIN_TOKEN`이 있을 때만 생기고 Swagger에서 숨김, ADR 0033) |
+| controller | `AvatarController`(9), `MateController`(31), `LoginMatesController`(48, 로그인 없이), `ContentAdminController`(`/internal/content/**`: 모델 · 메이트 등록, 모델 엔진 주소 · 아바타 · 메이트 이미지 · 목소리 · 배경 목록(ADR 0041) · 모델 바꾸기. 토큰 `CAPSULE_CONTENT_ADMIN_TOKEN`이 있을 때만 생기고 Swagger에서 숨김, ADR 0033) |
 | service | `ContentAdminService`(관리용 API 쓰기: 값 검사 → 한 트랜잭션으로 SQL) |
 | config | `ContentAdminSecurityConfig`(`/internal/content/**` 전용 보안 체인, `Authorization: Bearer <토큰>`) |
 | domain | `CharacterEntity`(`characters` = 메이트: 한 줄 소개 · 해시태그 · 연령 등급 · 세계관 · 내 역할 · 인트로 · 단계 이름 · 준비 중 · 이미지 · 목소리), `CharacterBackground`(`character_backgrounds`, ADR 0032), `UnlockContent`(`character_contents`: 해금 표정 `EXPRESSION` · 보이스 대사 `VOICE_LINE`, 단계 2~5), `Avatar`, `Live2dModel`(`format` 기본 `ALIVING2D_V2`, 엔진 주소), `Live2dMotion`, `Live2dExpression`, `ReactionMap`(`live2d_reaction_maps`) |

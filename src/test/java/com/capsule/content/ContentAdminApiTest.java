@@ -359,6 +359,48 @@ class ContentAdminApiTest {
     }
 
     @Test
+    void mateBackgroundsAreReplacedAsAWhole() throws Exception {
+        String prefix = unique("bg");
+        long mate = mateWith(register(prefix), "배경 메이트");
+        String url = "/internal/content/mates/" + mate + "/backgrounds";
+        String sql = "SELECT code || ':' || is_default || ':' || sort_order FROM character_backgrounds"
+                + " WHERE character_id = ? ORDER BY sort_order";
+        try {
+            send("PUT", url, """
+                            {"backgrounds": [
+                              {"code": "classroom_sunset", "name": "노을 진 교실", "imagePath": "%sbg/ep01.webp", "isDefault": true},
+                              {"code": "cafe_afternoon", "name": "주말 카페", "imagePath": "%sbg/ep03.webp", "guide": "카페에 있을 때"}]}""".formatted(prefix, prefix), TOKEN)
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.codes[1]").value("cafe_afternoon"));
+            assertThat(jdbc.queryForList(sql, String.class, mate))
+                    .containsExactly("classroom_sunset:true:1", "cafe_afternoon:false:2");
+
+            // 통째로 바꿈: 보내지 않은 배경은 지워진다
+            send("PUT", url, """
+                            {"backgrounds": [{"code": "cafe_afternoon", "name": "주말 카페", "imagePath": "%sbg/ep03.webp"}]}""".formatted(prefix), TOKEN).andExpect(status().isOk());
+            assertThat(jdbc.queryForList(sql, String.class, mate)).containsExactly("cafe_afternoon:false:1");
+
+            send(
+                            "PUT",
+                            url,
+                            "{\"backgrounds\": [{\"code\": \"Bad Code\", \"name\": \"x\", \"imagePath\": \"a.webp\"}]}",
+                            TOKEN)
+                    .andExpect(status().isBadRequest());
+            send("PUT", url, "{\"backgrounds\": [{\"code\": \"a\", \"name\": \"x\", \"imagePath\": \"a.mp3\"}]}", TOKEN)
+                    .andExpect(status().isBadRequest());
+            send("PUT", url, """
+                            {"backgrounds": [{"code": "a", "name": "x", "imagePath": "a.webp"},
+                                             {"code": "a", "name": "y", "imagePath": "b.webp"}]}""", TOKEN).andExpect(status().isBadRequest());
+            send("PUT", "/internal/content/mates/999999/backgrounds", "{\"backgrounds\": []}", TOKEN)
+                    .andExpect(status().isNotFound());
+            send("PUT", url, "{\"backgrounds\": []}", null).andExpect(status().isUnauthorized());
+            assertThat(jdbc.queryForList(sql, String.class, mate)).containsExactly("cafe_afternoon:false:1");
+        } finally {
+            jdbc.update("UPDATE characters SET is_active = false WHERE id = ?", mate);
+        }
+    }
+
+    @Test
     void avatarsAreRegisteredAndSwitchedOff() throws Exception {
         String prefix = unique("av");
         long modelId = register(prefix);

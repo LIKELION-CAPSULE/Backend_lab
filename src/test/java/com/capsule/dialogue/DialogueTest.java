@@ -9,6 +9,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -36,8 +37,11 @@ import com.capsule.dialogue.client.Decider;
 import com.capsule.dialogue.client.LlmGateway;
 import com.capsule.dialogue.config.CharacterContentSeeder;
 import com.capsule.dialogue.config.DialogueProperties;
+import com.capsule.dialogue.dto.CharacterContent;
+import com.capsule.dialogue.dto.CharacterContent.Episode;
 import com.capsule.dialogue.dto.LlmPurpose;
 import com.capsule.dialogue.service.BackgroundPicker;
+import com.capsule.dialogue.service.CharacterContents;
 import com.capsule.dialogue.service.ChatReplier;
 import com.capsule.relation.api.RelationCommands;
 import com.capsule.relation.api.RelationQuery;
@@ -46,6 +50,7 @@ import com.capsule.relation.api.RelationTypes.ChatScore;
 import com.capsule.relation.api.RelationTypes.RelationView;
 import com.capsule.relation.api.RelationTypes.SignalType;
 import com.capsule.session.api.ConnectionMessageCounter;
+import com.capsule.session.api.ConnectionOpeningHandler;
 import com.capsule.session.api.SessionClosingHandler;
 import com.capsule.session.api.SessionQuery;
 import com.capsule.session.api.SessionTypes.SessionClosing;
@@ -120,6 +125,9 @@ class DialogueTest {
     @MockitoSpyBean
     Decider decider;
 
+    @MockitoSpyBean
+    CharacterContents characterContents;
+
     @Autowired
     MockMvc mvc;
 
@@ -128,6 +136,9 @@ class DialogueTest {
 
     @Autowired
     SessionClosingHandler closingHandler;
+
+    @Autowired
+    ConnectionOpeningHandler openingHandler;
 
     @Autowired
     DialogueProperties props;
@@ -353,7 +364,25 @@ class DialogueTest {
 
     @Test
     void replyCanChangeTheBackground() throws Exception {
-        // 배경 (명세 20 '배경', ADR 0032): 결정 모델이 고른 배경을 연결에 저장하고 응답으로 알린다
+        // 배경 (명세 20 '배경', ADR 0032): 결정 모델이 고른 배경을 연결에 저장하고 응답으로 알린다.
+        // 에피소드 배경이 없는 메이트의 규칙이라 채린 설정에서 에피소드 배경을 걷어 낸다 (있으면 고르지 않음, ADR 0041).
+        // 테스트 DB의 설정은 다른 테스트(실험실 reseed 등)가 바꿀 수 있어 파일에서 바로 읽는다
+        CharacterContent real = CharacterContentSeeder.load("chaerin", CHARACTER_ID);
+        doReturn(Optional.of(real.withEpisodes(real.episodes().stream()
+                        .map(e -> new Episode(
+                                e.code(),
+                                e.title(),
+                                e.prompt(),
+                                e.unlockStage(),
+                                e.samples(),
+                                e.tone(),
+                                e.lore(),
+                                e.talks(),
+                                e.dialogues(),
+                                null))
+                        .toList())))
+                .when(characterContents)
+                .find(CHARACTER_ID);
         when(backgroundQuery.backgrounds(CHARACTER_ID))
                 .thenReturn(List.of(
                         new BackgroundInfo("classroom", "교실", "https://cdn.test/bg/classroom.png", "공부할 때", true),
@@ -378,6 +407,42 @@ class DialogueTest {
                 .isEqualTo("cafe");
         // 재전송은 감정 · 표정처럼 배경도 다시 주지 않는다
         send(requestId, "카페 가서 하자").andExpect(jsonPath("$.data.background").value(nullValue()));
+    }
+
+    @Test
+    void episodeBackgroundStaysForTheWholeConnection() throws Exception {
+        // 채린은 에피소드마다 배경이 붙어 있다: 배경이 여러 장이어도 답장으로 바꾸지 않는다 (ADR 0041)
+        doReturn(Optional.of(CharacterContentSeeder.load("chaerin", CHARACTER_ID)))
+                .when(characterContents)
+                .find(CHARACTER_ID);
+        when(backgroundQuery.backgrounds(CHARACTER_ID))
+                .thenReturn(List.of(
+                        new BackgroundInfo("classroom_sunset", "노을 교실", "https://cdn.test/bg/ep01.webp", null, true),
+                        new BackgroundInfo("cafe_afternoon", "카페", "https://cdn.test/bg/ep03.webp", null, false)));
+        UUID requestId = UUID.randomUUID();
+        when(relationCommands.applyChatScore(eq(userId), eq(CHARACTER_ID), eq(sessionId), eq(requestId), any()))
+                .thenReturn(change(0, 80));
+        send(requestId, "카페 가자").andExpect(jsonPath("$.data.background").value(nullValue()));
+        verify(decider, never()).decide(anyString(), argThat(q -> q.containsKey(BackgroundPicker.QUESTION)), any());
+    }
+
+    @Test
+    void connectionStartFixesTheSceneAndGivesItsBackground() {
+        // 16 연결 시작이 부르는 자리 (ADR 0041): 장면을 이 연결에 고정하고 그 장면의 배경. 친밀도 1이면 EP01
+        doReturn(Optional.of(CharacterContentSeeder.load("chaerin", CHARACTER_ID)))
+                .when(characterContents)
+                .find(CHARACTER_ID);
+        when(relationQuery.stage(userId, CHARACTER_ID)).thenReturn(1);
+
+        assertThat(openingHandler.open(sessionId, userId, CHARACTER_ID)).isEqualTo("classroom_sunset");
+        assertThat(jdbc.queryForObject(
+                        "SELECT episode_code FROM mate_connection_episodes WHERE connection_id = ?",
+                        String.class,
+                        sessionId))
+                .isEqualTo("EP01");
+        // 에피소드 설정이 없는 캐릭터면 null (메이트 기본 배경)
+        doReturn(Optional.empty()).when(characterContents).find(CHARACTER_ID);
+        assertThat(openingHandler.open(sessionId, userId, CHARACTER_ID)).isNull();
     }
 
     @Test
