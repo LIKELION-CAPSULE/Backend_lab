@@ -17,7 +17,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 /** api.md 42 베타 피드백 */
 @RestController
-@Tag(name = ApiTags.REPORT)
+@Tag(name = ApiTags.CONNECTION_RECORD)
 @RequiredArgsConstructor
 public class FeedbackController {
 

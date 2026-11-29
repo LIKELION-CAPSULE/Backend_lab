@@ -70,8 +70,7 @@ class SwaggerTest {
         @Test
         void tagsInSpecOrder() throws Exception {
             mvc.perform(get("/v3/api-docs"))
-                    .andExpect(
-                            jsonPath("$.tags[*].name").value(contains("인증", "온보딩 · 홈", "공부 세션", "대화", "리포트", "크레딧")));
+                    .andExpect(jsonPath("$.tags[*].name").value(contains("인증", "온보딩 · 홈", "연결", "대화", "연결 기록", "크레딧")));
         }
 
         @Test
@@ -87,9 +86,9 @@ class SwaggerTest {
             List<String> known = List.of(
                     ApiTags.AUTH,
                     ApiTags.ONBOARDING_HOME,
-                    ApiTags.STUDY_SESSION,
+                    ApiTags.CONNECTION,
                     ApiTags.DIALOGUE,
-                    ApiTags.REPORT,
+                    ApiTags.CONNECTION_RECORD,
                     ApiTags.CREDIT);
 
             assertThat(tags).hasSize(operations).allMatch(known::contains);

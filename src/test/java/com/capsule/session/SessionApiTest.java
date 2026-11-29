@@ -510,7 +510,7 @@ class SessionApiTest {
         // 대화 쪽이 정한 장면의 배경이 있으면 기본 배경이 아니라 그 배경으로 시작하고 연결에 저장 (ADR 0041).
         // 장면의 의상에 모델이 있으면 메이트 모델이 그 의상 모델
         given(openingHandler.open(anyLong(), anyLong(), eq(1L)))
-                .willReturn(new Opening("EP02", "study_room_night", "gym_uniform"));
+                .willReturn(new Opening("EP02", "night_classroom", "gym_uniform"));
         given(outfitQuery.find(1L, "gym_uniform"))
                 .willReturn(Optional.of(new OutfitInfo(
                         "gym_uniform",
@@ -520,10 +520,10 @@ class SessionApiTest {
         given(backgroundQuery.backgrounds(1L))
                 .willReturn(List.of(
                         new BackgroundInfo("classroom_sunset", "노을 교실", "https://cdn.test/bg/ep01.webp", null, true),
-                        new BackgroundInfo("study_room_night", "야자실", "https://cdn.test/bg/ep02.webp", null, false)));
+                        new BackgroundInfo("night_classroom", "야자실", "https://cdn.test/bg/ep02.webp", null, false)));
         String body = startRequest(userId, 1)
                 .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.data.background").value("study_room_night"))
+                .andExpect(jsonPath("$.data.background").value("night_classroom"))
                 .andExpect(jsonPath("$.data.episode").value("EP02"))
                 .andExpect(jsonPath("$.data.outfit.name").value("체육복"))
                 .andExpect(jsonPath("$.data.mate.modelJsonUrl").value("https://cdn.test/chaerin/ep02/model.json"))
@@ -532,9 +532,9 @@ class SessionApiTest {
                 .getContentAsString();
         long id = ((Number) JsonPath.read(body, "$.data.connectionId")).longValue();
         assertThat(jdbc.queryForObject("SELECT background_code FROM connections WHERE id = ?", String.class, id))
-                .isEqualTo("study_room_night");
+                .isEqualTo("night_classroom");
         mvc.perform(post("/api/connections/{id}/resume", id).with(login(userId)))
-                .andExpect(jsonPath("$.data.background").value("study_room_night"))
+                .andExpect(jsonPath("$.data.background").value("night_classroom"))
                 .andExpect(jsonPath("$.data.episode").value("EP02"))
                 .andExpect(jsonPath("$.data.outfit.code").value("gym_uniform"))
                 .andExpect(jsonPath("$.data.mate.modelJsonUrl").value("https://cdn.test/chaerin/ep02/model.json"));

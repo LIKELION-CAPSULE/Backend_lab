@@ -35,7 +35,7 @@ public class MeController {
     private final TokenService tokens;
     private final SettingsService settings;
 
-    @Operation(summary = "8. 내 정보 조회", description = "내 정보 + 온보딩 필요 여부 + 진행 중 세션(H18 판단) (명세: api.md 8)")
+    @Operation(summary = "8. 내 정보 조회", description = "내 정보 + 온보딩 필요 여부 + 진행 중 연결(SCR-20 이어하기 판단) (명세: api.md 8)")
     @GetMapping
     public ApiResponse<MeResponse> me(@LoginUser long userId) {
         return ApiResponse.ok(profiles.me(userId));
