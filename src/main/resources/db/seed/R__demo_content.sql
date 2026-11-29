@@ -84,6 +84,14 @@ VALUES (2, NULL, '서도현', 2, true, '어릴 때부터 같은 동네에서 자
 ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, sort_order = EXCLUDED.sort_order,
     one_liner = EXCLUDED.one_liner, hashtags = EXCLUDED.hashtags;
 
+-- 공용 개발 DB에는 관리 API로 만든 채린이 따로 있다(새 모델). 캐릭터 1(옛 말포이 행)까지 채린이면 이름이 겹쳐
+-- 대화 설정(characterName 채린)이 어느 쪽에도 붙지 않는다 (2026-11-29 배포에서 확인). 그런 DB에서는 캐릭터 1을 말포이로 되돌리고 숨긴다.
+-- 로컬 · 테스트처럼 채린이 캐릭터 1뿐이면 아무것도 안 바뀐다
+UPDATE characters
+SET name = '말포이', is_active = false
+WHERE id = 1
+  AND EXISTS (SELECT 1 FROM characters c WHERE c.name = '채린' AND c.id <> 1);
+
 -- id를 직접 넣었으므로 시퀀스를 맞춘다 (안 하면 다음 INSERT가 id 1부터 시작해 충돌)
 SELECT setval(pg_get_serial_sequence('live2d_models', 'id'), (SELECT max(id) FROM live2d_models));
 SELECT setval(pg_get_serial_sequence('live2d_motions', 'id'), (SELECT max(id) FROM live2d_motions));
