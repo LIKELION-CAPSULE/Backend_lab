@@ -809,7 +809,11 @@ H02에서 아바타를 저장하면 `onboardingRequired`가 false가 되고 H03 
 | minorRemainingSeconds | Integer | 만 19세 미만이면 오늘(오전 5시 기준) 남은 연결 시간(초), 아니면 null |
 | credits | Object | 상단 바 '오늘 남은 크레딧' (33의 `Credits`, 7단계 · 2026-11-23) |
 | backgrounds | Array | 이 메이트의 배경 전체 `code` · `name` · `imageUrl` (정렬 순서). 프론트가 미리 받아 두고 20 · 28의 `background`가 오면 바꿈. 배경이 없는 메이트면 빈 배열 |
-| background | String | 지금 배경 `code` (시작은 메이트 기본 배경). 배경이 없는 메이트면 null |
+| background | String | 지금 배경 `code`. 에피소드에 배경이 붙은 메이트(채린 · 서도현)는 이 연결에 고정한 에피소드의 배경, 아니면 메이트 기본 배경. 배경이 없는 메이트면 null |
+| episode | String | 이 연결의 장면(에피소드) 코드(`EP01`). 연결이 끝날 때까지 그대로. 에피소드가 없는 메이트면 null (2026-11-29) |
+| outfit | Object | 이 장면의 의상 `code` · `name` · `imageUrl`(의상 그림, 없으면 null). 의상에 Live2D 모델이 등록돼 있으면 `mate`의 모델 칸(`format` · `modelJsonUrl` · … · `reactionsUrl`)이 그 의상 모델이다. 의상이 없는 메이트 · 장면이면 null (2026-11-29) |
+
+> 2026-11-29 (에피소드 배경 · 의상, ADR 0041): 장면(에피소드)을 연결 시작에서 정한다(옛: 처음 말할 때). 에피소드에 배경이 붙어 있으면 `background`가 그 배경이고, 연결이 끝날 때까지 바뀌지 않는다(20 '배경'). 의상도 장면을 따라 `outfit`으로, 의상 모델이 있으면 `mate` 모델이 바뀐다. 장면 · 배경 · 의상은 다음 연결에서 바뀐다(친밀도가 올랐거나 51로 골랐으면)
 
 > 2026-11-23 (메이트 배경, ADR 0032): `backgrounds` · `background` 추가. 배경은 대화 흐름에 따라 서버가 바꾼다 (20 '배경')
 
@@ -884,6 +888,7 @@ H02에서 아바타를 저장하면 `onboardingRequired`가 false가 되고 H03 
 | connectionId · mate · avatar · me · serverTime · minorRemainingSeconds |  | '연결 시작' 응답과 같음 (`startedAt` · `firstMeet` · `greeting`은 없음) |
 | connectedSeconds · presentSeconds · cameraOnSeconds · pipSeconds | Integer | 마지막 heartbeat 값 (받은 적 없으면 0) → 타이머를 여기서부터 이어서 |
 | backgrounds · background | | '연결 시작'과 같음. `background`는 끊기기 전 마지막 배경, 그 배경이 그사이 지워졌거나 비활성이면 기본 배경 (2026-11-23 메이트 배경) |
+| episode · outfit | | '연결 시작'과 같음. 이 연결을 시작할 때 정한 장면 · 의상 그대로 (2026-11-29) |
 
 > 2026-11-23 (12/1 베타 3단계): `sessionId` → `connectionId`, `targetMinutes` · `room` 삭제, `character` → `mate`
 
@@ -1319,6 +1324,7 @@ H02에서 아바타를 저장하면 `onboardingRequired`가 false가 되고 H03 
 #### 배경 (2026-11-23, ADR 0032)
 
 - 배경은 메이트마다 여러 장(`character_backgrounds`)이고, 연결을 시작하면 기본 배경 (16 `backgrounds` · `background`)
+- 2026-11-29 (ADR 0041): 에피소드에 배경이 붙은 메이트(채린 · 서도현)는 연결 시작에서 정한 에피소드의 배경으로 시작하고 **답장으로 바꾸지 않는다** (`background` 늘 null). 아래는 에피소드 배경이 없는 메이트의 규칙
 - 답장이 끝나면 결정 모델이 사용자 말 + 답장 + 지금 배경을 보고 "그대로" 또는 다른 배경 하나를 고른다 (표정 고르기와 같이, 1.5초 안에 못 고르면 그대로). 보기 설명은 배경마다 `guide`
 - 바뀌면 `connections.background_code`에 저장하고 응답 `background`로 알림. 이어하기(17)는 마지막 배경으로 시작
 - 배경이 2장 미만인 메이트, 대체 대사(`fallback`) · 안전 경고 턴, 같은 `requestId` 재전송은 고르지 않음 (`background` null)
@@ -2507,11 +2513,17 @@ data: {"chunks":2,"complete":true}
 | episodes[].code · title | String | 장면 코드(`EP01`) · 이름 |
 | episodes[].unlockStage | Integer | 이 친밀도 단계부터 열림 |
 | episodes[].unlocked | Boolean | 지금 열렸는지 |
+| episodes[].background | Object | 이 장면의 배경 `code` · `name` · `imageUrl`. 장면에 배경이 없거나 그 배경이 아직 등록되지 않았으면 null (2026-11-29) |
+| episodes[].outfit | Object | 이 장면의 의상 `code` · `name` · `imageUrl`(의상 그림). 없거나 아직 등록되지 않았으면 null (2026-11-29) |
+
+> 2026-11-29: 에피소드마다 `background` · `outfit` 추가 (ADR 0041). 장면 고르기 · 해금 화면에서 미리 보여 줄 수 있다. 실제로 바뀌는 건 다음 연결(16)부터
 
 ```json
 { "current": "EP03", "selectable": false, "stage": 3,
-  "episodes": [ { "code": "EP01", "title": "노을 진 방과 후 교실", "unlockStage": 1, "unlocked": true },
-                { "code": "EP04", "title": "불 켜진 학교 도서관", "unlockStage": 4, "unlocked": false } ] }
+  "episodes": [ { "code": "EP01", "title": "노을 진 방과 후 교실", "unlockStage": 1, "unlocked": true,
+                  "background": { "code": "classroom_sunset", "name": "노을 진 교실", "imageUrl": "https://…/chaerin/bg/v1/ep01.webp" },
+                  "outfit": { "code": "school_uniform", "name": "기본 교복", "imageUrl": "https://…/chaerin/outfit/v1/ep01.webp" } },
+                { "code": "EP04", "title": "불 켜진 학교 도서관", "unlockStage": 4, "unlocked": false, "background": null, "outfit": null } ] }
 ```
 
 > ✅ **200 OK** · ❌ **404** MATE_NOT_FOUND
@@ -2523,7 +2535,7 @@ data: {"chunks":2,"complete":true}
 
 > 2026-11-28: 추가 (E-1 '다 해금된 이후에는 자유롭게 이동')
 >
-> 2026-11-29: 장면은 연결 단위로 고정. 연결에서 처음 말할 때(인사 · 첫 답장) 정하고 끝날 때까지 그대로라, 친밀도가 오르거나 여기서 새로 골라도 다음 접속부터 바뀐다 (`mate_connection_episodes`)
+> 2026-11-29: 장면은 연결 단위로 고정. 연결을 시작할 때(16, ADR 0041. 옛: 처음 말할 때) 정하고 끝날 때까지 그대로라, 친밀도가 오르거나 여기서 새로 골라도 다음 접속부터 바뀐다 (`mate_connection_episodes`)
 
 - 테이블: `mate_episode_choices` · `mate_connection_episodes` · 인증: 필요
 
