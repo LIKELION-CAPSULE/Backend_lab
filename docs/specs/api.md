@@ -2515,15 +2515,24 @@ data: {"chunks":2,"complete":true}
 | episodes[].unlocked | Boolean | 지금 열렸는지 |
 | episodes[].background | Object | 이 장면의 배경 `code` · `name` · `imageUrl`. 장면에 배경이 없거나 그 배경이 아직 등록되지 않았으면 null (2026-11-29) |
 | episodes[].outfit | Object | 이 장면의 의상 `code` · `name` · `imageUrl`(의상 그림). 없거나 아직 등록되지 않았으면 null (2026-11-29) |
+| episodes[].place | String | 화면에 보이는 장소 이름 (`교실`). 없으면 null (2026-11-29) |
+| episodes[].summary | String | 한 줄 소개. 없으면 null (2026-11-29) |
+| episodes[].sampleLine | String | 대사 예시 한 줄 (따옴표 없이). 없으면 null (2026-11-29) |
+| episodes[].unlockedAt | String | 이 장면이 열린 때 (ISO-8601) = `unlockStage` 단계에 처음 닿은 때. 1단계 장면은 처음 만난 때. 잠겼거나 시각을 모르면(정산 기록 전에 오른 단계) null (2026-11-29) |
 
 > 2026-11-29: 에피소드마다 `background` · `outfit` 추가 (ADR 0041). 장면 고르기 · 해금 화면에서 미리 보여 줄 수 있다. 실제로 바뀌는 건 다음 연결(16)부터
+>
+> 2026-11-29: `place` · `summary` · `sampleLine` · `unlockedAt` 추가 (프론트 요청 '세계관'). 세계관 = 이 에피소드라 37 `unlocks[]`에 `WORLD`를 따로 두지 않고 여기서 읽는다. 문구는 대화 설정(`profile.yml`)에 있고 프롬프트에는 안 들어간다. 의상 이름은 `outfit.name`
 
 ```json
 { "current": "EP03", "selectable": false, "stage": 3,
   "episodes": [ { "code": "EP01", "title": "노을 진 방과 후 교실", "unlockStage": 1, "unlocked": true,
                   "background": { "code": "classroom_sunset", "name": "노을 진 교실", "imageUrl": "https://…/chaerin/bg/v1/ep01.webp" },
-                  "outfit": { "code": "school_uniform", "name": "기본 교복", "imageUrl": "https://…/chaerin/outfit/v1/ep01.webp" } },
-                { "code": "EP04", "title": "불 켜진 학교 도서관", "unlockStage": 4, "unlocked": false, "background": null, "outfit": null } ] }
+                  "outfit": { "code": "school_uniform", "name": "기본 교복", "imageUrl": "https://…/chaerin/outfit/v1/ep01.webp" },
+                  "place": "교실", "summary": "수업이 모두 끝난 교실에서 짝꿍 채린과 처음 함께 보내는 기본 세계관",
+                  "sampleLine": "창밖 좀 봐. …노을 지네. 뭐, 그렇다고.", "unlockedAt": "2026-11-20T10:00:00Z" },
+                { "code": "EP04", "title": "불 켜진 학교 도서관", "unlockStage": 4, "unlocked": false, "background": null, "outfit": null,
+                  "place": "학교 도서관", "summary": "…", "sampleLine": "…", "unlockedAt": null } ] }
 ```
 
 > ✅ **200 OK** · ❌ **404** MATE_NOT_FOUND
