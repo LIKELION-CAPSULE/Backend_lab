@@ -40,6 +40,10 @@ public class SceneChatPipeline implements ChatPipeline {
     private static final String TODAY = "TODAY";
     /** trace 키: 메이트 답의 숨긴 칸 (DialogueService가 chat_messages.aside에 저장) */
     public static final String ASIDE = "aside";
+    /** 지문 (말풍선 위). 품질 테스트가 읽는다 */
+    public static final String NARRATION = "narration";
+    /** 상황 카드 원문 (어떤 소재가 들어갔는지는 MateScene.materials) */
+    public static final String SCENE_CARD = "scene";
 
     private final LlmGateway llm;
     private final PromptService prompts;
@@ -89,10 +93,11 @@ public class SceneChatPipeline implements ChatPipeline {
         Map<String, Object> trace = new LinkedHashMap<>();
         trace.put("episode", c.episode().code());
         trace.put(ASIDE, parsed.aside());
+        trace.put(NARRATION, parsed.narration());
         trace.put("pipeline", SCENE);
         trace.put("prompts", PromptVars.versions(List.of(system)));
         trace.put("stage", in.stage());
-        trace.put("scene", card);
+        trace.put(SCENE_CARD, card);
         trace.put("raw", r.text());
         return ChatOutcome.of(reply.strip(), emotion, trace);
     }

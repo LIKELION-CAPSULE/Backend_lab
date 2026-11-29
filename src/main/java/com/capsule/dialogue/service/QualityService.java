@@ -42,7 +42,8 @@ public class QualityService {
             - 상대 말에 맞게 반응했는가 (딴소리, 들은 말을 요약해 되돌려주기, 청하지 않은 조언이 없다)
             - 끝맺음과 틀이 섞여 있는가 (매번 질문으로 끝나거나 같은 틀을 되풀이하지 않는다). 답 길이는 채점하지 않는다
             - 지금 장면(장소 · 시간 · 상황)과 어긋나는 말을 하지 않는가
-            - 대사만 쓰는가 (지문 · 이모티콘 · 목록 없음). 묻지 않았는데 AI 티를 내지 않는가
+            - 말에 지문 · 이모티콘 · 목록이 섞이지 않는가. 묻지 않았는데 AI 티를 내지 않는가
+            - 〔 〕 안은 지문(말풍선 위에 보이는 동작 · 시선 · 소리 · 속마음)이다. 그 말 · 장면과 맞고, 말을 되풀이하거나 설명하지 않고, 같은 동작을 거듭 쓰지 않는가
             - 또 얘기하고 싶어지는가 (자기 얘기 · 취향 · 놀림이 있고 밋밋하지 않다)
             상대 이름은 민준이고 캐릭터는 그 이름을 안다. reason은 두 문장 안으로 쓴다.""";
 
@@ -70,6 +71,9 @@ public class QualityService {
             int copied,
             List<String> missing,
             List<String> forbidden,
+            int narrated,
+            int narrationRepeats,
+            List<String> materials,
             BigDecimal judge,
             String judgeNote,
             List<String> fails) {}
@@ -120,6 +124,8 @@ public class QualityService {
         return row(
                 r.caseName(),
                 r.transcript().stream().map(TranscriptTurn::reply).toList(),
+                r.transcript().stream().map(TranscriptTurn::narration).toList(),
+                r.transcript().stream().map(TranscriptTurn::materials).toList(),
                 q == null ? List.of() : q.expect(),
                 q == null ? List.of() : q.forbid(),
                 samples,
@@ -128,10 +134,15 @@ public class QualityService {
                 r.error());
     }
 
-    /** 코드가 세는 것: 질문으로 끝난 비율 · 평균 길이 · 지문 · 이모티콘 · 말투 예시를 그대로 쓴 답 · 나와야 할 말 · 나오면 안 되는 말 */
+    /**
+     * 코드가 세는 것: 질문으로 끝난 비율 · 평균 길이 · 말에 섞인 지문 · 이모티콘 · 말투 예시를 그대로 쓴 답 · 나와야 할 말 · 나오면 안 되는 말,
+     * 지문(말풍선 위)이 있는 턴 · 앞 지문과 첫 두 어절이 같은 턴 · 상황 카드에 들어간 소재
+     */
     static Row row(
             String name,
             List<String> replies,
+            List<String> narrations,
+            List<List<String>> materialsPerTurn,
             List<String> expect,
             List<String> forbid,
             List<String> samples,
@@ -159,8 +170,22 @@ public class QualityService {
         String all = String.join("\n", said);
         List<String> missing = expect.stream().filter(w -> !all.contains(w)).toList();
         List<String> forbidden = forbid.stream().filter(all::contains).toList();
+        // 지문: 있는 턴 수, 같은 동작으로 여는 턴 수 (첫 두 어절이 앞 지문과 같음. "창밖을 보던" 같은 되풀이), 똑같은 지문
+        List<String> told = narrations.stream()
+                .filter(s -> s != null && !s.isBlank())
+                .map(String::strip)
+                .toList();
+        java.util.Set<String> openings = new java.util.HashSet<>();
+        int repeats = (int) told.stream().filter(s -> !openings.add(opening(s))).count();
+        int identical = told.size() - (int) told.stream().distinct().count();
+        List<String> materials = materialsPerTurn.stream()
+                .filter(Objects::nonNull)
+                .flatMap(List::stream)
+                .distinct()
+                .toList();
         List<String> fails = new ArrayList<>();
         if (error != null) fails.add("실행 오류: " + error);
+        if (identical > 0) fails.add("똑같은 지문 " + identical);
         // 질문 비율은 턴이 적으면 한두 개로 출렁여서 5턴부터 본다
         if (said.size() >= 5 && questionEnd > MAX_QUESTION_END)
             fails.add("질문으로 끝난 답 " + Math.round(questionEnd * 100) + "%");
@@ -184,9 +209,18 @@ public class QualityService {
                 copied,
                 missing,
                 forbidden,
+                told.size(),
+                repeats,
+                materials,
                 judge,
                 judgeNote,
                 fails);
+    }
+
+    /** 지문의 첫 두 어절 (같은 동작으로 여는지 보려고) */
+    static String opening(String narration) {
+        String[] w = narration.strip().split("\\s+");
+        return w.length < 2 ? w[0] : w[0] + " " + w[1];
     }
 
     /** 심사관은 characters 행의 소개만 받는다: 설정(bible)과 지금 장면을 기준에 같이 넣어 그것으로 채점하게 */

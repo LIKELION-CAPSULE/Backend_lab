@@ -228,8 +228,16 @@ public class EvalService {
                         pipeline, LabService.input(character, config, List.copyOf(history), userText), ctx);
                 long ms = LabService.elapsedMs(t0);
                 total += ms;
-                transcript.add(
-                        new TranscriptTurn(userText, o.reply(), o.emotion(), lab.points(o, character.id()), ms, null));
+                Map<String, Object> trace = o.trace() == null ? Map.of() : o.trace();
+                transcript.add(new TranscriptTurn(
+                        userText,
+                        o.reply(),
+                        o.emotion(),
+                        lab.points(o, character.id()),
+                        ms,
+                        null,
+                        (String) trace.get(SceneChatPipeline.NARRATION),
+                        MateScene.materials((String) trace.get(SceneChatPipeline.SCENE_CARD))));
                 history.add(new ChatLine(ChatMessage.USER, userText));
                 // 서비스와 같게 숨긴 칸까지 다음 턴에 (ADR 0039)
                 history.add(new ChatLine(
@@ -239,7 +247,7 @@ public class EvalService {
             } catch (RuntimeException e) {
                 long ms = LabService.elapsedMs(t0);
                 total += ms;
-                transcript.add(new TranscriptTurn(userText, null, null, null, ms, e.toString()));
+                transcript.add(new TranscriptTurn(userText, null, null, null, ms, e.toString(), null, null));
                 error = e.toString();
                 break;
             }
@@ -294,7 +302,12 @@ public class EvalService {
         List<ChatLine> lines = new ArrayList<>();
         for (TranscriptTurn t : transcript) {
             lines.add(new ChatLine(ChatMessage.USER, t.user()));
-            lines.add(new ChatLine(ChatMessage.CHARACTER, t.reply()));
+            // 지문은 〔 〕로 말 앞에 (심사 기준이 이 표기를 안다)
+            lines.add(new ChatLine(
+                    ChatMessage.CHARACTER,
+                    t.narration() == null || t.narration().isBlank()
+                            ? t.reply()
+                            : "〔" + t.narration().strip() + "〕 " + t.reply()));
         }
         vars.put("transcript", PromptVars.transcript(lines, character.name()));
         // 토큰은 넉넉히: 설정의 600으로는 생각을 끌 수 없는 심사 모델이 이유를 쓰다 잘렸다(2026-11-28, 12번 중 4번). 공용 설정 대신 여기서

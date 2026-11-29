@@ -88,6 +88,8 @@ class QualityServiceTest {
         QualityService.Row good = QualityService.row(
                 "장면",
                 List.of("교실이야.", "뭐래.", "펜 돌리는 중.", "딸기우유 품절이래.", "넌 뭐 해?"),
+                java.util.Arrays.asList("창밖을 보던 고개가 돌아온다.", null, "펜을 멈춘다.", "", "턱을 괸다."),
+                List.of(List.of("근황"), List.of(), List.of("설정: 딸기우유"), List.of("설정: 딸기우유"), List.of()),
                 List.of("교실"),
                 List.of("카페"),
                 samples,
@@ -95,16 +97,41 @@ class QualityServiceTest {
                 null,
                 null);
         assertThat(good.fails()).isEmpty(); // 짧은 예시("뭐래.")가 겹친 건 베낀 걸로 안 센다
+        assertThat(good.narrated()).isEqualTo(3); // 빈 지문은 안 셈
+        assertThat(good.narrationRepeats()).isZero();
+        assertThat(good.materials()).containsExactly("근황", "설정: 딸기우유");
 
         QualityService.Row bad = QualityService.row(
                 "장면",
                 List.of("*웃으며* 카페야. 넌 어디야?", "창밖. 축구부 애들 또 공 넘겼어. 저거 오늘만 세 번째야.", "그래? ㅠㅠ\n\n왜?", "뭐 해?", "진짜?"),
+                List.of("창밖을 보던 고개가 돌아온다.", "창밖을 보던 눈이 가늘어진다.", "펜을 멈춘다.", "펜을 멈춘다.", "턱을 괸다."),
+                List.of(),
                 List.of("교실"),
                 List.of("카페"),
                 samples,
                 new BigDecimal("5.0"),
                 null,
                 null);
-        assertThat(bad.fails()).hasSize(8); // 질문 · 지문 · 이모티콘 · 베끼기 · 줄바꿈 · 장면 말 없음 · 다른 장면 · 심사
+        // 질문 · 말에 섞인 지문 · 이모티콘 · 베끼기 · 줄바꿈 · 장면 말 없음 · 다른 장면 · 심사 · 똑같은 지문
+        assertThat(bad.fails()).hasSize(9);
+        assertThat(bad.narrationRepeats()).isEqualTo(2); // "창밖을 보던"으로 두 번 · "펜을 멈춘다." 두 번
+    }
+
+    @Test
+    void readsBackWhatTheSceneCardCarried() {
+        String card = String.join(
+                "\n",
+                "<상황>",
+                "상대: 민준",
+                "채린 오늘: 매점 빵이 다 팔림 (네 하루다. 물어보면 꺼낸다)",
+                "<네가 아는 이 사람>\n- 고양이를 키움",
+                "<방금 나온 얘기에 대해 (네가 아는 것 · 네가 하는 식)>\n- 딸기우유: 매점에서 늘 사는 것\n- 야자실: 3층 끝",
+                "<지난 만남들 (최근 것이 아래)>\n11/28 30분: 시험 얘기",
+                "<말투 예시 (결만 본다)>\n사용자: 뭐 해 / 채린: 몰라.",
+                "이번에 네가 꺼낼 얘기: 땡땡이 계획 — 담임 몰래 (이런 결로: \"나 오늘 튈 건데\"). 상대 말에 먼저 답한 뒤 꺼낸다. 흐름에 안 맞으면 넘긴다.",
+                "</상황>");
+        assertThat(MateScene.materials(card))
+                .containsExactly("근황", "아는 사람", "설정: 딸기우유", "설정: 야자실", "지난 만남", "꺼낼 얘기: 땡땡이 계획");
+        assertThat(MateScene.materials(null)).isEmpty();
     }
 }
