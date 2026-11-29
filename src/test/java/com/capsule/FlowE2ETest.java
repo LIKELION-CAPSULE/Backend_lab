@@ -73,7 +73,7 @@ class FlowE2ETest {
                 post("/api/auth/email/signup"),
                 null,
                 "{\"verificationToken\":\"" + verificationToken
-                        + "\",\"password\":\"capsule1234\",\"nickname\":\"승희\",\"agreedTermVersionIds\":[3,4],"
+                        + "\",\"password\":\"capsule1234\",\"nickname\":\"승희\",\"agreedTermVersionIds\":[1,2,3],"
                         + "\"birthDate\":\"2001-04-10\",\"deviceHash\":\"e2e-device\"}",
                 201);
         String token = JsonPath.read(body(signup), "$.data.accessToken");

@@ -101,9 +101,9 @@ abstract class UserApiTestSupport {
                 """.formatted(signupToken, termIds, deviceHash()));
     }
 
-    /** 카카오로 새로 가입까지 (6 → 49, 약관 3 · 4 동의) */
+    /** 카카오로 새로 가입까지 (6 → 49, 필수 약관 1 · 2 · 3 동의) */
     MvcResult kakaoSignedUp(String code) throws Exception {
-        return kakaoSignup(kakaoSignupToken(code), "[3,4]")
+        return kakaoSignup(kakaoSignupToken(code), "[1,2,3]")
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.isNewUser").value(true))
                 .andReturn();
@@ -111,7 +111,7 @@ abstract class UserApiTestSupport {
 
     /** 가입까지 마친 사용자의 응답 (accessToken, userId) */
     MvcResult signedUp(String email) throws Exception {
-        return signup(verificationToken(email), PASSWORD, "승희", "[3,4]")
+        return signup(verificationToken(email), PASSWORD, "승희", "[1,2,3]")
                 .andExpect(status().isCreated())
                 .andReturn();
     }
