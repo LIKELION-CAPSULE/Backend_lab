@@ -510,7 +510,8 @@ class SessionApiTest {
         // 대화 쪽이 정한 장면의 배경이 있으면 기본 배경이 아니라 그 배경으로 시작하고 연결에 저장 (ADR 0041).
         // 장면의 의상에 모델이 있으면 메이트 모델이 그 의상 모델
         given(openingHandler.open(anyLong(), anyLong(), eq(1L)))
-                .willReturn(new Opening("EP02", "night_classroom", "gym_uniform"));
+                .willReturn(new Opening("EP02", "night_classroom", "gym_uniform", "…왔어? 다들 갔어.", "삐짐"));
+        given(reactionQuery.pick(1L, "삐짐", null)).willReturn(POUT);
         given(outfitQuery.find(1L, "gym_uniform"))
                 .willReturn(Optional.of(new OutfitInfo(
                         "gym_uniform",
@@ -527,6 +528,9 @@ class SessionApiTest {
                 .andExpect(jsonPath("$.data.episode").value("EP02"))
                 .andExpect(jsonPath("$.data.outfit.name").value("체육복"))
                 .andExpect(jsonPath("$.data.mate.modelJsonUrl").value("https://cdn.test/chaerin/ep02/model.json"))
+                // 첫마디와 그 대사의 표정 (반응표 감정 이름 → 표정 파일, 2026-11-30)
+                .andExpect(jsonPath("$.data.greeting.line").value("…왔어? 다들 갔어."))
+                .andExpect(jsonPath("$.data.greeting.expression").value("삐짐"))
                 .andReturn()
                 .getResponse()
                 .getContentAsString();

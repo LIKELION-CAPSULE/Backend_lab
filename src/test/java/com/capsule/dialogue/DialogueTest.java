@@ -422,8 +422,10 @@ class DialogueTest {
                 .find(CHARACTER_ID);
         when(relationQuery.stage(userId, CHARACTER_ID)).thenReturn(1);
 
+        // 첫마디(16 greeting.line)는 그 장면의 '최초 연결 시' 대사를 사용자마다 돌려 쓴다 (표정을 비운 대사는 null)
         assertThat(openingHandler.open(sessionId, userId, CHARACTER_ID))
-                .isEqualTo(new ConnectionOpeningHandler.Opening("EP01", "classroom_sunset", "school_uniform"));
+                .isEqualTo(new ConnectionOpeningHandler.Opening(
+                        "EP01", "classroom_sunset", "school_uniform", "…왔냐. 늦었잖아. 빨리 앉기나 해.", null));
         assertThat(jdbc.queryForObject(
                         "SELECT episode_code FROM mate_connection_episodes WHERE connection_id = ?",
                         String.class,
@@ -431,8 +433,10 @@ class DialogueTest {
                 .isEqualTo("EP01");
         // 연결 중에 친밀도가 올라도 이어하기(17)에서 다시 부르면 같은 장면 (다음 연결부터 바뀜)
         when(relationQuery.stage(userId, CHARACTER_ID)).thenReturn(5);
-        assertThat(openingHandler.open(sessionId, userId, CHARACTER_ID).episode())
-                .isEqualTo("EP01");
+        ConnectionOpeningHandler.Opening again = openingHandler.open(sessionId, userId, CHARACTER_ID);
+        assertThat(again.episode()).isEqualTo("EP01");
+        // 친밀도가 5여도 장면이 EP01이면 EP01의 인사 (다음 줄로 돌아감)
+        assertThat(again.greeting()).isEqualTo("…왔냐. 교실에 나 혼자 남은 거 안 보여?");
         // 50 에피소드 목록: 장면마다 등록된 배경 · 의상만 (등록 전이면 null)
         when(backgroundQuery.backgrounds(CHARACTER_ID))
                 .thenReturn(List.of(
