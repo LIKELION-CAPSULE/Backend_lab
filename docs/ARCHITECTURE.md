@@ -282,7 +282,7 @@ flowchart LR
 | `prompts/fixed.lines.yml` | `FIXED_LINES` | 공통 고정 대사(`reactions`), 대체 대사(`fallbacks.reply`, `fallbacks.closing`) |
 
 `characters/<code>/profile.yml`(채린 · 서도현)의 키: `version`, `characterName`, `speaker`, `safety`, `expressions`, `expressionGuide`(표정마다 언제 쓰는지), `bible`, `episodes`(에피소드마다 `code` · `title` · `unlockStage` · `prompt` · `tone` · `samples` · `dialogues` · `lore` · `talks`), `talks` · `story`(장면에 묶이지 않는 꺼낼 얘기), `quality`(품질 테스트 대본), `rules`, `stageTones`, `samples`, `habits`, `lore`, `lines`. 칸 설명은 `characters/chaerin/profile.yml` 머리 주석.
-문구를 git에서 고치면 `version`을 올려야 공용 DB·개발 서버에 들어간다. 실험실 저장은 버전을 바꾸지 않는다. 쉬는 시간이 없어져(`SessionQuery.onBreak`가 늘 false) `breakStyle`은 쓰이지 않는다.
+문구를 git에서 고치면 `version`을 올려야 공용 DB·개발 서버에 들어간다. 실험실 저장은 버전을 바꾸지 않는다. `studyStyle` · `breakStyle` · `stageTones`는 옛 장면 구조의 칸이라 지금은 쓰이지 않는다(`stageTones`는 에피소드에 `tone`이 없을 때만).
 
 ---
 
@@ -599,7 +599,7 @@ sequenceDiagram
 | 답장 · 반응 틀 | `prompts/mate.system.md` · `prompts/scene.reaction.md` (설정 없는 메이트는 `chat.system.md`·`chat.context.md`·`reaction.system.md`) |
 | 연결 카드·마무리 한마디 프롬프트 | `prompts/summary.system.md`, `prompts/closing.system.md` |
 | 공통 고정 대사·대체 대사 | `prompts/fixed.lines.yml` |
-| 상황 카드에 넣는 내용 | `SceneChatPipeline.card`, 반응은 `ReactionWriter.card` |
+| 상황 카드에 넣는 내용 | `MateScene.card`, 반응은 `ReactionWriter.card` |
 | 말의 종류 보기 설명 (결정 모델이 보는 기준) | `RelationTypes.SignalType.meaning` |
 | 기억할 가치 기준·한 줄 쓰기 지시 | `MemoryKeeper.keepQuestion`, `MemoryKeeper.WRITE_SYSTEM` |
 | 친밀도 숫자(하루 한도 · 단계 시간) | `IntimacyPolicy` 상수 (DB CHECK `relation_daily`와 같이) |

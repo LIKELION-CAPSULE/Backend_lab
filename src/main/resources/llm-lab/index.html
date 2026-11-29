@@ -433,12 +433,12 @@ const SET = {
     replyMinSentences: {g: 0, name: '답 길이', item: '답 길이 (최소 문장 수)', kind: 'int', unit: '문장', min: 1, max: 10, pair: 'replyMaxSentences', desc: '채팅 답장(명세 20 · 28)이 몇 문장 안팎일지. 상황 카드 “지금:” 줄에 “N~M문장 안팎으로”로 들어가요.'},
     replyMaxSentences: {g: 0, name: '답 길이 (최대 문장 수)', kind: 'int', unit: '문장', min: 1, max: 10, desc: '채팅 답장이 최대 몇 문장 안팎일지.'},
     historyLines: {g: 0, name: '답장에 넣는 대화 수', kind: 'int', unit: '줄', min: 1, desc: 'J-05: 이번 세션 최근 대화 몇 줄을 답장 AI에 넘길지. 길수록 지시를 덜 따라요.'},
-    emotions: {g: 0, name: '감정 후보 (설정 없는 캐릭터용)', kind: 'csv', desc: '캐릭터 설정이 없는 캐릭터나 SIMPLE 답장 · 공통 상태 반응이 고르는 감정 이름. 말포이는 캐릭터 탭의 표정 목록을 써요. 쉼표로 구분.'},
+    emotions: {g: 0, name: '감정 후보 (설정 없는 캐릭터용)', kind: 'csv', desc: '캐릭터 설정이 없는 캐릭터나 SIMPLE 답장 · 공통 상태 반응이 고르는 감정 이름. 메이트(채린 · 서도현)는 캐릭터 탭의 표정 목록을 써요. 쉼표로 구분.'},
     reactionLlmTriggers: {g: 1, name: 'AI가 만드는 상태 반응', kind: 'triggers', desc: '고른 상황은 AI가 대사 · 표정을 만들고(명세 19), 나머지는 캐릭터 탭의 미리 쓴 대사를 그대로 써요. AI가 마감을 넘기면 미리 쓴 대사로.'},
     reactionContextLines: {g: 1, name: '상태 반응에 넣는 최근 대화 수', kind: 'int', unit: '줄', min: 0, desc: '상태 반응 AI가 이번 세션 최근 대화 몇 줄을 같이 볼지.'},
     signalMinConfidence: {g: 2, name: '결정 모델 최소 확신도', kind: 'ratio', desc: '결정 모델이 사용자 말의 종류(칭찬 · 무례 …)를 골라요. 확신도가 이보다 낮거나 실패 · 늦으면 “보통”(0점).'},
     severeMinConfidence: {g: 2, name: '심한 말 최소 확신도', kind: 'ratio', desc: '결정 모델이 혐오 · 성적이라고 골라도 확신도가 이보다 낮으면 “무례”로 (지금 호감도의 % 감점이라 오탐이 비싸요).'},
-    chatScores: {g: 2, name: '기본 대화 점수표', kind: 'scores', desc: '말 종류별 점수 (명세 20). 캐릭터 탭에 대화 점수표를 넣은 캐릭터는 그 표를 써서 여기 값이 안 먹어요. 말포이는 표를 두지 않아 이 값을 써요.'},
+    chatScores: {g: 2, name: '기본 대화 점수표', kind: 'scores', desc: '말 종류별 점수 (명세 20). 캐릭터 탭에 대화 점수표를 넣은 캐릭터는 그 표를 써서 여기 값이 안 먹어요. 메이트는 옛 호감도 점수를 매기지 않아요.'},
     chatRepeatWindow: {g: 2, name: '칭찬 연타 막기 · 살펴볼 턴 수', kind: 'int', unit: '턴', min: 1, desc: '최근 이 턴 수 안에 같은 종류가 아래 횟수만큼 이미 있으면, 오르는 점수는 0.'},
     chatRepeatLimit: {g: 2, name: '칭찬 연타 막기 · 같은 종류 허용 횟수', kind: 'int', unit: '번', min: 0, desc: '예: 2면 세 번째부터 0점 (오르는 쪽만).'},
     memoryEnabled: {g: 3, name: '새 기억 만들기', kind: 'bool', desc: '끄면 캐릭터가 아는 사실을 새로 만들지 않아요 (턴마다 결정 1번 + 한 줄 쓰기 0~1번 비용이 빠짐).'},
@@ -810,7 +810,7 @@ function chatTab() {
         kind === 'chat' && x.id != null && sec('평가 (1~5점)', rating(x)),
         sec('고른 것', h('div', {class: 'kv'},
           h('div', null, '고른 표정'), h('div', null, x.emotion || '—'),
-          kind === 'chat' && [h('div', null, '고른 기억'), h('div', null, trace.fact || '없음 (아는 사실이 없거나 이번 말에 맞는 게 없음)'),
+          kind === 'chat' && [h('div', null, '고른 기억'), h('div', null, trace.fact || '없음 (메이트는 기억을 상황 카드에 키워드로 넣어요. 아래 상황 카드 참고)'),
             h('div', null, '말 종류'), h('div', null, trace.signal ? `${SIGNALS[trace.signal] || trace.signal}${trace.signalConfidence != null ? ` (확신 ${Number(trace.signalConfidence).toFixed(2)})` : ' (결정 실패 · 늦음 → 0점)'}` : '—'),
             h('div', null, '호감도 점수'), h('div', null, x.affinity == null ? '—' : (x.affinity > 0 ? '+' : '') + x.affinity + ' (서비스였다면, 하루 상한 전)'),
             h('div', null, '걸린 로어북 카드'), h('div', null, lore.length ? lore.join('\n') : '없음 (이번 말에 원작 키워드가 없음)'),
@@ -860,10 +860,10 @@ function chatTab() {
     }),
   };
 }
-// 상황 카드에서 걸린 로어북 카드 줄 (SceneChatPipeline.card의 <사용자가 꺼낸 원작 얘기 …> 블록)
+// 상황 카드에서 걸린 로어북 카드 줄 (MateScene.card의 <방금 나온 얘기에 대해 …> 블록, 줄마다 "- 제목: 글")
 function loreFromScene(scene) {
-  const m = /<사용자가 꺼낸 원작 얘기[^>]*>\n([\s\S]*?)\n<\/사용자가 꺼낸 원작 얘기>/.exec(scene || '');
-  return m ? m[1].split('\n').map(s => s.replace(/^- /, '')) : [];
+  const m = /<방금 나온 얘기에 대해[^>]*>\n((?:- .*(?:\n|$))+)/.exec(scene || '');
+  return m ? m[1].trim().split('\n').map(s => s.replace(/^- /, '')) : [];
 }
 
 /* ---------- 2. 캐릭터 ---------- */
