@@ -273,6 +273,7 @@ public class ContentAdminService {
     public BackgroundsSaved setBackgrounds(long mateId, SetBackgrounds r) {
         List<Background> list = r.backgrounds() == null ? List.of() : r.backgrounds();
         for (Background b : list) {
+            check(b != null, "배경 항목이 비어 있음");
             check(b.code() != null && BACKGROUND_CODE.matcher(b.code()).matches(), "배경 code는 영문 소문자 이름: " + b.code());
             check(text(b.name(), 40), "배경 name은 1~40자: " + b.code());
             check(
