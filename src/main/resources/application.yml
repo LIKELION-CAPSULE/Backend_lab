@@ -116,10 +116,6 @@ capsule:
   #   호감도 0~100, 50에서 시작(DB 기본값). 대화 한 번의 점수표는 캐릭터마다 달라서 dialogue 쪽(chat-scores)
   relation:
     chat-daily-gain-cap: 25 # 대화로 하루에 오를 수 있는 최대. 내려가는 쪽은 상한 없음 (2026-11-07: 15 → 25, 명세 20)
-    away-min-seconds: 60 # 이보다 길게 비워야 감점 (AWAY를 끝낸 상태 이벤트에서 판단)
-    away-penalty: -1
-    away-daily-cap: 3 # 자리 비움으로 하루에 깎일 수 있는 최대
-    streak-points: 1 # 연속 출석 2일째부터 하루 한 번 (그날 처음 연결하면 출석)
     level-seconds: 3600 # 자리 지킴 60분당 레벨 1, 상한 없음
     stages: # 관계 단계 = 호감도 구간 (이름 임시). 호감도가 내려가면 단계도 내려간다
       - { min: 0, name: 아는 사이 }
@@ -140,6 +136,5 @@ capsule:
   session:
     auto-close-after: 6h # 명세 21: heartbeat가 이보다 오래 없으면 자동 종료(AUTO_CLOSED)
     auto-close-interval: PT10M # 자동 종료 배치를 도는 간격
-    motion-cooldown: 1m # 명세 18: 같은 동작 이벤트가 이 안에 다시 오면 무시
   beta:
     max-users: ${CAPSULE_BETA_MAX_USERS:100} # 12/1 베타 정원 (명세 4 · 6): 탈퇴하지 않은 가입자가 이 수 이상이면 가입 403 BETA_FULL
