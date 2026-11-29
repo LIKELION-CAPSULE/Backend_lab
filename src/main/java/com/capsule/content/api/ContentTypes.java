@@ -125,6 +125,12 @@ public final class ContentTypes {
      */
     public record BackgroundInfo(String code, String name, String imageUrl, String guide, boolean isDefault) {}
 
+    /**
+     * 메이트 의상 하나 (character_outfits, ADR 0041). imageUrl은 CDN 주소를 붙인 의상 그림(없으면 null).
+     * model은 이 의상의 Live2D 모델, 없으면 null (메이트 기본 모델을 쓴다)
+     */
+    public record OutfitInfo(String code, String name, String imageUrl, ModelInfo model) {}
+
     public record MotionRef(String group, String file) {}
 
     public record ExpressionRef(String name, String file) {}

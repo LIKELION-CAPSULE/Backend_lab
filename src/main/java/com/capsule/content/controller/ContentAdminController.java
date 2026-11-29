@@ -9,11 +9,13 @@ import com.capsule.content.dto.ContentAdminRequests.MateImages;
 import com.capsule.content.dto.ContentAdminRequests.MateSaved;
 import com.capsule.content.dto.ContentAdminRequests.MateVoice;
 import com.capsule.content.dto.ContentAdminRequests.ModelRegistered;
+import com.capsule.content.dto.ContentAdminRequests.OutfitsSaved;
 import com.capsule.content.dto.ContentAdminRequests.RegisterModel;
 import com.capsule.content.dto.ContentAdminRequests.SetBackgrounds;
 import com.capsule.content.dto.ContentAdminRequests.SetMateImages;
 import com.capsule.content.dto.ContentAdminRequests.SetMateVoice;
 import com.capsule.content.dto.ContentAdminRequests.SetModel;
+import com.capsule.content.dto.ContentAdminRequests.SetOutfits;
 import com.capsule.content.dto.ContentAdminRequests.SetRuntime;
 import com.capsule.content.dto.ContentAdminRequests.UpdateAvatar;
 import com.capsule.content.service.ContentAdminService;
@@ -89,6 +91,12 @@ public class ContentAdminController {
     @PutMapping("/internal/content/mates/{mateId}/backgrounds")
     public ApiResponse<BackgroundsSaved> setBackgrounds(@PathVariable long mateId, @RequestBody SetBackgrounds body) {
         return ApiResponse.ok(admin.setBackgrounds(mateId, body));
+    }
+
+    /** 메이트 의상 목록 (ADR 0041). 통째로 바꾼다 (보내지 않은 의상은 지움) */
+    @PutMapping("/internal/content/mates/{mateId}/outfits")
+    public ApiResponse<OutfitsSaved> setOutfits(@PathVariable long mateId, @RequestBody SetOutfits body) {
+        return ApiResponse.ok(admin.setOutfits(mateId, body));
     }
 
     @PutMapping("/internal/content/mates/{mateId}/model")

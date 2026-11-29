@@ -13,11 +13,14 @@ import com.capsule.content.dto.ContentAdminRequests.MateSaved;
 import com.capsule.content.dto.ContentAdminRequests.MateVoice;
 import com.capsule.content.dto.ContentAdminRequests.ModelRegistered;
 import com.capsule.content.dto.ContentAdminRequests.Motion;
+import com.capsule.content.dto.ContentAdminRequests.Outfit;
+import com.capsule.content.dto.ContentAdminRequests.OutfitsSaved;
 import com.capsule.content.dto.ContentAdminRequests.Reaction;
 import com.capsule.content.dto.ContentAdminRequests.RegisterModel;
 import com.capsule.content.dto.ContentAdminRequests.SetBackgrounds;
 import com.capsule.content.dto.ContentAdminRequests.SetMateImages;
 import com.capsule.content.dto.ContentAdminRequests.SetMateVoice;
+import com.capsule.content.dto.ContentAdminRequests.SetOutfits;
 import com.capsule.content.dto.ContentAdminRequests.SetRuntime;
 import com.capsule.content.dto.ContentAdminRequests.UpdateAvatar;
 import java.util.HashMap;
@@ -312,6 +315,51 @@ public class ContentAdminService {
         List<String> codes = list.stream().map(Background::code).toList();
         log.info("콘텐츠 관리: 메이트 {} 배경 {}", mateId, codes);
         return new BackgroundsSaved(mateId, codes);
+    }
+
+    /** 메이트 의상 목록 (ADR 0041). 통째로 바꾼다. 모델은 이미 등록된 모델 id만 (없으면 메이트 기본 모델) */
+    @Transactional
+    public OutfitsSaved setOutfits(long mateId, SetOutfits r) {
+        List<Outfit> list = r.outfits() == null ? List.of() : r.outfits();
+        for (Outfit o : list) {
+            check(o != null, "의상 항목이 비어 있음");
+            check(o.code() != null && BACKGROUND_CODE.matcher(o.code()).matches(), "의상 code는 영문 소문자 이름: " + o.code());
+            check(text(o.name(), 40), "의상 name은 1~40자: " + o.code());
+            check(
+                    blank(o.imagePath()) == null
+                            || (FILE.matcher(o.imagePath()).matches()
+                                    && IMAGE.matcher(o.imagePath()).matches()),
+                    "imagePath는 버킷 안 이미지 경로: " + o.code());
+            check(
+                    o.modelId() == null
+                            || jdbc.sql("SELECT count(*) FROM live2d_models WHERE id = ?")
+                                            .param(o.modelId())
+                                            .query(Long.class)
+                                            .single()
+                                    > 0,
+                    "없는 모델: " + o.modelId());
+        }
+        check(list.stream().map(Outfit::code).distinct().count() == list.size(), "의상 code가 겹침");
+        boolean exists = jdbc.sql("SELECT count(*) FROM characters WHERE id = ?")
+                        .param(mateId)
+                        .query(Long.class)
+                        .single()
+                > 0;
+        if (!exists) throw new ApiException(ContentErrorCode.MATE_NOT_FOUND);
+        jdbc.sql("DELETE FROM character_outfits WHERE character_id = ?")
+                .param(mateId)
+                .update();
+        for (int i = 0; i < list.size(); i++) {
+            Outfit o = list.get(i);
+            jdbc.sql("""
+                    INSERT INTO character_outfits (character_id, code, name, image_url, model_id, sort_order)
+                    VALUES (?, ?, ?, ?, ?, ?)""")
+                    .params(mateId, o.code(), o.name().strip(), blank(o.imagePath()), o.modelId(), i + 1)
+                    .update();
+        }
+        List<String> codes = list.stream().map(Outfit::code).toList();
+        log.info("콘텐츠 관리: 메이트 {} 의상 {}", mateId, codes);
+        return new OutfitsSaved(mateId, codes);
     }
 
     /** null(그대로) · 빈 값(지움)은 통과. 아니면 버킷 안 상대 경로 + 확장자 */

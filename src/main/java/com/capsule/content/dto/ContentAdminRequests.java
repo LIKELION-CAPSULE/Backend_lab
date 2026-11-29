@@ -104,4 +104,17 @@ public final class ContentAdminRequests {
     public record SetBackgrounds(List<Background> backgrounds) {}
 
     public record BackgroundsSaved(long mateId, List<String> codes) {}
+
+    /**
+     * 메이트 의상 목록 (ADR 0041). 통째로 바꾼다: 보내지 않은 의상은 지운다. 순서 = 표시 순서
+     *
+     * @param code 영문 이름 (예: school_uniform). 에피소드 profile.yml의 outfit이 가리킨다
+     * @param imagePath 버킷 안 의상 그림 경로 (예: chaerin/outfit/v1/ep01.webp). 없으면 null
+     * @param modelId 이 의상의 Live2D 모델(먼저 모델 등록 API로). 없으면 null = 메이트 기본 모델
+     */
+    public record Outfit(String code, String name, String imagePath, Long modelId) {}
+
+    public record SetOutfits(List<Outfit> outfits) {}
+
+    public record OutfitsSaved(long mateId, List<String> codes) {}
 }

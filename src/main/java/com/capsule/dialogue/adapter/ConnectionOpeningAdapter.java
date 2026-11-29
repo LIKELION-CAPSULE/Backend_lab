@@ -13,7 +13,7 @@ public class ConnectionOpeningAdapter implements ConnectionOpeningHandler {
     private final EpisodeService episodes;
 
     @Override
-    public String open(long connectionId, long userId, long mateId) {
+    public Opening open(long connectionId, long userId, long mateId) {
         return episodes.open(connectionId, userId, mateId);
     }
 }
