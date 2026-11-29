@@ -111,6 +111,9 @@
 -- 2026-11-25 변경 (로그인 화면 메이트, api.md 48)
 --   - live2d_models: engine_path · player_path · reactions_path 추가 (Aliving2D 엔진 스크립트 경로)
 --
+-- 2026-11-29 변경 (에피소드 의상, ADR 0041)
+--   - character_outfits 추가: 메이트 의상(code · 이름 · 그림 · 의상 모델). 에피소드가 code로 가리키고, 연결 시작(16)이 그 장면의 의상을 준다
+--
 -- 2026-11-28 변경 (연결 직후 취소, api.md 22 '취소')
 --   - connections.end_type에 CANCELLED 추가
 --
@@ -445,6 +448,19 @@ CREATE TABLE character_backgrounds (
 );
 CREATE UNIQUE INDEX uq_character_backgrounds_default
     ON character_backgrounds (character_id) WHERE is_default;  -- 메이트당 기본 배경 하나
+
+-- 메이트 의상 (2026-11-29, ADR 0041). 에피소드(dialogue character_profiles.episodes[].outfit)가 code로 가리킨다. 관리용 API로 통째로 등록
+CREATE TABLE character_outfits (
+    id            bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    character_id  bigint  NOT NULL REFERENCES characters (id) ON DELETE CASCADE,
+    code          text    NOT NULL,                     -- 영문 이름 (예: school_uniform)
+    name          text    NOT NULL,                     -- 표시 이름 (예: 기본 교복)
+    image_url     text,                                 -- 의상 그림 (CDN 상대 경로 또는 전체 URL). 없으면 null
+    model_id      bigint  REFERENCES live2d_models (id),  -- 이 의상의 Live2D 모델. 없으면 메이트 기본 모델. 표정 · 반응표는 메이트 기본 모델 것을 쓰므로 표정 이름 · 파일 경로가 같아야 한다
+    sort_order    int     NOT NULL DEFAULT 0,
+    is_active     boolean NOT NULL DEFAULT true,
+    UNIQUE (character_id, code)
+);
 
 -- ---------------------------------------------------------------------
 -- 6. 캐릭터 콘텐츠 / 관계 / 해금 / 기억 (S04, S09, S11)
