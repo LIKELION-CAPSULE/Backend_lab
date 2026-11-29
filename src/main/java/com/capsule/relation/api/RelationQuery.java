@@ -7,6 +7,7 @@ import com.capsule.relation.api.RelationTypes.RelationView;
 import com.capsule.relation.api.RelationTypes.SessionEventRef;
 import com.capsule.relation.api.RelationTypes.StudySettlement;
 import java.time.Instant;
+import java.util.Map;
 import java.util.Set;
 
 public interface RelationQuery {
@@ -39,4 +40,10 @@ public interface RelationQuery {
 
     /** 이 사용자에게 열린 해금 콘텐츠 id 전부 (user_unlocked_contents, 내 메이트 api.md 37 unlocks[].unlocked) */
     Set<Long> unlockedContentIds(long userId);
+
+    /**
+     * 친밀도 단계마다 처음 닿은 시각 (api.md 50 unlockedAt, 2026-11-29). 1단계는 처음 만난 때, 2단계부터는 그 단계로 오른 첫 정산.
+     * 아직 안 닿은 단계 · 만난 적 없으면 그 단계가 빠진다
+     */
+    Map<Integer, Instant> stageReachedAt(long userId, long characterId);
 }
