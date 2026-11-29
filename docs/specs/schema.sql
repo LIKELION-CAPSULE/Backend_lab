@@ -523,7 +523,7 @@ CREATE TABLE user_unlocked_contents (
 );
 
 -- 시험, 목표, 약속 (캐릭터 공통). 사용자가 직접 말한 내용이라 탈퇴 시 서버가 삭제
--- 2026-11-24: 저장 · 조회 API(13 · 14) 삭제. 남은 행은 대화 프롬프트가 계속 읽음
+-- 2026-11-24: 저장 · 조회 API(13 · 14) 삭제. 2026-11-29: 남은 행도 대화 프롬프트에 넣지 않음, 탈퇴 때 지우기만 (테이블 삭제는 따로)
 -- 날짜만 말하면 due_time은 NULL (자정과 구분됨). date / time은 타임존 변환 없이 한국 날짜 그대로 저장
 CREATE TABLE user_memories (
     id         bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
