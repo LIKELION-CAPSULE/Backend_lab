@@ -183,7 +183,7 @@ public class SceneChatPipeline implements ChatPipeline {
         return out.isBlank() ? line : out;
     }
 
-    /** 말버릇 규칙: 첫마디 금지는 늘, 세션 한 번은 이번 세션 캐릭터 대사에 이미 있으면 */
+    /** 말버릇 규칙: 첫마디 금지는 늘, 연결에 한 번(ONCE_PER_SESSION)은 이번 연결 캐릭터 대사에 이미 있으면 */
     public static List<String> avoid(CharacterContent c, List<ChatLine> history) {
         List<String> out = new ArrayList<>();
         c.habits().forEach((phrase, rule) -> {
@@ -191,7 +191,7 @@ public class SceneChatPipeline implements ChatPipeline {
             else if (CharacterContent.ONCE_PER_SESSION.equals(rule)
                     && history.stream()
                             .anyMatch(l -> ChatMessage.CHARACTER.equals(l.sender())
-                                    && l.content().contains(phrase))) out.add("\"" + phrase + "\" 쓰지 않기 (이번 세션에 이미 씀)");
+                                    && l.content().contains(phrase))) out.add("\"" + phrase + "\" 쓰지 않기 (이번 연결에 이미 씀)");
         });
         return out;
     }

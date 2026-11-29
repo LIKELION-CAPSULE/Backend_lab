@@ -12,7 +12,7 @@ import java.util.UUID;
 /** 호감도를 바꾸는 쪽. 얼마나 바꿀지(공식)는 relation이 정한다 (호감도 최종안, ADR 0022). */
 public interface RelationCommands {
 
-    /** 처음 만나면 관계 행을 만들고(50점), 이미 있으면 last_met_at만 갱신 (공부 시작, api.md 16) */
+    /** 처음 만나면 관계 행을 만들고(50점), 이미 있으면 last_met_at만 갱신 (연결 시작, api.md 16) */
     void meet(long userId, long characterId);
 
     /**
@@ -23,7 +23,7 @@ public interface RelationCommands {
 
     /**
      * 대화 한 번의 점수를 반영한다 (api.md 20). 하루 오름 상한, 심한 말 뒤 그날 오름 멈춤, 0~100 자르기는 relation이 한다.
-     * 0점이어도 부르면 관계 행을 잠근다: 메시지 저장 트랜잭션이 공부 종료와 같은 순서로 잠그기 위해서다. 같은 requestId는 한 번만
+     * 0점이어도 부르면 관계 행을 잠근다: 메시지 저장 트랜잭션이 연결 끊기 정산과 같은 순서로 잠그기 위해서다. 같은 requestId는 한 번만
      */
     AffinityChange applyChatScore(long userId, long characterId, long sessionId, UUID requestId, ChatScore score);
 

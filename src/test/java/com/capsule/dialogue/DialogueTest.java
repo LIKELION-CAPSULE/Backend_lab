@@ -233,25 +233,6 @@ class DialogueTest {
     }
 
     @Test
-    void motionEventsGetTheirOwnLines() throws Exception {
-        String[][] cases = {
-            {"DROWSY", "졸려? 기지개 한 번 켜.", "눈이 감기는 것 같은데… 괜찮아?", "NEUTRAL"},
-            {"YAWN", "하품했지? 물 한 모금 마시고 와.", "피곤하구나. 스트레칭 한 번 하자.", "NEUTRAL"},
-            {"WAVE", "나도 안녕!", "응, 나 여기 있어.", "HAPPY"},
-            {"HEAD_TURN", "어디 봐?", "뭐 있어?", "NEUTRAL"}
-        };
-        long eventId = 20;
-        for (String[] c : cases) {
-            event(eventId, c[0], false, false);
-            react(eventId++, "{\"requestId\":\"" + UUID.randomUUID() + "\"}")
-                    .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.data.characters[0].content").value(in(List.of(c[1], c[2]))))
-                    .andExpect(jsonPath("$.data.characters[0].emotion").value(c[3]))
-                    .andExpect(jsonPath("$.data.characters[0].fallback").value(false));
-        }
-    }
-
-    @Test
     void fixedLineFollowsRelationLevel() throws Exception {
         event(15, "AWAY", false, false);
         when(relationQuery.stage(userId, CHARACTER_ID)).thenReturn(3); // 말투 단계는 친밀도 (ADR 0039)
@@ -467,7 +448,7 @@ class DialogueTest {
         assertThat(list.episodes().get(1).unlockedAt()).isNull();
         assertThat(list.episodes().getFirst().background())
                 .isEqualTo(new EpisodesResponse.Look("classroom_sunset", "노을 교실", "https://cdn.test/bg/ep01.webp"));
-        assertThat(list.episodes().get(1).background()).isNull(); // study_room_night 미등록
+        assertThat(list.episodes().get(1).background()).isNull(); // night_classroom 미등록
         assertThat(list.episodes().getFirst().outfit()).isNull(); // 의상 미등록
         // 에피소드 설정이 없는 캐릭터면 모두 null (메이트 기본 배경 · 모델)
         doReturn(Optional.empty()).when(characterContents).find(CHARACTER_ID);

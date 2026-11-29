@@ -172,7 +172,7 @@ public class ReactionWriter {
                 .toList();
     }
 
-    /** 상태 반응의 상황 카드. 지난 세션 흐름 · 오늘 근황이 있으면 다시 만난 사이처럼 (연결 첫 인사) */
+    /** 상태 반응의 상황 카드. 지난 연결 흐름 ·오늘 근황이 있으면 다시 만난 사이처럼 (연결 첫 인사) */
     public static String card(
             CharacterContent c,
             String nickname,
@@ -200,7 +200,7 @@ public class ReactionWriter {
         // 관계 설명 한 줄: 예시 두 줄만 주면 단계 4도 단계 1처럼 차가웠다 (2026-11-06 품질 테스트, haiku)
         if (tone != null && !tone.isBlank()) L.add("지금 이 사람과의 사이: " + tone.replace("\n", " "));
         if (today != null) L.add(c.speaker() + " 오늘: " + today);
-        if (summary != null && !summary.isBlank()) L.add("<지난 세션 흐름 (최근 것이 아래)>\n" + summary + "\n</지난 세션 흐름>");
+        if (summary != null && !summary.isBlank()) L.add("<지난 연결 흐름 (최근 것이 아래)>\n" + summary + "\n</지난 연결 흐름>");
         if (!examples.isEmpty())
             L.add("<이럴 때 말투 예시 (분위기만, 그대로 쓰지 않는다)>\n- " + String.join("\n- ", examples) + "\n</이럴 때 말투 예시>");
         List<String> avoid = SceneChatPipeline.avoid(c, recent);

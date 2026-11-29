@@ -381,8 +381,7 @@ async function login(e) {
 function logout() { TOKEN = ''; ADMIN = ''; remember(); location.reload(); }
 
 /* ---------- 이름표 (코드 값 → 한국어) ---------- */
-const TRIGGERS = {GREETING: '연결 인사', AWAY: '자리 비움', RETURN: '돌아옴', IDLE: '말 걸기',
-  DROWSY: '졸음', YAWN: '하품', WAVE: '손 흔들기', HEAD_TURN: '고개 돌림'};
+const TRIGGERS = {GREETING: '연결 인사', AWAY: '자리 비움', RETURN: '돌아옴', IDLE: '말 걸기'};
 const AWAY_LEVELS = {1: '막 떠남', 2: '1분째', 3: '5분째'}; // 명세 19 intensity 1~3 = 미리 쓴 대사 AWAY · AWAY_2 · AWAY_3
 const SITUATIONS = {
   GREETING: ['연결 인사', '연결을 시작하면 (명세 19). AI 반응의 말투 예시, AI가 마감을 넘기면 이 대사'],
@@ -391,25 +390,21 @@ const SITUATIONS = {
   AWAY_3: ['자리 비움 · 5분째', '5분째 안 돌아올 때 (AWAY 강도 3). 없으면 “바로” 대사'],
   RETURN: ['돌아옴', '자리로 돌아오면'],
   IDLE: ['말 걸기', '한동안 말이 없으면 캐릭터가 먼저 거는 말'],
-  DROWSY: ['졸음', '졸음 동작이 잡히면. AI 없이 이 대사를 그대로 (운영 설정에서 AI로 바꾸지 않았다면)'],
-  YAWN: ['하품', '하품 동작. AI 없이 이 대사를 그대로'],
-  WAVE: ['손 흔들기', '손 흔들기 동작. AI 없이 이 대사를 그대로'],
-  HEAD_TURN: ['고개 돌림', '고개를 돌리면. AI 없이 이 대사를 그대로'],
   REPLY_FALLBACK: ['답장 대체 대사', '채팅 답장(명세 20)을 AI가 마감 안에 못 만들면 대신 나가는 말'],
   CLOSING: ['완료 대사', '연결을 끊을 때(명세 22) AI가 못 만들면 나가는 마무리 한마디'],
   TODAY: ['오늘 근황 (요일)', '캐릭터의 오늘 근황. 월요일부터 한 줄씩, 그날 첫 대화와 연결 인사에 넣어요'],
 };
 const SIGNALS = {NEUTRAL: '보통', AFFECTION: '애정 표현', COMPLIMENT: '칭찬', THANKS: '고마움', CONFIDE: '고민 털어놓기', SHARE: '근황 공유', CURIOUS: '캐릭터에게 관심', LOW_EFFORT: '단답', COMPLAINT: '불평', TEASE: '놀림', RUDE: '무례', HATE_OR_SEXUAL: '혐오 · 성적'};
-const PURPOSES = {CHAT: '채팅 답장', REACTION: '상태 반응', DECIDE: '결정 (표정 · 기억 · 말 종류 고르기)', MEMORY: '기억 한 줄', SUMMARY: '세션 카드', CLOSING: '완료 대사', EVAL_JUDGE: '평가 심사'};
+const PURPOSES = {CHAT: '채팅 답장', REACTION: '상태 반응', DECIDE: '결정 (표정 · 기억 · 말 종류 고르기)', MEMORY: '기억 한 줄', SUMMARY: '흐름 카드', CLOSING: '완료 대사', EVAL_JUDGE: '평가 심사'};
 const SOURCES = {APP: '서비스', LAB: '실험실', EVAL: '평가'};
 const PROMPTS = {
   'mate.system': ['메이트 답장 틀', '메이트(에피소드가 있는 캐릭터)의 채팅 답장(명세 20 · 28) 고정 블록. 정체성 · 지금 장면 · 장면 말투 · 꼭 지킬 것 · 답 형식(표정 · 지문 · 말)을 끼워요.'],
   'scene.reaction': ['메이트 상태 반응 틀', '메이트의 상태 반응(명세 19) 고정 블록. 정체성 · 지금 장면 · 꼭 지킬 것 · 답 형식을 끼우고, 그 상황의 예시 대사는 반응 카드에 들어가요.'],
   'chat.system': ['공통 답장 틀 (SIMPLE)', '답장 방식이 SIMPLE이거나, 캐릭터 설정이 아직 없는 캐릭터의 채팅 답장 시스템 프롬프트.'],
-  'chat.context': ['공통 답장 상황 (SIMPLE)', 'SIMPLE 답장의 상황 부분: 시각 · 닉네임 · 관계 단계 · 지난 세션 · 일정. 매번 바뀌어 캐시되지 않아요.'],
+  'chat.context': ['공통 답장 상황 (SIMPLE)', 'SIMPLE 답장의 상황 부분: 시각 · 닉네임 · 관계 단계 · 지난 연결 · 일정. 매번 바뀌어 캐시되지 않아요.'],
   'reaction.system': ['공통 상태 반응 틀', '캐릭터 설정이 없는 캐릭터의 상태 반응을 AI로 만들 때 쓰는 틀.'],
   'fixed.lines': ['상황 설명 · 공통 대사 (yml)', '반응 카드의 “방금 일어난 일” 설명, 그리고 캐릭터 설정이 없는 캐릭터가 쓰는 미리 쓴 대사 · 대체 대사.'],
-  'summary.system': ['세션 카드 만들기', '연결을 끊을 때(명세 22) 이번 대화를 “지난 세션 흐름” 카드 한 장으로 요약하는 프롬프트.'],
+  'summary.system': ['흐름 카드 만들기', '연결을 끊을 때(명세 22) 이번 대화를 “지난 연결 흐름” 카드 한 장으로 요약하는 프롬프트.'],
   'closing.system': ['완료 대사', '연결을 끊을 때(명세 22) 캐릭터가 하는 마무리 한마디를 AI로 만드는 프롬프트.'],
   'eval.judge': ['평가 심사관', '실험실 평가에서 AI가 답을 채점할 때만 써요. 서비스와 무관해요.'],
 };
@@ -432,10 +427,10 @@ const SET = {
     chatPipeline: {g: 0, name: '답장 방식', kind: 'enum', options: [['SCENE', '캐릭터 설정 사용 (SCENE, 기본)'], ['SIMPLE', '공통 프롬프트 (SIMPLE)']], desc: '채팅 답장(명세 20 · 28)을 만드는 방식. SCENE = 캐릭터 탭 설정 + 상황 카드, SIMPLE = 공통 프롬프트 chat.system · chat.context.'},
     replyMinSentences: {g: 0, name: '답 길이', item: '답 길이 (최소 문장 수)', kind: 'int', unit: '문장', min: 1, max: 10, pair: 'replyMaxSentences', desc: '채팅 답장(명세 20 · 28)이 몇 문장 안팎일지. 상황 카드 “지금:” 줄에 “N~M문장 안팎으로”로 들어가요.'},
     replyMaxSentences: {g: 0, name: '답 길이 (최대 문장 수)', kind: 'int', unit: '문장', min: 1, max: 10, desc: '채팅 답장이 최대 몇 문장 안팎일지.'},
-    historyLines: {g: 0, name: '답장에 넣는 대화 수', kind: 'int', unit: '줄', min: 1, desc: 'J-05: 이번 세션 최근 대화 몇 줄을 답장 AI에 넘길지. 길수록 지시를 덜 따라요.'},
+    historyLines: {g: 0, name: '답장에 넣는 대화 수', kind: 'int', unit: '줄', min: 1, desc: 'J-05: 이번 연결 최근 대화 몇 줄을 답장 AI에 넘길지. 길수록 지시를 덜 따라요.'},
     emotions: {g: 0, name: '감정 후보 (설정 없는 캐릭터용)', kind: 'csv', desc: '캐릭터 설정이 없는 캐릭터나 SIMPLE 답장 · 공통 상태 반응이 고르는 감정 이름. 메이트(채린 · 서도현)는 캐릭터 탭의 표정 목록을 써요. 쉼표로 구분.'},
     reactionLlmTriggers: {g: 1, name: 'AI가 만드는 상태 반응', kind: 'triggers', desc: '고른 상황은 AI가 대사 · 표정을 만들고(명세 19), 나머지는 캐릭터 탭의 미리 쓴 대사를 그대로 써요. AI가 마감을 넘기면 미리 쓴 대사로.'},
-    reactionContextLines: {g: 1, name: '상태 반응에 넣는 최근 대화 수', kind: 'int', unit: '줄', min: 0, desc: '상태 반응 AI가 이번 세션 최근 대화 몇 줄을 같이 볼지.'},
+    reactionContextLines: {g: 1, name: '상태 반응에 넣는 최근 대화 수', kind: 'int', unit: '줄', min: 0, desc: '상태 반응 AI가 이번 연결 최근 대화 몇 줄을 같이 볼지.'},
     signalMinConfidence: {g: 2, name: '결정 모델 최소 확신도', kind: 'ratio', desc: '결정 모델이 사용자 말의 종류(칭찬 · 무례 …)를 골라요. 확신도가 이보다 낮거나 실패 · 늦으면 “보통”(0점).'},
     severeMinConfidence: {g: 2, name: '심한 말 최소 확신도', kind: 'ratio', desc: '결정 모델이 혐오 · 성적이라고 골라도 확신도가 이보다 낮으면 “무례”로 (지금 호감도의 % 감점이라 오탐이 비싸요).'},
     chatScores: {g: 2, name: '기본 대화 점수표', kind: 'scores', desc: '말 종류별 점수 (명세 20). 캐릭터 탭에 대화 점수표를 넣은 캐릭터는 그 표를 써서 여기 값이 안 먹어요. 메이트는 옛 호감도 점수를 매기지 않아요.'},
@@ -444,7 +439,7 @@ const SET = {
     memoryEnabled: {g: 3, name: '새 기억 만들기', kind: 'bool', desc: '끄면 캐릭터가 아는 사실을 새로 만들지 않아요 (턴마다 결정 1번 + 한 줄 쓰기 0~1번 비용이 빠짐).'},
     memoryAsync: {g: 3, name: '기억 정리를 답장 뒤에 따로', kind: 'bool', desc: '끄면 요청 안에서 바로 정리해서 답이 늦어져요. 보통 켜 둬요.'},
     memoryMax: {g: 3, name: '캐릭터가 아는 사실 최대 개수', kind: 'int', unit: '개', min: 1, desc: '넘치면 결정 모델이 가장 덜 중요한 하나를 버려요.'},
-    recapMax: {g: 3, name: '지난 세션 흐름 카드 최대 장수', kind: 'int', unit: '장', min: 1, desc: '답장 상황 카드에 다 들어가요. 넘치면 오래된 카드부터 지워요.'},
+    recapMax: {g: 3, name: '지난 연결 흐름 카드 최대 장수', kind: 'int', unit: '장', min: 1, desc: '답장 상황 카드에 다 들어가요. 넘치면 오래된 카드부터 지워요.'},
     factPickWait: {g: 3, name: '아는 사실 고르기 대기', kind: 'dur', unit: '초', desc: 'J-05: 답장 전에 결정 모델이 기억 하나를 고르는 걸 기다리는 한도. 늦으면 기억 없이 답해요. AI 답 마감보다 짧게.'},
     signalContextLines: {g: 3, name: '결정 모델에 보여 줄 앞 대화 수', kind: 'int', unit: '줄', min: 0, desc: 'J-05: 말 종류 고르기 · 기억 정리에 같이 보여 줄 앞 대화 수.'},
     llmBudget: {g: 4, name: 'AI 답 마감 시간', kind: 'dur', unit: '초', desc: '명세 19 · 20 · 22: 이 안에 AI가 못 만들면 미리 쓴 대사(대체 대사)가 나가요. 재전송 대기보다 짧고, 아는 사실 고르기 대기보다 길어야 해요.'},
@@ -526,8 +521,8 @@ function scoresEditor(map) {
     {k: 'sig', label: '말 종류', type: 'label', text: k => `${SIGNALS[k] || k}`, w: '150px'},
     {k: 'points', label: '점수 (감점이면 최소 감점)', type: 'num', ph: '0', w: '1fr'},
     {k: 'lossPercent', label: '지금 값의 % 깎기', type: 'num', ph: '0', w: '1fr'},
-    {k: 'oncePerSession', label: '세션에 한 번만', type: 'check', w: '100px'},
-    {k: 'repeatPoints', label: '같은 세션에 또 나오면', type: 'num', ph: '같은 점수', w: '1fr'},
+    {k: 'oncePerSession', label: '연결에 한 번만', type: 'check', w: '100px'},
+    {k: 'repeatPoints', label: '같은 연결에 또 나오면', type: 'num', ph: '같은 점수', w: '1fr'},
   ], rows, {fixed: true});
   const err = h('div', {class: 'errtxt', hidden: true}); // 틀린 칸은 표 바로 밑에
   const fail = msg => { err.textContent = msg; err.hidden = false; throw new Error(msg); };
@@ -668,7 +663,7 @@ function chatTab() {
     }
   }
   const typing = () => h('div', {class: 'msg bot'}, h('div', {class: 'bubble typing', title: '생각 중'}, h('span'), h('span'), h('span')));
-  // 상태 반응 · 세션 카드 · 완료 대사: playground로 한 번. 결과는 이 화면에만 (다음 답장의 대화 기록에는 안 들어감)
+  // 상태 반응 · 흐름 카드 · 완료 대사: playground로 한 번. 결과는 이 화면에만 (다음 답장의 대화 기록에는 안 들어감)
   async function play(kind, label, extra) {
     if (!current || sending) return;
     sending = true;
@@ -693,7 +688,7 @@ function chatTab() {
       ? [1, 2, 3].map(n => h('button', {title: `자리 비움 강도 ${n}`, onclick: () => react(t, n)}, `자리 비움 · ${AWAY_LEVELS[n]}`))
       : [h('button', {title: llm.includes(t) ? '서비스에서도 AI가 만드는 반응' : '서비스에서는 AI 대신 미리 쓴 대사가 나가요. 여기서는 AI로 만들어 봐요', onclick: () => react(t)}, TRIGGERS[t] || t)]);
     const menu = h('details', {class: 'menu'}, h('summary', null, '더보기 ▾'), h('div', {class: 'pop'},
-      h('button', {onclick: () => { menu.open = false; play('summary', '세션 카드 미리보기', {previousSummary: (current.config.facts || []).join('\n') || null}); }}, '세션 카드 미리보기'),
+      h('button', {onclick: () => { menu.open = false; play('summary', '흐름 카드 미리보기', {previousSummary: (current.config.facts || []).join('\n') || null}); }}, '흐름 카드 미리보기'),
       h('button', {onclick: () => { menu.open = false; play('closing', '완료 대사 미리보기 · 직접 끝냄', {endType: 'NORMAL'}); }}, '완료 대사 미리보기 · 직접 끝냄'),
       h('button', {onclick: () => { menu.open = false; play('closing', '완료 대사 미리보기 · 자동 종료', {endType: 'AUTO_CLOSED'}); }}, '완료 대사 미리보기 · 자동 종료')));
     quick.replaceChildren(h('span', {class: 'lab'}, '상황 반응:'), ...btns, menu);
@@ -729,9 +724,9 @@ function chatTab() {
       field('닉네임', txt('nickname', {placeholder: '테스터'})),
       field('관계 단계', sel(stageOptions(), String(c.relationLevel || 1), {onchange: e => set('relationLevel', Number(e.target.value))}), '서비스에서는 호감도 구간으로 정해져요 (운영 설정 “관계 단계”)'),
       episode,
-      field('지난 세션 흐름', area('summary', '11/05 55분, 주말 여행 얘기하다 일찍 끝냄'), '지난 연결의 세션 카드 (최근 것이 아래, 서비스는 최근 2장)'),
+      field('지난 연결 흐름', area('summary', '11/05 55분, 주말 여행 얘기하다 일찍 끝냄'), '지난 연결의 흐름 카드 (최근 것이 아래, 서비스는 최근 2장)'),
       field('캐릭터가 아는 사실', area('facts', '주말마다 등산을 감', true), '한 줄에 하나. 답장 전에 결정 모델이 이번 말에 맞는 하나만 골라 넣어요'),
-      field('사용자 일정', area('memories', '약속: 친구 생일 (2026-12-05)', true), '한 줄에 하나. 이 세션 첫 대화에만 들어가요'),
+      field('사용자 일정', area('memories', '약속: 친구 생일 (2026-12-05)', true), '한 줄에 하나. 이 연결 첫 대화에만 들어가요'),
       adv, status);
   }
   async function fillPins(box, c, status) {
@@ -924,7 +919,7 @@ function characterTab() {
     const lore = rowsEditor([{k: 'title', label: '제목', w: '140px'}, {k: 'keys', label: '키워드 (쉼표로)', type: 'list', w: '1fr'}, {k: 'text', label: '내용 (캐릭터 입장에서)', type: 'area', w: '2fr', rows: 3}],
       c.lore || [], {add: '+ 카드 추가'});
     const scores = scoresEditor(c.scores);
-    const habits = rowsEditor([{k: 'word', label: '말'}, {k: 'rule', label: '규칙', type: 'select', options: [['NO_OPENING', '첫마디로 쓰지 않기'], ['ONCE_PER_SESSION', '세션에 한 번만']]}],
+    const habits = rowsEditor([{k: 'word', label: '말'}, {k: 'rule', label: '규칙', type: 'select', options: [['NO_OPENING', '첫마디로 쓰지 않기'], ['ONCE_PER_SESSION', '연결에 한 번만']]}],
       Object.entries(c.habits || {}).map(([word, rule]) => ({word, rule})), {add: '+ 말버릇 추가', blank: () => ({rule: 'NO_OPENING'})});
     const toc = [['c-basic', '기본'], ['c-persona', '성격 · 규칙'], ['c-stage', '관계 단계'], old && ['c-style', '지금 말하는 법'], ['c-expr', '표정'], ['c-lines', '미리 쓴 대사'], ['c-lore', '원작 카드'], ['c-score', '점수 · 말버릇']].filter(Boolean);
     const el = h('div', null,
@@ -947,13 +942,13 @@ function characterTab() {
       card('c-expr', '표정',
         cf('표정 목록 · 표정 고르는 기준', '대사를 다 만든 뒤 결정 모델이 이 중 하나를 골라요 (명세 19 · 20의 emotion 값). 이름은 프론트 Live2D 표정과 맞아야 해요. 설명이 없으면 이름만 보여 줘요.', ['결정 모델 보기'], exprs.el)),
       card('c-lines', '미리 쓴 대사',
-        muted('상태 변화(연결 인사 · 자리 비움 · 돌아옴 · 말 걸기)는 AI 반응의 말투 예시로 그 단계 두 줄이 들어가고, AI가 마감을 넘기면 이 대사가 나가요. 동작(졸음 · 하품 · 손 흔들기 · 고개 돌림)은 이 대사를 그대로 써요. 지금 단계 이하 중 가장 높은 단계 묶음에서 순서대로 돌려 써요.'),
+        muted('상태 변화(연결 인사 · 자리 비움 · 돌아옴 · 말 걸기)는 AI 반응의 말투 예시로 그 단계 두 줄이 들어가고, AI가 마감을 넘기면 이 대사가 나가요. 지금 단계 이하 중 가장 높은 단계 묶음에서 순서대로 돌려 써요.'),
         lineEds.map(x => x[2])),
       card('c-lore', '원작 키워드 카드',
         cf('원작 키워드 카드 (로어북)', '사용자 말에 키워드가 하나라도 있으면(띄어쓰기 무시) 그 카드 내용을 넣어요. 한 말에 위에서부터 최대 2장. 평범한 말에 걸리지 않게 키워드는 좁게.', ['채팅 상황 카드'], lore.el)),
       card('c-score', '점수 · 말버릇',
         cf('대화 점수표', '사용자 말의 종류마다 호감도 점수 (명세 20). 비운 종류는 0점이고, 표를 다 비우면 운영 설정의 기본 점수표를 써요. “% 깎기”가 있으면 지금 호감도의 그 %를 깎되 “점수”만큼은 꼭 깎아요.', ['호감도'], scores.el),
-        cf('피할 말버릇', '첫마디로 쓰지 않기 = 그 말로 시작하면 떼어 내요. 세션에 한 번만 = 이미 쓴 세션에서는 피하라고 알려요.', ['채팅 상황 카드', '반응 카드'], habits.el)));
+        cf('피할 말버릇', '첫마디로 쓰지 않기 = 그 말로 시작하면 떼어 내요. 연결에 한 번만 = 이미 쓴 연결에서는 피하라고 알려요.', ['채팅 상황 카드', '반응 카드'], habits.el)));
     const get = () => {
       const exprList = exprs.get().filter(r => r.name);
       const lines = lineEds.flatMap(([s, ed]) => {

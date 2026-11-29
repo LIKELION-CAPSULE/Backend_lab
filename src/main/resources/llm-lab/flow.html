@@ -40,7 +40,7 @@ table{width:100%;border-collapse:collapse;font-size:12.5px}
 td{padding:3px 4px;border-top:1px solid var(--line);vertical-align:top}
 td.n{text-align:right;font-variant-numeric:tabular-nums}
 .plus{color:var(--ok)}.minus{color:var(--bad)}
-.mode{font-weight:700}.mode.FOCUS{color:var(--ok)}.mode.AWAY{color:var(--bad)}
+.mode{font-weight:700}.mode.PRESENT{color:var(--ok)}.mode.AWAY{color:var(--bad)}
 details{border-top:1px solid var(--line);padding:3px 0}
 summary{cursor:pointer;font-size:12.5px}
 </style>
@@ -109,7 +109,7 @@ summary{cursor:pointer;font-size:12.5px}
   </div>
 
   <div class="card">
-    <h3>이번 세션 시간 <span class="mut">(화면이 프론트처럼 직접 셈)</span></h3>
+    <h3>이번 연결 시간<span class="mut">(화면이 프론트처럼 직접 셈)</span></h3>
     <table>
       <tr><td>연결 시간</td><td class="n" id="tConnected">-</td></tr>
       <tr><td>그중 자리 지킴</td><td class="n" id="tPresent">-</td></tr>
@@ -156,7 +156,7 @@ const REASON = {CHAT: '대화', SESSION_EVENT: '자리 비움', STREAK: '연속 
 const SIGNAL = {AFFECTION: '애정 표현', COMPLIMENT: '칭찬', THANKS: '고마움', CONFIDE: '고민', SHARE: '근황 공유', CURIOUS: '관심',
   LOW_EFFORT: '단답', COMPLAINT: '불평', TEASE: '놀림', RUDE: '무례', HATE_OR_SEXUAL: '혐오 · 성적', NEUTRAL: '평범'};
 
-// S.s = 진행 중 연결: {id, characterId, mode: FOCUS(얼굴 보임)|AWAY, connected, present, away, returns, awayEventId, awayAt, awayLevel, hb}
+// S.s = 진행 중 연결: {id, characterId, mode: PRESENT(얼굴 보임)|AWAY, connected, present, away, returns, awayEventId, awayAt, awayLevel, hb}
 const S = {token: null, userId: null, member: null, mates: [], s: null, timer: null};
 
 const fmt = sec => { sec = Math.max(0, sec | 0); const h = sec / 3600 | 0, m = (sec % 3600) / 60 | 0, x = sec % 60;
@@ -266,7 +266,7 @@ async function refreshRelation() {
     $('#logs').innerHTML = snap.logs.length ? snap.logs.map(l => `<tr>
         <td>${new Date(l.createdAt).toLocaleTimeString()}</td>
         <td>${esc(REASON[l.reason] || l.reason)}${l.signal ? ' · ' + esc(SIGNAL[l.signal] || l.signal) : ''}</td>
-        <td class="n">${delta(l)}</td><td class="mut">${l.sessionId ? '세션 #' + l.sessionId : ''}</td></tr>`).join('')
+        <td class="n">${delta(l)}</td><td class="mut">${l.sessionId ? '연결 #' + l.sessionId : ''}</td></tr>`).join('')
       : '<tr><td class="mut">아직 없음 (0점이면 기록하지 않음)</td></tr>';
   } catch (e) { fail('호감도 읽기', e); }
 }
@@ -282,10 +282,10 @@ async function adjust(points, presentMinutes) {
 }
 const num = el => el.value === '' ? null : Number(el.value);
 
-// ---- 세션 ----
+// ---- 연결 ----
 
 async function start() {
-  $('#start').disabled = true; // 연타로 세션이 두 번 만들어지지 않게
+  $('#start').disabled = true; // 연타로 연결이 두 번 만들어지지 않게
   const body = {mateId: characterId()};
   let r;
   try { r = await call('POST', '/api/connections', body); }
@@ -297,12 +297,12 @@ async function start() {
       catch (e2) { sync(); return fail('연결 시작', e2); }
     } else { sync(); return fail('연결 시작', e); }
   }
-  S.s = {id: r.connectionId, characterId: body.mateId, mode: 'FOCUS', connected: 0, present: 0, away: 0, returns: 0,
+  S.s = {id: r.connectionId, characterId: body.mateId, mode: 'PRESENT', connected: 0, present: 0, away: 0, returns: 0,
     awayEventId: null, awayAt: 0, awayLevel: 0, hb: '아직', last: Date.now()};
   $('#report').hidden = true;
   note(`연결 시작 (16): 연결 #${r.connectionId} · ${esc(r.mate.name)}`);
   const p = num($('#startPoints')), m = num($('#startPresent'));
-  if (p != null || m != null) await adjust(p, m); // 인사(FOCUS) 전에 맞춰야 인사도 그 단계 말투로 나온다
+  if (p != null || m != null) await adjust(p, m); // 인사(PRESENT) 전에 맞춰야 인사도 그 단계 말투로 나온다
   clearInterval(S.timer);
   S.timer = setInterval(tick, 1000);
   sync();
@@ -322,8 +322,8 @@ async function sendEvent(type, ago = 0, label = EVENT[type]) {
     s.present -= back; s.away += back;
     // 강도 2 · 3은 이 AWAY의 eventId를 받은 뒤에만 (응답 전 tick이 예전 id로 부르지 않게)
     s.mode = 'AWAY'; s.awayAt = Date.now() - back * 1000; s.awayLevel = 1; s.awayEventId = null;
-  } else if (type === 'RETURN') { s.mode = 'FOCUS'; s.returns++; }
-  else if (type === 'PRESENT') s.mode = 'FOCUS'; // 화면 안 상태 이름은 그대로 (FOCUS = 얼굴 보임)
+  } else if (type === 'RETURN') { s.mode = 'PRESENT'; s.returns++; }
+  else if (type === 'PRESENT') s.mode = 'PRESENT';
   sync();
   try {
     const occurredAt = new Date(type === 'AWAY' ? s.awayAt : Date.now()).toISOString();
@@ -369,7 +369,7 @@ function tick() {
   s.last += dt * 1000;
   const before = s.connected;
   s.connected += dt;
-  if (s.mode === 'FOCUS') s.present += dt; else s.away += dt;
+  if (s.mode === 'PRESENT') s.present += dt; else s.away += dt;
   if (s.mode === 'AWAY' && s.awayEventId) { // 프론트처럼: 1분 지나면 강도 2, 5분이면 강도 3 (한 번에 하나)
     const gone = (Date.now() - s.awayAt) / 1000;
     const want = gone >= 300 ? 3 : gone >= 60 ? 2 : 1;
@@ -401,7 +401,7 @@ async function end() {
   clearInterval(S.timer);
   try {
     const r = await call('POST', `/api/connections/${s.id}/end`, times(s));
-    const adjusted = s.adjusted ? ' <span class="mut">(이 세션에서 손으로 맞춘 점수도 이번 변화로 셈)</span>' : '';
+    const adjusted = s.adjusted ? ' <span class="mut">(이 연결에서 손으로 맞춘 점수도 이번 변화로 셈)</span>' : '';
     S.s = null;
     const rel = r.relation;
     $('#report').hidden = false;
@@ -430,12 +430,12 @@ function sync() {
   const s = S.s, mode = s ? s.mode : null;
   $('#start').disabled = !!s || !characterId();
   $('#character').disabled = !!s || !(S.mates || []).length;
-  // 점수는 세션 기록으로만 맞춘다 (시작 전에는 '시작할 때 호감도' 칸). 세션 중에는 사용자를 바꾸지 않는다
+  // 점수는 연결 기록으로만 맞춘다 (시작 전에는 '시작할 때 호감도' 칸). 연결 중에는 사용자를 바꾸지 않는다
   for (const b of $$('#adjust, [data-p]')) b.disabled = !s;
   for (const b of $$('#login, #newUser')) b.disabled = !!s;
   $('#modeLabel').className = 'mode ' + (mode || '');
-  $('#modeLabel').textContent = {FOCUS: '· 자리 지킴', AWAY: '· 자리 비움'}[mode] || '';
-  const on = {AWAY: mode === 'FOCUS', RETURN: mode === 'AWAY', PRESENT: true, IDLE_TALK: true};
+  $('#modeLabel').textContent = {PRESENT: '· 자리 지킴', AWAY: '· 자리 비움'}[mode] || '';
+  const on = {AWAY: mode === 'PRESENT', RETURN: mode === 'AWAY', PRESENT: true, IDLE_TALK: true};
   for (const b of $$('[data-ev]')) b.disabled = !s || (b.dataset.ev in on ? !on[b.dataset.ev] : false);
   for (const b of $$('[data-int]')) b.disabled = mode !== 'AWAY' || !s.awayEventId;
   for (const b of $$('#chatForm button, [data-q], #end')) b.disabled = !s;
