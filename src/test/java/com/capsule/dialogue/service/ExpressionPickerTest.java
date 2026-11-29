@@ -28,33 +28,33 @@ class ExpressionPickerTest {
     @Test
     void choicesAreTheCharactersExpressionsWithTheirGuide() {
         when(decider.decide(anyString(), any(), any()))
-                .thenReturn(Map.of(ExpressionPicker.QUESTION, new Decision("수줍음", 0.8)));
+                .thenReturn(Map.of(ExpressionPicker.QUESTION, new Decision("부끄러움", 0.8)));
 
-        assertThat(picker.pick(SceneChatPipelineTest.MALFOY, "너 공부 잘한다", "갑자기 그런 말 하지 마.", ctx))
-                .isEqualTo("수줍음");
-        // 보기 = 표정 8개 그대로(순서 · 설명 포함), 상태 = 사용자 말 + 대사, 마감 없이
+        assertThat(picker.pick(SceneChatPipelineTest.CHAERIN, "너 예쁘다", "갑자기 그런 말 하지 마.", ctx))
+                .isEqualTo("부끄러움");
+        // 보기 = 표정 목록 그대로(순서 · 설명 포함), 상태 = 사용자 말 + 대사, 마감 없이
         verify(decider)
                 .decide(
-                        contains("말포이: 갑자기 그런 말 하지 마."),
+                        contains("채린: 갑자기 그런 말 하지 마."),
                         argThat(q -> {
                             Map<String, String> criteria =
                                     q.get(ExpressionPicker.QUESTION).criteria();
-                            return List.copyOf(criteria.keySet()).equals(SceneChatPipelineTest.MALFOY.expressions())
-                                    && criteria.get("수줍음").contains("칭찬");
+                            return List.copyOf(criteria.keySet()).equals(SceneChatPipelineTest.CHAERIN.expressions())
+                                    && criteria.get("부끄러움").contains("칭찬");
                         }),
                         argThat(c -> c.deadline() == null));
     }
 
     @Test
     void failureOrNoReplyMeansNoExpression() {
-        assertThat(picker.pick(SceneChatPipelineTest.MALFOY, "안녕", " ", ctx)).isNull();
+        assertThat(picker.pick(SceneChatPipelineTest.CHAERIN, "안녕", " ", ctx)).isNull();
         verify(decider, never()).decide(anyString(), any(), any());
 
         when(decider.decide(anyString(), any(), any())).thenThrow(new IllegalStateException("Jev 실패"));
-        assertThat(picker.pick(SceneChatPipelineTest.MALFOY, "안녕", "왔어?", ctx)).isNull();
+        assertThat(picker.pick(SceneChatPipelineTest.CHAERIN, "안녕", "왔어?", ctx)).isNull();
 
         // Decider는 목록 밖 보기를 버린다 → 답이 없으면 null
         org.mockito.Mockito.doReturn(Map.of()).when(decider).decide(anyString(), any(), any());
-        assertThat(picker.pick(SceneChatPipelineTest.MALFOY, "안녕", "왔어?", ctx)).isNull();
+        assertThat(picker.pick(SceneChatPipelineTest.CHAERIN, "안녕", "왔어?", ctx)).isNull();
     }
 }

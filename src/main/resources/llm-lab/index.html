@@ -403,8 +403,8 @@ const SIGNALS = {NEUTRAL: '보통', AFFECTION: '애정 표현', COMPLIMENT: '칭
 const PURPOSES = {CHAT: '채팅 답장', REACTION: '상태 반응', DECIDE: '결정 (표정 · 기억 · 말 종류 고르기)', MEMORY: '기억 한 줄', SUMMARY: '세션 카드', CLOSING: '완료 대사', EVAL_JUDGE: '평가 심사'};
 const SOURCES = {APP: '서비스', LAB: '실험실', EVAL: '평가'};
 const PROMPTS = {
-  'scene.system': ['채팅 답장 틀 (캐릭터 설정 사용)', '캐릭터 탭의 성격 · 말투, 꼭 지킬 것, 관계 단계별 사이, 말투 예시를 끼워 넣는 채팅 답장(명세 20 · 28)의 고정 블록. 답장 방식이 SCENE(기본)이면 서비스 답장이 전부 이 틀을 써요.'],
-  'scene.reaction': ['상태 반응 틀 (캐릭터 설정 사용)', '캐릭터 설정이 있는 캐릭터의 상태 반응(명세 19) 고정 블록. 성격 · 꼭 지킬 것을 끼우고, 그 상황의 예시 대사는 반응 카드에 들어가요.'],
+  'mate.system': ['메이트 답장 틀', '메이트(에피소드가 있는 캐릭터)의 채팅 답장(명세 20 · 28) 고정 블록. 정체성 · 지금 장면 · 장면 말투 · 꼭 지킬 것 · 답 형식(표정 · 지문 · 말)을 끼워요.'],
+  'scene.reaction': ['메이트 상태 반응 틀', '메이트의 상태 반응(명세 19) 고정 블록. 정체성 · 지금 장면 · 꼭 지킬 것 · 답 형식을 끼우고, 그 상황의 예시 대사는 반응 카드에 들어가요.'],
   'chat.system': ['공통 답장 틀 (SIMPLE)', '답장 방식이 SIMPLE이거나, 캐릭터 설정이 아직 없는 캐릭터의 채팅 답장 시스템 프롬프트.'],
   'chat.context': ['공통 답장 상황 (SIMPLE)', 'SIMPLE 답장의 상황 부분: 시각 · 닉네임 · 관계 단계 · 지난 세션 · 일정. 매번 바뀌어 캐시되지 않아요.'],
   'reaction.system': ['공통 상태 반응 틀', '캐릭터 설정이 없는 캐릭터의 상태 반응을 AI로 만들 때 쓰는 틀.'],
@@ -1415,7 +1415,7 @@ function promptsTab() {
   }
   return {
     el: h('div', {class: 'pgrid'}, h('div', {class: 'card'}, h('h3', null, '프롬프트'), muted('AI에게 보내는 틀이에요. 캐릭터의 말투 · 대사는 🎭 캐릭터 탭에서.'), h('div', {style: 'height:8px'}), keyBox), h('div', null, side)),
-    show: () => busy(null, async () => { await load(); if (!key) pick(META.promptKeys.find(k => k.key === 'scene.system')?.key || META.promptKeys[0]?.key); }),
+    show: () => busy(null, async () => { await load(); if (!key) pick(META.promptKeys.find(k => k.key === 'mate.system')?.key || META.promptKeys[0]?.key); }),
   };
 }
 

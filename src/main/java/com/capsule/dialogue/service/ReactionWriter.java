@@ -62,7 +62,9 @@ public class ReactionWriter {
             List<ChatLine> recent,
             Map<String, Long> pinned,
             LlmContext ctx) {
-        Optional<CharacterContent> content = contents.find(character.id());
+        // 에피소드가 있는 캐릭터 설정(메이트)만 장면 반응. 없으면 공통 반응 프롬프트
+        Optional<CharacterContent> content =
+                contents.find(character.id()).filter(x -> !x.episodes().isEmpty());
         if (content.isPresent()) {
             // 답장과 같은 장면: 이 연결에서 처음 정한 에피소드 (다음 접속에서 바뀜). 실험실(연결 없음)은 친밀도로 열린 것 중 마지막
             CharacterContent base = content.get();
@@ -94,7 +96,7 @@ public class ReactionWriter {
         return parse(r, e -> PromptVars.emotion(e, props.current().emotions()));
     }
 
-    /** 캐릭터 설정이 있는 캐릭터: 반응 고정 블록(scene.reaction) + 반응 카드. 표정은 그 캐릭터의 표정 목록에서 */
+    /** 메이트: 반응 고정 블록(scene.reaction: 바이블 + 지금 장면 · 규칙 · 답 형식) + 반응 카드. 표정은 그 캐릭터의 표정 목록에서 */
     private ReactionLine scene(
             CharacterContent c,
             String trigger,
@@ -118,21 +120,15 @@ public class ReactionWriter {
                                         system.getBody(),
                                         Map.of(
                                                 "bible",
-                                                // 에피소드가 있으면 지금 장면도 (ADR 0037): 인사 · 자리 비움 반응이 장면 안에서 나오게
-                                                c.episode() == null
-                                                        ? c.bible()
-                                                        : c.bible() + "\n\n# 지금 장면\n"
-                                                                + c.episode()
-                                                                        .prompt()
-                                                                        .strip(),
+                                                // 지금 장면도 (ADR 0037): 인사 · 자리 비움 반응이 장면 안에서 나오게
+                                                c.bible() + "\n\n# 지금 장면\n"
+                                                        + c.episode().prompt().strip(),
                                                 "rules",
                                                 c.rules(),
                                                 "speaker",
                                                 c.speaker(),
                                                 "format",
-                                                c.episode() == null
-                                                        ? c.speaker() + "의 대사만 쓴다."
-                                                        : MateScene.format(c.expressions()))),
+                                                MateScene.format(c.expressions()))),
                                 true),
                         new Llm.SystemBlock(
                                 card(
@@ -151,16 +147,15 @@ public class ReactionWriter {
                 null);
         // 채팅은 스트리밍으로 이미 보인 글이라 떼지 않는다 (채팅에선 "흥," 시작이 23턴 중 0번)
         String said = SceneChatPipeline.spoken(r);
-        // 메이트는 답장처럼 표정 · 지문 · 말로 쓴다 (2026-11-29): 지문은 대사 위에, 고른 표정이 목록 안이면 그대로
-        MateScene.Reply mate = c.episode() == null ? null : MateScene.parse(said);
-        if (mate != null && mate.line().isBlank())
-            throw new IllegalStateException("메이트 반응에 대사가 없음: " + said); // 부르는 쪽이 미리 쓴 대사로
-        String line = SceneChatPipeline.dropOpening(c, mate == null ? said : mate.line());
-        String emotion = mate != null && c.expressions().contains(mate.emotion())
+        // 답장처럼 표정 · 지문 · 말로 쓴다 (2026-11-29): 지문은 대사 위에, 고른 표정이 목록 안이면 그대로
+        MateScene.Reply mate = MateScene.parse(said);
+        if (mate.line().isBlank()) throw new IllegalStateException("메이트 반응에 대사가 없음: " + said); // 부르는 쪽이 미리 쓴 대사로
+        String line = SceneChatPipeline.dropOpening(c, mate.line());
+        String emotion = c.expressions().contains(mate.emotion())
                 ? mate.emotion()
-                // 표정은 다 쓴 대사를 보고 결정 모델이 그 캐릭터 표정 목록에서 (ADR 0028)
+                // 목록 밖이면 다 쓴 대사를 보고 결정 모델이 그 캐릭터 표정 목록에서 (ADR 0028)
                 : expressionPicker.pick(c, "(방금 일어난 일: " + situation + ")", line, ctx);
-        return new ReactionLine(line, emotion, mate == null ? null : mate.narration());
+        return new ReactionLine(line, emotion, mate.narration());
     }
 
     /**
