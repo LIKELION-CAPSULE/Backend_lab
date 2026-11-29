@@ -253,6 +253,13 @@ class RelationServiceTest {
         assertThat(query.stage(userId, CHARACTER)).isEqualTo(2);
         // 내 메이트(37): 지금 단계 · 누적 인정 · 다음 단계(5시간)까지
         assertThat(query.intimacyNow(userId, CHARACTER)).isEqualTo(new IntimacyNow(2, 7200, 10800, 25)); // 2단계 안 25%
+        // 50 unlockedAt: 1단계는 처음 만난 때, 2단계는 오른 정산 시각 (오르지 않은 두 번째 정산은 안 셈)
+        var reached = query.stageReachedAt(userId, CHARACTER);
+        assertThat(reached).containsOnlyKeys(1, 2);
+        assertThat(reached.get(2))
+                .isEqualTo(jdbc.queryForObject(
+                        "SELECT created_at FROM relation_settlements WHERE connection_id = ?", Instant.class, first));
+        assertThat(query.stageReachedAt(userId + 999, CHARACTER)).isEmpty(); // 안 만났으면 비어 있음
         assertThat(jdbc.queryForObject(
                         "SELECT total_connected_seconds FROM user_character_relations WHERE user_id = ?",
                         Integer.class,

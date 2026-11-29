@@ -52,6 +52,7 @@ public class EpisodeService {
                 .collect(Collectors.toMap(BackgroundInfo::code, b -> b, (a, b) -> a));
         Map<String, OutfitInfo> fits =
                 outfits.outfits(mateId).stream().collect(Collectors.toMap(OutfitInfo::code, o -> o, (a, b) -> a));
+        Map<Integer, Instant> reached = relations.stageReachedAt(userId, mateId);
         return new EpisodesResponse(
                 c.episodeFor(stage, chosen(userId, mateId)),
                 c.allUnlocked(stage),
@@ -65,9 +66,11 @@ public class EpisodeService {
                                 e.background() == null || !bgs.containsKey(e.background())
                                         ? null
                                         : look(bgs.get(e.background())),
-                                e.outfit() == null || !fits.containsKey(e.outfit())
-                                        ? null
-                                        : look(fits.get(e.outfit()))))
+                                e.outfit() == null || !fits.containsKey(e.outfit()) ? null : look(fits.get(e.outfit())),
+                                e.place(),
+                                e.summary(),
+                                e.sampleLine(),
+                                e.unlockAt() <= stage ? reached.get(e.unlockAt()) : null))
                         .toList());
     }
 

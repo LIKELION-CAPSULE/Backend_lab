@@ -143,6 +143,9 @@ public record CharacterContent(
      * @param dialogues 이 장면의 대화 예시 (여러 턴을 글 한 덩어리로). 턴마다 하나를 뽑아 보여 준다
      * @param background 이 장면의 화면 배경 (content 배경 code). 있으면 이 배경으로 시작하고 답장으로 바꾸지 않는다 (ADR 0041)
      * @param outfit 이 장면의 의상 (content 의상 code). 의상에 모델이 있으면 연결 시작 때 메이트 모델이 그 모델 (ADR 0041)
+     * @param place 화면에 보이는 장소 이름 (50, 프롬프트에는 안 들어감)
+     * @param summary 화면에 보이는 한 줄 소개 (50)
+     * @param sampleLine 화면에 보이는 대사 예시 한 줄 (50)
      */
     public record Episode(
             String code,
@@ -155,7 +158,10 @@ public record CharacterContent(
             List<Talk> talks,
             List<String> dialogues,
             String background,
-            String outfit) {
+            String outfit,
+            String place,
+            String summary,
+            String sampleLine) {
         public Episode {
             samples = samples == null ? List.of() : List.copyOf(samples);
             lore = lore == null ? List.of() : List.copyOf(lore);
@@ -164,7 +170,7 @@ public record CharacterContent(
         }
 
         public Episode(String code, String title, String prompt) {
-            this(code, title, prompt, null, null, null, null, null, null, null, null);
+            this(code, title, prompt, null, null, null, null, null, null, null, null, null, null, null);
         }
 
         public int unlockAt() {

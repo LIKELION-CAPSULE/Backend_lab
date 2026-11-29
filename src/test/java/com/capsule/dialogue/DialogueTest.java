@@ -384,7 +384,10 @@ class DialogueTest {
                                 e.talks(),
                                 e.dialogues(),
                                 null,
-                                e.outfit()))
+                                e.outfit(),
+                                e.place(),
+                                e.summary(),
+                                e.sampleLine()))
                         .toList())))
                 .when(characterContents)
                 .find(CHARACTER_ID);
@@ -454,7 +457,14 @@ class DialogueTest {
         when(backgroundQuery.backgrounds(CHARACTER_ID))
                 .thenReturn(List.of(
                         new BackgroundInfo("classroom_sunset", "노을 교실", "https://cdn.test/bg/ep01.webp", null, true)));
+        java.time.Instant met = java.time.Instant.parse("2026-11-20T10:00:00Z");
+        when(relationQuery.stageReachedAt(userId, CHARACTER_ID)).thenReturn(java.util.Map.of(1, met));
         EpisodesResponse list = episodeService.list(userId, CHARACTER_ID);
+        // 화면 문구 (장소 · 한 줄 소개 · 대사 예시)와 열린 때: 단계 시각을 모르는 장면은 null
+        assertThat(list.episodes().getFirst().place()).isEqualTo("교실");
+        assertThat(list.episodes().getFirst().sampleLine()).startsWith("창밖 좀 봐.");
+        assertThat(list.episodes().getFirst().unlockedAt()).isEqualTo(met);
+        assertThat(list.episodes().get(1).unlockedAt()).isNull();
         assertThat(list.episodes().getFirst().background())
                 .isEqualTo(new EpisodesResponse.Look("classroom_sunset", "노을 교실", "https://cdn.test/bg/ep01.webp"));
         assertThat(list.episodes().get(1).background()).isNull(); // study_room_night 미등록

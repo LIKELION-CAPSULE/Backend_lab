@@ -20,13 +20,16 @@ import com.capsule.relation.repository.RelationLogRepository;
 import com.capsule.relation.repository.RelationRepository;
 import com.capsule.relation.repository.RelationSettlementRepository;
 import jakarta.persistence.EntityManager;
+import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -295,6 +298,20 @@ public class RelationService implements RelationQuery, RelationCommands {
     @Transactional(readOnly = true)
     public Set<Long> unlockedContentIds(long userId) {
         return Set.copyOf(relations.unlockedContentIds(userId));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Map<Integer, Instant> stageReachedAt(long userId, long characterId) {
+        Optional<Relation> relation = relations.findByUserIdAndCharacterId(userId, characterId);
+        if (relation.isEmpty()) return Map.of();
+        Map<Integer, Instant> out = new TreeMap<>(Map.of(1, relation.get().getFirstMetAt()));
+        // 단계 N에 처음 닿은 때 = N 이상으로 오른 정산 중 가장 이른 시각 (한 번에 두 단계를 오를 수도 있다)
+        for (Object[] row : relations.stageRaises(userId, characterId)) {
+            Instant at = row[1] instanceof Timestamp t ? t.toInstant() : (Instant) row[1];
+            for (int s = 2; s <= ((Number) row[0]).intValue(); s++) out.merge(s, at, (a, b) -> a.isBefore(b) ? a : b);
+        }
+        return out;
     }
 
     /** 관계가 없으면 만들고 행을 잠근다 */
