@@ -296,7 +296,7 @@ CREATE TABLE user_social_accounts (
 -- ---------------------------------------------------------------------
 CREATE TABLE terms (
     id          bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    code        text        NOT NULL UNIQUE,      -- SERVICE, PRIVACY, AGE_14, MARKETING
+    code        text        NOT NULL UNIQUE,      -- SERVICE, PRIVACY, PRIVACY_COLLECTION, MARKETING (2026-11-29 실제 약관, api.md 1)
     name        text        NOT NULL,
     is_required boolean     NOT NULL,
     sort_order  int         NOT NULL DEFAULT 0,   -- 가입 화면 표시 순서
