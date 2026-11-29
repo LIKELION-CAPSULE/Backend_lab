@@ -1,0 +1,145 @@
+# 공용 설정 (비밀값 없음). 비밀값은 환경변수로만 받는다.
+server:
+  port: ${PORT:8080} # Railway 등 배포 환경이 넘기는 포트 (ADR 0018). 로컬은 run-local.sh의 SERVER_PORT가 이긴다
+
+spring:
+  application.name: capsule
+  jpa:
+    open-in-view: false
+    hibernate.ddl-auto: validate # 스키마는 Flyway만 바꾼다
+  flyway:
+    enabled: true
+    out-of-order: true # 타임스탬프 버전이라 만든 순서 ≠ 머지 순서 (ADR 0002)
+
+# Swagger는 기본으로 끈다(운영에서 API 목록을 공개하지 않음). local 프로필(로컬 · 개발 서버)에서만 켠다 (ADR 0019)
+springdoc:
+  api-docs.enabled: false
+  swagger-ui.enabled: false
+
+capsule:
+  # LLM (ADR 0022). 공급자 전환 = provider 한 줄. 키는 환경변수로만 (ANTHROPIC_API_KEY · OPENAI_API_KEY)
+  llm:
+    provider: ${CAPSULE_LLM_PROVIDER:fake} # fake | anthropic | openai (jev는 결정 전용: routes.DECIDE.provider)
+    fallback-provider: ${CAPSULE_LLM_FALLBACK_PROVIDER:} # 기본 공급자가 실패하면 한 번 더 (비우면 없음)
+    http-timeout: 30s # 공급자 HTTP 한 번의 한도. 명세의 마감(llm-budget) 대체 대사는 서비스가 따로 지킨다
+    connect-timeout: 5s # 공급자 HTTP 연결 한도
+    max-retries: 1 # 429 · 5xx · 연결 오류만
+    retry-backoff: 300ms # 같은 공급자로 다시 보내기 전에 기다리는 시간
+    log-content: false # 서비스 호출의 프롬프트·응답 원문 저장 (실험실·평가는 항상 저장)
+    anthropic:
+      base-url: https://api.anthropic.com
+      api-key: ${ANTHROPIC_API_KEY:}
+      version: "2023-06-01"
+      models: { fast: claude-haiku-5-5, smart: claude-sonnet-5-5, judge: claude-opus-5-5 }
+      # 모델별 생각 설정 (#92). 5.5는 설정이 없으면 스스로 생각하고 그 토큰이 max-tokens에서 빠져, 짧은 한도(REACTION 150 · CHAT 400)에서 빈 답이 난다
+      #   haiku-5-5: disabled (effort low · medium · high에서만) / sonnet-5-5: disabled는 400, 가장 낮은 설정이 between_tools (effort high 이하)
+      #   opus-5-5(judge, 실험실 평가)는 생각을 끌 수 없어 두지 않음 (기본 effort medium). 평가 답이 잘리면 EVAL_JUDGE max-tokens를 늘린다
+      #   설정에 없는 모델에는 아무것도 보내지 않는다. 모델을 바꾸면 이 표도 같이 고친다
+      thinking:
+        claude-haiku-5-5: { type: disabled, effort: low }
+        claude-sonnet-5-5: { type: between_tools, effort: low }
+    openai:
+      base-url: https://api.openai.com/v1
+      api-key: ${OPENAI_API_KEY:}
+      # 모델 이름·가격은 바꾸기 전에 공식 문서로 확인. 5.1 이후 모델은 reasoning-effort minimal 대신 none
+      models: { fast: gpt-5-mini, smart: gpt-5, judge: gpt-5 }
+      reasoning-effort: minimal # 추론 토큰도 max-tokens에 들어가므로 짧은 대사는 최소로
+    jev: # TypeSafe Jev 결정 모델. 글을 쓰지 않고 보기 하나 + 확신도만 (DECIDE 용도만 받음)
+      base-url: https://api.typesafe.ai
+      api-key: ${JEV_API_KEY:}
+      models: { fast: jev-1.13.0 } # jev-latest는 모르는 사이 바뀌므로 시험한 버전으로 고정
+    routes: # 용도별 등급(공급자의 models 키)과 출력 한도. temperature를 비우면 공급자 기본값
+      # 출력 한도는 상한일 뿐 쓴 만큼만 낸다. 숨은 생각 토큰도 여기서 빠지므로(Claude 5.5) 보이는 답의 3~4배로 둔다
+      CHAT: { tier: smart, max-tokens: 800 }
+      REACTION: { tier: fast, max-tokens: 800 } # 메이트 반응도 표정 · 지문 · 말 세 줄이라 CHAT과 같게 (400이면 지문에서 끊겼다, 2026-11-29 QA)
+      SUMMARY: { tier: fast, max-tokens: 600 } # 세션 카드 한 장 (80자 이내)
+      MEMORY: { tier: fast, max-tokens: 300 } # 기억 한 줄 (40자 이내)
+      CLOSING: { tier: fast, max-tokens: 400 }
+      EVAL_JUDGE: { tier: judge, max-tokens: 600 }
+      # 결정(사용자 말 신호 → 호감도). provider를 jev로 두면 Jev, 실패하면 기본 공급자(LLM)가 같은 질문에 답한다
+      DECIDE: { tier: fast, max-tokens: 200, provider: "${CAPSULE_LLM_DECIDE_PROVIDER:}" }
+    prices: # 달러/백만 토큰. Claude 모델은 Llm.DEFAULT_PRICES. 점(.)이 든 모델 이름은 "[gpt-5.5]"처럼 대괄호
+      gpt-5-mini: { in: 0.25, cache-write: 0, cache-read: 0.025, out: 2.0 }
+      gpt-5: { in: 1.25, cache-write: 0, cache-read: 0.125, out: 10.0 }
+    lab:
+      enabled: false # 실험실 /internal/llm-lab (local만 true). 운영에서 켜지 않는다
+      token: ${CAPSULE_LLM_LAB_TOKEN:} # 공용 서버에서 켤 때만: X-Lab-Token 헤더 검사
+      eval-parallelism: 3
+  dialogue:
+    # SCENE(DB 캐릭터 설정 고정 블록 + 상황 카드, 기본, ADR 0022 결정 15 · 19) | SIMPLE(LLM 한 번, 공통 프롬프트)
+    chat-pipeline: SCENE
+    # 상태 반응(19)을 LLM으로 만들 trigger (승희 2026-11-05, ADR 0022 결정 18): 상태 변화는 LLM이 대사 + 표정.
+    #   LLM이 마감(llm-budget)을 넘기면 미리 쓴 대사(character_lines)로. 쉬는 시간(BREAK · BREAK_END)은 베타에서 없어짐 (2026-11-29)
+    #   IDLE = 말 걸기(18 IDLE_TALK, 2026-11-25 J-20): 한동안 대화가 없을 때 메이트가 지금 장면의 얘깃거리를 하나 던진다
+    reaction-llm-triggers: [GREETING, AWAY, RETURN, IDLE]
+    reaction-context-lines: 6 # 상태 반응 LLM에 같이 넣을 이번 세션 최근 대화 수
+    # 답장 감정 후보 (명세 19·20). TODO: #9 반응 매핑(live2d_reaction_maps)에서 캐릭터별로 읽기
+    emotions: [HAPPY, SHY, ANGRY, SAD, SURPRISED, NEUTRAL]
+    # 사용자 말의 종류(SignalType)는 결정 모델이 문장 뜻을 보고 고른다 (2026-11-07 승희: 말 패턴 폐기, 명세 20)
+    signal-min-confidence: 0.6 # 확신도가 이보다 낮거나 결정 모델이 실패 · 늦으면 NEUTRAL(0점). 실험실 평가로 조정
+    severe-min-confidence: 0.8 # 혐오 · 성적은 이 확신도 이상일 때만 (비율 감점이라). 낮으면 RUDE로
+    # 대화 한 번의 점수표 (임시, 명세 20. 2026-11-07 승희: 종류 12개 · 점수폭 키움). 없는 종류는 0. 캐릭터 설정(profile.yml scores)이 있으면 그 표를 쓴다
+    #   once-per-session: 세션당 1번만 점수, repeat-points: 같은 세션에서 또 나오면 이 점수, loss-percent: 지금 값의 %를 깎음(points는 최소 감점)
+    #   오르는 쪽은 한 번에 +5까지 (DB CHECK relation_logs_chat_range)
+    chat-scores:
+      AFFECTION: { points: 3 }
+      CONFIDE: { points: 3, once-per-session: true }
+      COMPLIMENT: { points: 2 }
+      THANKS: { points: 2 }
+      SHARE: { points: 1 }
+      CURIOUS: { points: 1 }
+      LOW_EFFORT: { points: 0, repeat-points: -1 }
+      COMPLAINT: { points: -1 }
+      TEASE: { points: -2 }
+      RUDE: { points: -4, repeat-points: -6 }
+      HATE_OR_SEXUAL: { points: -10, loss-percent: 30 }
+    chat-repeat-window: 10 # 최근 10턴 안에
+    chat-repeat-limit: 2 #   같은 종류가 이미 2번 있으면 세 번째부터 0점 (오르는 쪽만, 칭찬 연타 방지)
+    memory-max: 20 # 캐릭터가 아는 사실 최대 개수. 넘치면 결정 모델이 가장 덜 중요한 하나를 버린다
+    recap-max: 2 # 지난 세션 흐름 카드 최대 장수 (답장에 다 들어감). 넘치면 오래된 카드부터 지운다
+    memory-async: true # 기억 정리를 답장 뒤 따로 돈다 (테스트는 false: 바로 돌려서 확인)
+    memory-enabled: true # 끄면 새 기억을 만들지 않는다 (매 턴 결정 모델 1번 + 한 줄 쓰기 0~1번이 빠짐)
+    llm-budget: 7s # 명세 19·20·22: 이 안에 LLM이 못 만들면 고정 대사 (실험실은 넘었는지 표시만). 2026-11-06 승희: 5초 → 7초 (말포이 v5 답이 길어 5초면 22턴 중 4번 대체)
+    in-flight-wait: 10s # 명세 20: 같은 requestId가 처리 중이면 이만큼 기다린다 (LLM 7초 + 저장 여유). 지나면 이 요청이 이어서 답함
+    in-flight-poll: 200ms #   기다리는 동안 답장이 저장됐는지 보는 간격
+    message-limit: 30 # 명세 20: 사용자 한 명이 window 안에 보낼 수 있는 메시지 수 (넘으면 429, 재전송은 세지 않음)
+    message-limit-window: 1m
+    away-intensity-max: 3 # 명세 19: AWAY intensity 1~3 (눈치 / 말 걸기 / 서운함). 넘으면 400
+    reply-min-sentences: 3 # 명세 20: 채팅 답장 길이 'N~M문장 안팎' (에피소드가 없는 캐릭터만, 승희 2026-11-06). 실험실 운영 설정에서 바꿈
+    reply-max-sentences: 6
+    history-lines: 15 # J-05: 답장 LLM에 넘길 이번 세션 대화 수 (승희 2026-11-04. 프롬프트가 길수록 지시를 덜 따름)
+    signal-context-lines: 4 # J-05: 결정 모델(말의 종류 · 기억 정리)에 같이 보여 줄 앞 대화 수
+    fact-pick-wait: 1500ms # J-05: 아는 사실 고르기를 기다리는 한도. 답장이 llm-budget 안에 나가야 해서 짧게, 늦으면 선택 안 함
+    content-cache-ttl: 30s # DB 캐릭터 설정을 메모리에 들고 있는 시간 (실험실에서 고치면 바로 비움)
+    content-max-cursors: 10000 # 순서대로 돌려 쓰는 상황 대사의 다음 자리를 몇 개까지 들고 있을지 (넘으면 오래된 것부터 버림)
+  # 호감도 · 레벨 (호감도 최종안 2026-11-04, ADR 0022). PM 답이 오면 값만 바꾼다. 날짜는 한국 날짜
+  #   호감도 0~100, 50에서 시작(DB 기본값). 대화 한 번의 점수표는 캐릭터마다 달라서 dialogue 쪽(chat-scores)
+  relation:
+    chat-daily-gain-cap: 25 # 대화로 하루에 오를 수 있는 최대. 내려가는 쪽은 상한 없음 (2026-11-07: 15 → 25, 명세 20)
+    away-min-seconds: 60 # 이보다 길게 비워야 감점 (AWAY를 끝낸 상태 이벤트에서 판단)
+    away-penalty: -1
+    away-daily-cap: 3 # 자리 비움으로 하루에 깎일 수 있는 최대
+    streak-points: 1 # 연속 출석 2일째부터 하루 한 번 (그날 처음 연결하면 출석)
+    level-seconds: 3600 # 자리 지킴 60분당 레벨 1, 상한 없음
+    stages: # 관계 단계 = 호감도 구간 (이름 임시). 호감도가 내려가면 단계도 내려간다
+      - { min: 0, name: 아는 사이 }
+      - { min: 30, name: 친한 사이 }
+      - { min: 70, name: Lv.3 }
+      - { min: 90, name: Lv.4 }
+  # 외부 연동(카카오·메일) Fake. local/test에서만 true. 운영에서 켜면 아무 코드로나 로그인되므로 절대 켜지 않는다
+  fake-integrations: false
+  cdn:
+    base-url: ${CAPSULE_CDN_BASE_URL:https://cdn.capsule.invalid}
+  auth:
+    jwt-secret: ${CAPSULE_JWT_SECRET} # 32바이트 이상
+    refresh-token-ttl: 14d
+    refresh-cookie-secure: true
+    refresh-cookie-same-site: Lax # 프론트와 백엔드 도메인이 다르면 None (B12)
+  cors:
+    allowed-origins: ${CAPSULE_CORS_ORIGINS:}
+  session:
+    auto-close-after: 6h # 명세 21: heartbeat가 이보다 오래 없으면 자동 종료(AUTO_CLOSED)
+    auto-close-interval: PT10M # 자동 종료 배치를 도는 간격
+    motion-cooldown: 1m # 명세 18: 같은 동작 이벤트가 이 안에 다시 오면 무시
+  beta:
+    max-users: ${CAPSULE_BETA_MAX_USERS:100} # 12/1 베타 정원 (명세 4 · 6): 탈퇴하지 않은 가입자가 이 수 이상이면 가입 403 BETA_FULL

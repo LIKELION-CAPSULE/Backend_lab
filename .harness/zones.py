@@ -2,15 +2,16 @@
 """캡슐 하네스 핵심 모듈.
 
 zones.conf 를 읽어서 "이 파일은 어느 구역이고, 지금 이 사람이 고쳐도 되는가"를 판정한다.
-Claude Code 훅과 CI(라벨·리뷰 게이트)가 전부 이 파일 하나를 쓴다.
-→ 규칙이 한 곳에만 있으므로 로컬과 CI 판정이 어긋나지 않는다.
+Claude Code 훅, scripts/verify.sh, pr-write 스킬이 전부 이 파일 하나를 쓴다 (PR CI는 없음, ADR 0023).
+→ 규칙이 한 곳에만 있으므로 판정이 어긋나지 않는다.
 
 사람용 명령:
   python3 .harness/zones.py whoami                 # 나는 누구, 내 모듈
   python3 .harness/zones.py explain <경로>          # 이 파일의 구역/담당/판정
   python3 .harness/zones.py check [--strict]       # zones.conf 검사 (--strict: TODO 남으면 실패)
   python3 .harness/zones.py new-migration <모듈> <설명>
-CI/훅용 명령: classify, other-reviewer, check-pr-body, frozen-migrations, changed-modules, adr-hint
+  python3 .harness/zones.py spec-impact            # api.md에서 바뀐 API → 컨트롤러·모듈·담당
+훅 · verify · pr-write용 명령: classify, other-reviewer, check-pr-body [--spec-changed], check-pr-title, frozen-migrations, changed-modules, adr-hint
 """
 from __future__ import annotations
 
@@ -22,8 +23,8 @@ import sys
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
-# Windows 콘솔 기본 인코딩(cp949)에서 ✔ 같은 문자 출력으로 죽지 않게. 훅 출력도 Claude Code가 UTF-8로 읽음
-for _stream in (sys.stdout, sys.stderr):
+# Windows 기본 인코딩(cp949) 대신 UTF-8로: ✔ 출력으로 죽거나, stdin의 한글(PR 본문 등)이 깨지지 않게. 훅 출력도 Claude Code가 UTF-8로 읽음
+for _stream in (sys.stdin, sys.stdout, sys.stderr):
     _stream.reconfigure(encoding="utf-8")
 
 HARNESS_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -35,7 +36,9 @@ MIGRATION_DIR = "src/main/resources/db/migration"
 MIGRATION_RE = re.compile(r"^V(\d{8})_(\d{6})__([a-z0-9]+)_[a-z0-9_]+\.sql$")
 PROTECTED_BRANCHES = ("develop", "main")
 ZONES = ("local", "harness", "migration", "contract", "module", "shared")
-PR_SECTIONS = ["목적", "결정과 이유", "시도했다 버린 것", "일부러 안 한 것", "검증", "리뷰 포인트"]
+# PR 본문 양식은 .github/PULL_REQUEST_TEMPLATE.md (2026-11-04 성욱 템플릿). pr-write 검사는 '작업 내용'만 필수로 본다
+PR_TEMPLATE_PATH = os.path.join(REPO_ROOT, ".github", "PULL_REQUEST_TEMPLATE.md")
+PR_REQUIRED_SECTIONS = ["작업 내용"]
 
 
 # ---------------------------------------------------------------- 설정 읽기
@@ -144,7 +147,9 @@ def validate(cfg: Config, strict: bool = False) -> list[str]:
 # ---------------------------------------------------------------- 환경 정보
 def git(*args: str, cwd: str = REPO_ROOT) -> tuple[int, str]:
     try:
-        p = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, timeout=20)
+        # Windows 기본(cp949) 대신 UTF-8로 읽음: 한글이 든 diff(api.md 등)에서 깨지지 않게
+        p = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True,
+                           encoding="utf-8", errors="replace", timeout=20)
         return p.returncode, p.stdout.strip()
     except Exception:
         return 1, ""
@@ -240,7 +245,7 @@ def decide(relpath: str, cfg: Config, me: str | None, phase: str, branch: str,
             return "ask", f"[하네스] 마이그레이션의 모듈 '{mod}'이 zones.conf에 없음."
         if owner == me:
             return "allow", "내 모듈 마이그레이션"
-        return "ask", f"[하네스] {mod} 모듈({owner} 담당)의 테이블을 바꾸는 마이그레이션. 승인하면 PR에 cross-module이 붙고 {owner} 리뷰가 필요함."
+        return "ask", f"[하네스] {mod} 모듈({owner} 담당)의 테이블을 바꾸는 마이그레이션. 승인하면 PR에서 Claude 자동 리뷰가 남의 모듈 변경으로 봄. {owner}에게 한 줄 공유."
 
     if zone == "harness":
         if branch.startswith("harness/"):
@@ -257,8 +262,8 @@ def decide(relpath: str, cfg: Config, me: str | None, phase: str, branch: str,
         owner = cfg.modules.get(module or "")
         if owner == me:
             return "allow", "내 모듈"
-        return "ask", (f"[하네스] {module} 모듈은 {owner} 담당. 승인하면 PR에 cross-module 라벨이 붙고 "
-                       f"{owner} 리뷰가 필요함. 고친 뒤 {owner}에게 한 줄 공유.")
+        return "ask", (f"[하네스] {module} 모듈은 {owner} 담당. 승인하면 PR에서 Claude 자동 리뷰가 남의 모듈 변경으로 봄. "
+                       f"고친 뒤 {owner}에게 한 줄 공유.")
 
     if zone == "contract":
         owner = cfg.modules.get(module or "")
@@ -266,7 +271,9 @@ def decide(relpath: str, cfg: Config, me: str | None, phase: str, branch: str,
         return "ask", (f"[하네스] {module} 계약(api) 변경({who}). 상대 코드가 깨질 수 있음. "
                        f"contract-change 스킬 절차(확장→이전→제거)를 따르는지 확인.")
 
-    return "ask", "[하네스] 공용 구역. 기능 PR에 섞지 말고 작은 공용 PR로 먼저 머지하는 게 규칙."
+    # 공용 구역(문서, common, gradle, yml)은 묻지 않는다. PR에서 Claude 자동 리뷰가 공용 변경으로 보므로
+    # 여기서도 물으면 확인만 반복된다(ADR 0010). 묻는 건 상대 코드가 깨질 수 있는 경우(남의 모듈·계약·남의 마이그레이션)만
+    return "allow", "공용 구역 (PR에서 Claude 자동 리뷰가 봄. 기능 PR에 섞지 말고 작은 공용 PR로)"
 
 
 # ---------------------------------------------------------------- CI/훅 보조
@@ -290,14 +297,128 @@ def classify_labels(paths: list[str], cfg: Config, author_key: str | None) -> li
 
 def check_pr_body(body: str) -> list[str]:
     body = re.sub(r"<!--.*?-->", "", body or "", flags=re.S)
+    # 템플릿의 안내 문구(> 로 시작하는 줄)를 그대로 두면 내용이 없는 것으로 본다
+    guides = set()
+    if os.path.exists(PR_TEMPLATE_PATH):
+        with open(PR_TEMPLATE_PATH, encoding="utf-8") as f:
+            guides = {l.strip() for l in f if l.strip().startswith(">")}
     problems = []
-    for title in PR_SECTIONS:
-        m = re.search(rf"^##\s*{re.escape(title)}\s*$(.*?)(?=^##\s|\Z)", body, flags=re.M | re.S)
+    for title in PR_REQUIRED_SECTIONS:
+        # 제목 앞 이모지(📝 등)는 있어도 없어도 됨. ### 하위 제목(스크린샷)은 같은 섹션으로 친다
+        m = re.search(rf"^##[^\S\n]*[^\w\n]*{re.escape(title)}[^\n]*$(.*?)(?=^##[^#]|\Z)", body, flags=re.M | re.S)
         if not m:
-            problems.append(f"'## {title}' 섹션이 없음")
-        elif not m.group(1).strip():
-            problems.append(f"'## {title}' 섹션이 비어 있음 (해당 없으면 '없음'이라고 쓸 것)")
+            problems.append(f"'## {title}' 섹션이 없음 (.github/PULL_REQUEST_TEMPLATE.md 양식)")
+            continue
+        content = [l for l in m.group(1).splitlines()
+                   if l.strip() and l.strip() not in guides and not l.strip().startswith("#")]
+        if not content:
+            problems.append(f"'## {title}' 섹션이 비어 있음 (템플릿 안내 문구만 있음)")
     return problems
+
+
+# PR 제목 = squash 머지 커밋 메시지라 커밋 규칙(<type>(<범위>): 요약)과 같게 (ADR 0014)
+PR_TITLE_TYPES = ("feat", "fix", "docs", "chore", "test", "refactor", "ci")
+# 범위는 여러 모듈이면 쉼표로 (refactor(dialogue,relation): ...). GitHub Revert 버튼이 만드는 'Revert "..."'도 허용
+PR_TITLE_RE = re.compile(rf"^({'|'.join(PR_TITLE_TYPES)})(\([a-z0-9,-]+\))?: \S.*$")
+
+
+def check_pr_title(title: str) -> list[str]:
+    title = (title or "").strip()
+    if PR_TITLE_RE.match(title) or title.startswith('Revert "'):
+        return []
+    return [f"제목 '{title}'이 커밋 규칙과 다름. `<type>(<범위>): 요약` 모양으로 "
+            f"(type: {' · '.join(PR_TITLE_TYPES)}, 범위는 모듈·specs·harness 등 소문자. 예: feat(session): 공부 시작 API)"]
+
+
+# ---------------------------------------------------------------- 명세 → 코드 (ADR 0015)
+SPEC_API_PATH = "docs/specs/api.md"
+SPEC_SECTION_RE = re.compile(r"^## (\d+)\. (GET|POST|PUT|PATCH|DELETE) (\S+)")
+MAPPING_RE = re.compile(r'@(Get|Post|Put|Patch|Delete|Request)Mapping(?:\(\s*(?:(?:value|path)\s*=\s*)?"([^"]*)")?')
+CODE_SYNC_RE = re.compile(r"^###[^\S\n]*코드 반영[^\n]*$(.*?)(?=^##|\Z)", re.M | re.S)
+
+
+def _norm_path(path: str) -> str:
+    return re.sub(r"\{[^}]*\}", "{}", path.rstrip("/") or "/")
+
+
+def changed_spec_sections(base: str) -> list[str]:
+    """api.md에서 base 이후 바뀐 줄이 속한 섹션 머리('## 20. POST ...' 또는 '## 공통 규칙 ...')."""
+    _, diff = git("diff", "-U0", f"{base}...HEAD", "--", SPEC_API_PATH)
+    lines = []
+    for m in re.finditer(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@", diff, flags=re.M):
+        start, count = int(m.group(1)), int(m.group(2) or 1)
+        lines.extend(range(start, start + max(count, 1)))  # 지운 줄만 있으면 그 위치
+    path = os.path.join(REPO_ROOT, SPEC_API_PATH)
+    if not lines or not os.path.exists(path):
+        return []
+    with open(path, encoding="utf-8") as f:
+        text = f.read().splitlines()
+    headers, current = [], None
+    for i, line in enumerate(text, start=1):
+        if line.startswith("## "):
+            current = line[3:].strip()
+        if i in lines and current and current not in headers:
+            headers.append(current)
+    return headers
+
+
+def controller_endpoints() -> dict[tuple[str, str], str]:
+    """(메서드, 정규화한 주소) → '파일:줄'. 클래스 @RequestMapping과 메서드 @XxxMapping을 합친다."""
+    result: dict[tuple[str, str], str] = {}
+    src = os.path.join(REPO_ROOT, "src", "main", "java")
+    for root, _, files in os.walk(src):
+        for name in files:
+            if not name.endswith("Controller.java"):
+                continue
+            full = os.path.join(root, name)
+            rel = os.path.relpath(full, REPO_ROOT).replace(os.sep, "/")
+            with open(full, encoding="utf-8") as f:
+                lines = f.read().splitlines()
+            prefix, seen_class = "", False
+            for no, line in enumerate(lines, start=1):
+                if re.search(r"\bclass\b", line):
+                    seen_class = True
+                m = MAPPING_RE.search(line)
+                if not m:
+                    continue
+                kind, value = m.group(1), m.group(2) or ""
+                if kind == "Request":
+                    if not seen_class:
+                        prefix = value
+                    continue
+                result[(kind.upper(), _norm_path(prefix + value))] = f"{rel}:{no}"
+    return result
+
+
+def spec_impact(cfg: Config, base: str) -> list[str]:
+    endpoints = controller_endpoints()
+    out = []
+    for header in changed_spec_sections(base):
+        m = SPEC_SECTION_RE.match("## " + header)
+        if not m:
+            out.append(f"{header} → 공통 규칙·기타 섹션. 영향 범위는 사람이 확인")
+            continue
+        where = endpoints.get((m.group(2), _norm_path(m.group(3))))
+        if not where:
+            out.append(f"{header} → 구현 없음 (새 API면 담당 모듈에서 새로 만듦)")
+            continue
+        zone, module = classify(where.split(":")[0], cfg)
+        owner = cfg.modules.get(module or "") or "담당 없음"
+        out.append(f"{header} → {where} (모듈 {module}, 담당 {owner})")
+    return out
+
+
+def check_code_sync(body: str) -> list[str]:
+    """api.md를 바꾼 PR이면 본문에 '### 코드 반영'이 있어야 한다: 기능 PR·이슈 번호, 브랜치, 또는 '없음'."""
+    body = re.sub(r"<!--.*?-->", "", body or "", flags=re.S)
+    m = CODE_SYNC_RE.search(body)
+    if not m:
+        return ["api.md를 바꿨는데 '### 코드 반영'이 없음. `python3 .harness/zones.py spec-impact`로 영향받는 API를 보고, "
+                "코드를 고칠 기능 PR·이슈 번호(#12), 브랜치(feature/...), 또는 '없음'과 이유를 적을 것"]
+    content = m.group(1)
+    if not re.search(r"#\d+|feature/|없음", content):
+        return ["'### 코드 반영'에 기능 PR·이슈 번호(#12), 브랜치(feature/...), '없음' 중 하나가 없음"]
+    return []
 
 
 def working_changed_paths() -> list[str]:
@@ -346,7 +467,9 @@ def main() -> int:
     p = sub.add_parser("explain"); p.add_argument("paths", nargs="+")
     p = sub.add_parser("classify"); p.add_argument("--author", default=""); p.add_argument("paths", nargs="*")
     p = sub.add_parser("other-reviewer"); p.add_argument("--author", required=True)
-    sub.add_parser("check-pr-body")
+    p = sub.add_parser("check-pr-body"); p.add_argument("--spec-changed", action="store_true")
+    sub.add_parser("check-pr-title")
+    p = sub.add_parser("spec-impact"); p.add_argument("--base", default="origin/develop")
     p = sub.add_parser("frozen-migrations"); p.add_argument("--base", default="origin/develop")
     sub.add_parser("changed-modules")
     sub.add_parser("adr-hint")
@@ -399,7 +522,10 @@ def main() -> int:
         return 0
 
     if args.cmd == "check-pr-body":
-        problems = check_pr_body(sys.stdin.read())
+        body = sys.stdin.read()
+        problems = check_pr_body(body)
+        if args.spec_changed:
+            problems += check_code_sync(body)
         for prob in problems:
             print(f"✖ PR 본문: {prob}", file=sys.stderr)
         if problems:
@@ -408,8 +534,27 @@ def main() -> int:
         print("✔ PR 본문 필수 섹션 확인")
         return 0
 
+    if args.cmd == "spec-impact":
+        impact = spec_impact(cfg, args.base)
+        if not impact:
+            print(f"api.md 변경 없음 ({args.base}...HEAD)")
+        for line in impact:
+            print(line)
+        return 0
+
+    if args.cmd == "check-pr-title":
+        problems = check_pr_title(sys.stdin.read())
+        for prob in problems:
+            print(f"✖ PR 제목: {prob}", file=sys.stderr)
+        if problems:
+            print("  → GitHub PR 화면에서 제목만 고치면 검사가 다시 돎", file=sys.stderr)
+            return 1
+        print("✔ PR 제목 규칙 확인")
+        return 0
+
     if args.cmd == "frozen-migrations":
-        _, out = git("diff", "--name-status", "--no-renames", args.base, "HEAD", "--", MIGRATION_DIR)
+        # 점 세 개: 갈라진 지점부터 이 PR이 바꾼 것만. 점 두 개면 develop에 새로 머지된 마이그레이션이 'D'로 잡혀 잘못 실패함 (#16)
+        _, out = git("diff", "--name-status", "--no-renames", f"{args.base}...HEAD", "--", MIGRATION_DIR)
         bad = [line for line in out.splitlines() if line[:1] in ("M", "D")]
         for line in bad:
             print(f"✖ 이미 머지된 마이그레이션을 수정/삭제함: {line}", file=sys.stderr)
@@ -429,7 +574,7 @@ def main() -> int:
         return 0
 
     if args.cmd == "adr-hint":
-        # 구조를 바꾸는 파일을 고쳤는데 결정 기록(ADR)이 없으면 needs-adr 출력 (라벨용, 차단 아님)
+        # 구조를 바꾸는 파일을 고쳤는데 결정 기록(ADR)이 없으면 needs-adr 출력 (pr-write 경고용, 차단 아님)
         paths = [x.strip() for x in sys.stdin if x.strip()]
         triggers = [p for p in paths if re.match(r"^(build\.gradle|settings\.gradle|gradle/libs\.versions\.toml|\.harness/zones\.conf)", p)]
         has_adr = any(p.startswith("docs/decisions/") for p in paths)

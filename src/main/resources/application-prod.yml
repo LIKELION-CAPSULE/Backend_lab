@@ -1,0 +1,30 @@
+# 배포(운영) 프로필. DB는 Supabase PostgreSQL, 정적 파일은 Supabase Storage 공개 버킷 (ADR 0016)
+# 비밀값 없음. 값은 전부 배포 환경의 시크릿(환경변수)으로 받고, 기본값을 두지 않아 빠지면 시작할 때 바로 실패한다
+# 카카오는 HttpKakaoClient, 인증 메일은 BrevoEmailSender(ADR 0020)
+spring:
+  datasource:
+    # Supabase Connect > Type: JDBC, Method: Session pooler(포트 5432) 주소에 ?sslmode=require
+    # Transaction pooler(6543)와 Direct connection(IPv6 전용)은 쓰지 않는다 (ADR 0016)
+    url: ${SPRING_DATASOURCE_URL}
+    username: ${SPRING_DATASOURCE_USERNAME} # postgres.<project-ref>
+    password: ${SPRING_DATASOURCE_PASSWORD}
+    hikari:
+      maximum-pool-size: ${CAPSULE_DB_POOL_SIZE:5} # Supabase pooler 연결 수 한도가 작다
+  flyway:
+    locations: classpath:db/migration # 예시값 시드(db/seed)는 운영에 넣지 않는다. 공용 설정이 바뀌어도 여기서 막는다
+
+capsule:
+  cdn:
+    # https://<project-ref>.supabase.co/storage/v1/object/public/<버킷 이름>
+    base-url: ${CAPSULE_CDN_BASE_URL}
+  cors:
+    allowed-origins: ${CAPSULE_CORS_ORIGINS} # 비면 모든 프론트 요청이 조용히 막히므로 운영에서는 필수
+  frontend:
+    url: ${CAPSULE_FRONTEND_URL} # 프론트 주소. 비밀번호 재설정 메일 링크의 앞부분 (api.md 25)
+  brevo:
+    key: ${CAPSULE_BREVO_KEY} # Brevo > SMTP & API > API Keys. 빠지면 시작 실패 (ADR 0020)
+  mail:
+    from: ${CAPSULE_MAIL_FROM} # Brevo에서 인증한 보내는 사람 이메일
+  kakao:
+    rest-api-key: ${CAPSULE_KAKAO_REST_API_KEY} # 카카오 디벨로퍼스 > 앱 키 > REST API 키
+    client-secret: ${CAPSULE_KAKAO_CLIENT_SECRET:} # 콘솔에서 Client Secret을 '사용함'으로 켰을 때만. 켰는데 비우면 로그인이 500(KOE010)

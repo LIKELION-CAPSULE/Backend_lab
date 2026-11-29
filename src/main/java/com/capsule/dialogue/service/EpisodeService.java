@@ -1,0 +1,125 @@
+package com.capsule.dialogue.service;
+
+import com.capsule.common.error.ApiException;
+import com.capsule.content.api.BackgroundQuery;
+import com.capsule.content.api.ContentTypes.BackgroundInfo;
+import com.capsule.content.api.ContentTypes.MateInfo;
+import com.capsule.content.api.ContentTypes.OutfitInfo;
+import com.capsule.content.api.MateQuery;
+import com.capsule.content.api.OutfitQuery;
+import com.capsule.dialogue.domain.DialogueErrorCode;
+import com.capsule.dialogue.dto.CharacterContent;
+import com.capsule.dialogue.dto.EpisodesResponse;
+import com.capsule.dialogue.repository.EpisodeChoiceRepository;
+import com.capsule.relation.api.RelationQuery;
+import com.capsule.session.api.ConnectionOpeningHandler.Opening;
+import java.time.Clock;
+import java.time.Instant;
+import java.util.Map;
+import java.util.stream.Collectors;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+
+/**
+ * 에피소드(장면) 해금 · 고르기 (api.md 50 · 51, ADR 0039). 해금은 친밀도 단계(E-1), 다 열린 뒤에는 사용자가 고른다.
+ * 답장 · 상태 반응은 같은 규칙(CharacterContent.episodeFor)으로 장면을 정한다
+ */
+@Service
+@RequiredArgsConstructor
+public class EpisodeService {
+
+    private final MateQuery mates;
+    private final BackgroundQuery backgrounds;
+    private final OutfitQuery outfits;
+    private final CharacterContents contents;
+    private final RelationQuery relations;
+    private final EpisodeChoiceRepository choices;
+    private final Clock clock;
+
+    /** 고른 장면 (다 열리기 전이면 무시된다: episodeFor가 거른다). 없으면 null */
+    public String chosen(long userId, long characterId) {
+        return choices.find(userId, characterId).orElse(null);
+    }
+
+    /** 50 */
+    public EpisodesResponse list(long userId, long mateId) {
+        mate(mateId);
+        CharacterContent c = contents.find(mateId).orElse(null);
+        int stage = relations.stage(userId, mateId);
+        if (c == null || c.episodes().isEmpty()) return new EpisodesResponse(null, false, stage, java.util.List.of());
+        // 장면마다 배경 · 의상 (ADR 0041): 등록된 것만 (profile의 code가 content에 없으면 null)
+        Map<String, BackgroundInfo> bgs = backgrounds.backgrounds(mateId).stream()
+                .collect(Collectors.toMap(BackgroundInfo::code, b -> b, (a, b) -> a));
+        Map<String, OutfitInfo> fits =
+                outfits.outfits(mateId).stream().collect(Collectors.toMap(OutfitInfo::code, o -> o, (a, b) -> a));
+        Map<Integer, Instant> reached = relations.stageReachedAt(userId, mateId);
+        return new EpisodesResponse(
+                c.episodeFor(stage, chosen(userId, mateId)),
+                c.allUnlocked(stage),
+                stage,
+                c.episodes().stream()
+                        .map(e -> new EpisodesResponse.Item(
+                                e.code(),
+                                e.title(),
+                                e.unlockAt(),
+                                e.unlockAt() <= stage,
+                                e.background() == null || !bgs.containsKey(e.background())
+                                        ? null
+                                        : look(bgs.get(e.background())),
+                                e.outfit() == null || !fits.containsKey(e.outfit()) ? null : look(fits.get(e.outfit())),
+                                e.place(),
+                                e.summary(),
+                                e.sampleLine(),
+                                e.unlockAt() <= stage ? reached.get(e.unlockAt()) : null))
+                        .toList());
+    }
+
+    private static EpisodesResponse.Look look(BackgroundInfo b) {
+        return new EpisodesResponse.Look(b.code(), b.name(), b.imageUrl());
+    }
+
+    private static EpisodesResponse.Look look(OutfitInfo o) {
+        return new EpisodesResponse.Look(o.code(), o.name(), o.imageUrl());
+    }
+
+    /**
+     * 이 연결의 장면 코드: 연결 시작(16, {@link #open})이 친밀도 · 고른 것으로 정하고, 연결이 끝날 때까지 그대로.
+     * 행이 없으면(이 변경 전에 시작한 연결) 처음 부른 쪽(인사 · 첫 답장)이 정한다.
+     * 친밀도가 오르거나 새로 골라도 다음 접속부터 바뀐다 (2026-11-29). 에피소드 없는 캐릭터면 null
+     */
+    public String forConnection(long connectionId, long userId, long characterId, int stage) {
+        return contents.find(characterId)
+                .map(c -> c.episodeFor(stage, chosen(userId, characterId)))
+                .map(code -> choices.forConnection(connectionId, userId, characterId, code))
+                .orElse(null);
+    }
+
+    /**
+     * 연결 시작(16) · 이어하기(17): 장면을 이 연결에 고정하고(이미 있으면 그 장면) 그 장면의 배경 · 의상 code (ADR 0041).
+     * 에피소드가 없으면 모두 null
+     */
+    public Opening open(long connectionId, long userId, long characterId) {
+        String code = forConnection(connectionId, userId, characterId, relations.stage(userId, characterId));
+        return contents.find(characterId)
+                .flatMap(c -> c.episodeOf(code))
+                .map(e -> new Opening(e.code(), e.background(), e.outfit()))
+                .orElse(Opening.NONE);
+    }
+
+    /** 51. 다음 연결부터 그 장면 (지금 연결은 처음 정한 장면 그대로) */
+    public EpisodesResponse choose(long userId, long mateId, String code) {
+        mate(mateId);
+        CharacterContent c = contents.find(mateId)
+                .filter(x -> x.episodes().stream().anyMatch(e -> e.code().equals(code)))
+                .orElseThrow(() -> new ApiException(DialogueErrorCode.EPISODE_NOT_FOUND));
+        if (!c.allUnlocked(relations.stage(userId, mateId))) throw new ApiException(DialogueErrorCode.EPISODE_LOCKED);
+        choices.save(userId, mateId, code, Instant.now(clock));
+        return list(userId, mateId);
+    }
+
+    private void mate(long mateId) {
+        mates.find(mateId)
+                .filter(MateInfo::active)
+                .orElseThrow(() -> new ApiException(DialogueErrorCode.MATE_NOT_FOUND));
+    }
+}

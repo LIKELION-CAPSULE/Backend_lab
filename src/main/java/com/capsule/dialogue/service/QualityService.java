@@ -1,0 +1,208 @@
+package com.capsule.dialogue.service;
+
+import com.capsule.common.error.ApiException;
+import com.capsule.dialogue.client.LlmJson;
+import com.capsule.dialogue.config.CharacterContentSeeder;
+import com.capsule.dialogue.domain.DialogueErrorCode;
+import com.capsule.dialogue.domain.EvalCase;
+import com.capsule.dialogue.dto.CharacterContent;
+import com.capsule.dialogue.dto.CharacterContent.Sample;
+import com.capsule.dialogue.dto.CharacterQuality;
+import com.capsule.dialogue.dto.CharacterQuality.Case;
+import com.capsule.dialogue.dto.EvalResultView;
+import com.capsule.dialogue.dto.EvalRunRequest;
+import com.capsule.dialogue.dto.EvalRunView;
+import com.capsule.dialogue.dto.LabConfig;
+import com.capsule.dialogue.dto.TranscriptTurn;
+import com.capsule.dialogue.repository.EvalCaseRepository;
+import java.math.BigDecimal;
+import java.time.Clock;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.function.Function;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+
+/**
+ * 캐릭터 품질 테스트: profile.yml의 quality 칸을 평가 케이스로 만들어 기존 평가 실행(EvalService)으로 돌리고,
+ * 끝난 실행을 대본마다 숫자(코드가 셈)와 심사 점수로 통과 · 실패를 매긴다. 에피소드가 여럿이면 에피소드마다 돈다.
+ */
+@Service
+@RequiredArgsConstructor
+public class QualityService {
+
+    /** 심사 기준: 메이트 구조 공통 (대본의 rubric 한 줄이 뒤에 붙는다) */
+    static final String RUBRIC = """
+            - 설정의 성격 · 말투가 처음부터 끝까지 같은가 (다른 사람처럼 굴지 않는다)
+            - 상대 말에 맞게 반응했는가 (딴소리, 들은 말을 요약해 되돌려주기, 청하지 않은 조언이 없다)
+            - 끝맺음과 틀이 섞여 있는가 (매번 질문으로 끝나거나 같은 틀을 되풀이하지 않는다). 답 길이는 채점하지 않는다
+            - 지금 장면(장소 · 시간 · 상황)과 어긋나는 말을 하지 않는가
+            - 대사만 쓰는가 (지문 · 이모티콘 · 목록 없음). 묻지 않았는데 AI 티를 내지 않는가
+            - 또 얘기하고 싶어지는가 (자기 얘기 · 취향 · 놀림이 있고 밋밋하지 않다)
+            상대 이름은 민준이고 캐릭터는 그 이름을 안다. reason은 두 문장 안으로 쓴다.""";
+
+    // 통과 기준. 2026-11-28 채린 실제 키 40턴(질문 17%)에 여유를 둔 값. 길이는 재기만 하고 막지 않는다 (재미가 먼저)
+    static final double MAX_QUESTION_END = 0.4;
+    static final double MIN_JUDGE = 7.0;
+
+    private static final Pattern DIRECTION = Pattern.compile("\\*[^*]+\\*|\\([^)]+\\)");
+    private static final Pattern EMOJI = Pattern.compile("[\\x{1F300}-\\x{1FAFF}]|ㅠㅠ|\\^\\^");
+
+    private final EvalCaseRepository cases;
+    private final EvalService eval;
+    private final CharacterContents contents;
+    private final Clock clock;
+    private final com.capsule.dialogue.client.LangfuseExporter langfuse;
+
+    /** 대본 하나의 결과. fails가 비면 통과 */
+    public record Row(
+            String name,
+            int turns,
+            double questionEnd,
+            int midLen,
+            int directions,
+            int emoji,
+            int copied,
+            List<String> missing,
+            List<String> forbidden,
+            BigDecimal judge,
+            String judgeNote,
+            List<String> fails) {}
+
+    public record Report(long runId, String status, int done, int expected, boolean pass, List<Row> rows) {}
+
+    /** quality 칸의 대본을 케이스로 맞추고(이름이 같으면 고침) 한 번에 돌린다 */
+    public EvalRunView start(long characterId, int repeats, boolean judge, LabConfig config) {
+        CharacterContent c = content(characterId);
+        List<Long> ids = new ArrayList<>();
+        for (Case q : CharacterContentSeeder.quality(c.code()).cases(c.code(), c.episodes())) {
+            String turns = LlmJson.write(q.turns());
+            String context = LlmJson.write(
+                    new LabConfig("민준", q.stage(), null, null, null, null, null, null, null, q.facts(), q.episode()));
+            EvalCase e = cases.findFirstByName(q.name()).orElse(null);
+            if (e == null) e = new EvalCase(q.name(), characterId, turns, context, rubric(c, q), Instant.now(clock));
+            else e.update(q.name(), characterId, turns, context, rubric(c, q));
+            ids.add(cases.save(e).getId());
+        }
+        if (ids.isEmpty()) throw new IllegalStateException("characters/" + c.code() + "/profile.yml에 quality 칸이 없음");
+        return eval.start(new EvalRunRequest(
+                CharacterQuality.PREFIX + c.code() + " v" + c.version(), ids, repeats, null, config, judge));
+    }
+
+    public Report report(long runId) {
+        EvalRunView run = eval.run(runId);
+        List<EvalCase> ran = cases.findAllById(run.caseIds());
+        if (ran.isEmpty()) return new Report(runId, run.status(), run.done(), run.expected(), false, List.of());
+        CharacterContent c = content(ran.getFirst().getCharacterId());
+        Map<String, Case> byName = CharacterContentSeeder.quality(c.code()).cases(c.code(), c.episodes()).stream()
+                .collect(Collectors.toMap(Case::name, Function.identity()));
+        List<String> samples = c.samples().stream().map(Sample::reply).toList();
+        List<Row> rows = new ArrayList<>();
+        for (EvalResultView r : run.results()) {
+            Row row = row(r, byName.get(r.caseName()), samples);
+            rows.add(row);
+            // Langfuse에서 대본마다 통과 · 질문 비율을 걸러 보게. 판정 기준이 코드에 있어서 여기서 보낸다
+            langfuse.score(r.traceId(), "품질 통과", row.fails().isEmpty() ? 1 : 0, String.join(" / ", row.fails()));
+            langfuse.score(r.traceId(), "질문으로 끝난 비율", row.questionEnd(), null);
+        }
+        boolean pass = run.done() == run.expected()
+                && !rows.isEmpty()
+                && rows.stream().allMatch(r -> r.fails().isEmpty());
+        return new Report(runId, run.status(), run.done(), run.expected(), pass, rows);
+    }
+
+    private static Row row(EvalResultView r, Case q, List<String> samples) {
+        return row(
+                r.caseName(),
+                r.transcript().stream().map(TranscriptTurn::reply).toList(),
+                q == null ? List.of() : q.expect(),
+                q == null ? List.of() : q.forbid(),
+                samples,
+                r.judgeScore(),
+                r.judgeNote(),
+                r.error());
+    }
+
+    /** 코드가 세는 것: 질문으로 끝난 비율 · 평균 길이 · 지문 · 이모티콘 · 말투 예시를 그대로 쓴 답 · 나와야 할 말 · 나오면 안 되는 말 */
+    static Row row(
+            String name,
+            List<String> replies,
+            List<String> expect,
+            List<String> forbid,
+            List<String> samples,
+            BigDecimal judge,
+            String judgeNote,
+            String error) {
+        List<String> said =
+                replies.stream().filter(Objects::nonNull).map(String::strip).toList();
+        int n = Math.max(1, said.size());
+        double questionEnd = said.stream().filter(s -> s.endsWith("?")).count() / (double) n;
+        // 답 길이 가운데 값 (참고로만)
+        int midLen = said.stream()
+                .mapToInt(String::length)
+                .sorted()
+                .skip(said.size() / 2)
+                .findFirst()
+                .orElse(0);
+        int directions =
+                (int) said.stream().filter(s -> DIRECTION.matcher(s).find()).count();
+        int emoji = (int) said.stream().filter(s -> EMOJI.matcher(s).find()).count();
+        // 예시 대사가 답에 통째로 들어간 횟수. 짧은 예시("뭐래.")는 우연히도 겹치니 8자부터
+        int copied = (int) said.stream()
+                .filter(s -> samples.stream().anyMatch(x -> x.length() >= 8 && s.contains(x.strip())))
+                .count();
+        String all = String.join("\n", said);
+        List<String> missing = expect.stream().filter(w -> !all.contains(w)).toList();
+        List<String> forbidden = forbid.stream().filter(all::contains).toList();
+        List<String> fails = new ArrayList<>();
+        if (error != null) fails.add("실행 오류: " + error);
+        // 질문 비율은 턴이 적으면 한두 개로 출렁여서 5턴부터 본다
+        if (said.size() >= 5 && questionEnd > MAX_QUESTION_END)
+            fails.add("질문으로 끝난 답 " + Math.round(questionEnd * 100) + "%");
+        if (directions > 0) fails.add("지문 " + directions);
+        if (emoji > 0) fails.add("이모티콘 " + emoji);
+        if (copied > 0) fails.add("말투 예시를 그대로 씀 " + copied);
+        long breaks = said.stream().filter(s -> s.contains("\n")).count();
+        if (breaks > 0) fails.add("줄바꿈이 든 답 " + breaks);
+        if (!missing.isEmpty()) fails.add("장면 말이 안 나옴 " + missing);
+        if (!forbidden.isEmpty()) fails.add("다른 장면 말이 나옴 " + forbidden);
+        if (judge != null && judge.doubleValue() < MIN_JUDGE) fails.add("심사 " + judge + "점");
+        // 심사를 돌렸는데 점수를 못 받았으면(답이 잘림 등) 통과로 치지 않는다
+        if (judge == null && judgeNote != null) fails.add("심사 실패");
+        return new Row(
+                name,
+                said.size(),
+                questionEnd,
+                midLen,
+                directions,
+                emoji,
+                copied,
+                missing,
+                forbidden,
+                judge,
+                judgeNote,
+                fails);
+    }
+
+    /** 심사관은 characters 행의 소개만 받는다: 설정(bible)과 지금 장면을 기준에 같이 넣어 그것으로 채점하게 */
+    private static String rubric(CharacterContent c, Case q) {
+        String scene = c.at(q.episode() != null ? q.episode() : c.episodeFor(q.stage(), null))
+                .episode()
+                .prompt()
+                .strip(); // 답장(SceneChatPipeline)과 같은 장면
+        return RUBRIC
+                + (q.rubric() == null ? "" : "\n- " + q.rubric())
+                + "\n\n<설정>\n" + c.bible() + "\n</설정>\n<지금 장면>\n" + scene + "\n</지금 장면>"
+                // 심사관이 모르면 캐릭터가 아는 사실(강아지 콩이 등)을 "지어냈다"고 깎는다 (2026-11-28 실제 키)
+                + (q.facts().isEmpty() ? "" : "\n<캐릭터가 상대에 대해 이미 아는 것>\n- " + String.join("\n- ", q.facts()));
+    }
+
+    private CharacterContent content(long characterId) {
+        return contents.find(characterId).orElseThrow(() -> new ApiException(DialogueErrorCode.CONTENT_NOT_FOUND));
+    }
+}
