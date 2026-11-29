@@ -7,7 +7,7 @@ import java.util.Arrays;
  */
 public enum PromptKey {
     CHAT_SYSTEM("chat.system", "md", "답장(20) 시스템: 캐릭터·규칙·출력 형식. 캐릭터마다 같아서 프롬프트 캐시에 올라감"),
-    CHAT_CONTEXT("chat.context", "md", "답장(20) 상황: 시각·닉네임·호감도·지난 요약·일정. 매번 바뀜(캐시 안 됨)"),
+    CHAT_CONTEXT("chat.context", "md", "답장(20) 상황: 시각·닉네임·호감도·지난 요약. 매번 바뀜(캐시 안 됨)"),
     MATE_SYSTEM("mate.system", "md", "답장(20, 메이트 구조): 에피소드가 있는 캐릭터. 정체성·지금 장면·관계·답 형식. 캐시에 올라감 (ADR 0037)"),
     SCENE_REACTION("scene.reaction", "md", "상태 반응(19, 메이트): 바이블 · 지금 장면 · 규칙 · 답 형식을 끼우는 틀. 상황 예시는 반응 카드에"),
     FIXED_LINES("fixed.lines", "yml", "LLM 없이 쓰는 대사: 상태 반응(19) 고정 대사·감정, LLM 실패 때 대체 대사(20·22)"),

@@ -87,7 +87,7 @@ public class QualityService {
         for (Case q : CharacterContentSeeder.quality(c.code()).cases(c.code(), c.episodes())) {
             String turns = LlmJson.write(q.turns());
             String context = LlmJson.write(
-                    new LabConfig("민준", q.stage(), null, null, null, null, null, null, null, q.facts(), q.episode()));
+                    new LabConfig("민준", q.stage(), null, null, null, null, null, null, q.facts(), q.episode()));
             EvalCase e = cases.findFirstByName(q.name()).orElse(null);
             if (e == null) e = new EvalCase(q.name(), characterId, turns, context, rubric(c, q), Instant.now(clock));
             else e.update(q.name(), characterId, turns, context, rubric(c, q));

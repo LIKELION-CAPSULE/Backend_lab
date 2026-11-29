@@ -205,7 +205,6 @@ public class EvalService {
                 context.nickname(),
                 context.relationLevel(),
                 context.summary(),
-                context.memories(),
                 runConfig.provider(),
                 runConfig.model(),
                 runConfig.temperature(),

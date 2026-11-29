@@ -56,8 +56,6 @@ public class CharacterContentSeeder implements ApplicationRunner {
             List<String> expressions,
             Map<String, String> expressionGuide,
             Map<Integer, String> stageTones,
-            String studyStyle,
-            String breakStyle,
             String bible,
             String rules,
             Map<SignalType, ScoreRule> scores,
@@ -217,8 +215,6 @@ public class CharacterContentSeeder implements ApplicationRunner {
                 p.expressions(),
                 p.expressionGuide() == null ? Map.of() : p.expressionGuide(),
                 p.stageTones() == null ? Map.of() : p.stageTones(),
-                p.studyStyle() == null ? "" : p.studyStyle().strip(), // 메이트 구조(에피소드)는 안 쓴다
-                p.breakStyle() == null ? "" : p.breakStyle().strip(),
                 lines,
                 samples,
                 p.scores() == null ? Map.of() : p.scores(),

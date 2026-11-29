@@ -8,8 +8,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.capsule.TestcontainersConfiguration;
-import com.capsule.relation.api.RelationQuery;
-import com.capsule.relation.api.RelationTypes.StudySettlement;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -37,9 +35,6 @@ class RelationLabTest {
     @Autowired
     JdbcTemplate jdbc;
 
-    @Autowired
-    RelationQuery query;
-
     @Test
     void adjustKeepsLedgerAndReportConsistent() throws Exception {
         long userId = jdbc.queryForObject(
@@ -58,7 +53,7 @@ class RelationLabTest {
         adjust(userId, "{\"points\": 150, \"sessionId\": " + sessionId + "}")
                 .andExpect(jsonPath("$.relation.points").value(100))
                 .andExpect(jsonPath("$.logs[0].delta").value(20));
-        // 점수는 세션 기록으로만 (세션 없는 기록은 리포트 계산에서 빠질 수 있음). 시간만 맞출 때는 세션이 없어도 된다
+        // 점수는 연결 기록으로만. 시간만 맞출 때는 연결이 없어도 된다
         mvc.perform(put("/internal/llm-lab/api/relations")
                         .param("userId", String.valueOf(userId))
                         .param("characterId", String.valueOf(CHARACTER))
@@ -70,18 +65,20 @@ class RelationLabTest {
                 .andExpect(jsonPath("$.relation.points").value(100))
                 .andExpect(jsonPath("$.relation.level").value(3))
                 .andExpect(jsonPath("$.relation.totalPresentSeconds").value(7500))
-                .andExpect(jsonPath("$.relation.totalStudySeconds").value(7500));
+                .andExpect(jsonPath("$.relation.totalConnectedSeconds").value(7500));
+        // 연결 시간이 자리 지킴보다 적은 옛 행에서 0으로 되돌려도 연결 시간은 0 아래로 안 간다 (CHECK >= 0)
+        jdbc.update("UPDATE user_character_relations SET total_connected_seconds = 100 WHERE user_id = ?", userId);
+        adjust(userId, "{\"presentMinutes\": 0}")
+                .andExpect(jsonPath("$.relation.totalPresentSeconds").value(0))
+                .andExpect(jsonPath("$.relation.totalConnectedSeconds").value(0));
 
-        // 50 + 기록의 합 = 지금 점수 → 리포트도 같은 값을 계산한다
+        // 50 + 기록의 합 = 지금 점수
         int logSum = jdbc.queryForObject(
                 "SELECT sum(delta) FROM relation_logs l JOIN user_character_relations r ON r.id = l.relation_id"
                         + " WHERE r.user_id = ?",
                 Integer.class,
                 userId);
         assertThat(50 + logSum).isEqualTo(100);
-        StudySettlement report = query.settlementOf(userId, CHARACTER, sessionId);
-        assertThat(report.pointsBefore()).isEqualTo(50);
-        assertThat(report.pointsAfter()).isEqualTo(100);
 
         mvc.perform(get("/internal/llm-lab/api/relations")
                         .param("userId", String.valueOf(userId))

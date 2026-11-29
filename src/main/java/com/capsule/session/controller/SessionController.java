@@ -28,7 +28,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
-/** 2026-11-23 /api/sessions → /api/connections, 12 스터디룸 상세 삭제 (api.md 공통 규칙) */
+/** 2026-11-23 /api/sessions → /api/connections (api.md 공통 규칙) */
 @RestController
 @RequiredArgsConstructor
 public class SessionController {
@@ -57,7 +57,9 @@ public class SessionController {
     }
 
     @Tag(name = ApiTags.CONNECTION)
-    @Operation(summary = "17. 연결 이어하기", description = "비정상 종료된 연결 이어하기. 끊긴 구간은 자동 휴식 처리 (명세: api.md 17)")
+    @Operation(
+            summary = "17. 연결 이어하기",
+            description = "비정상 종료된 연결 이어하기. 마지막 heartbeat 값부터, 끊긴 동안은 시간에 들어가지 않음 (명세: api.md 17)")
     @PostMapping("/api/connections/{connectionId}/resume")
     public ApiResponse<ResumeResponse> resume(@LoginUser long userId, @PathVariable long connectionId) {
         return ApiResponse.ok(service.resume(userId, connectionId));
@@ -66,8 +68,8 @@ public class SessionController {
     @Tag(name = ApiTags.CONNECTION)
     @Operation(
             summary = "18. 상태 기록",
-            description = "상태가 바뀌거나 동작(졸음 · 하품 · 손 흔들기 · 고개 돌림)이 감지될 때마다 1건씩 전송"
-                    + " → 저장 + 호감도 반영 → eventId + 캐릭터별 '알아채는' 동작 · 호감도 (명세: api.md 18)")
+            description = "PRESENT 얼굴 보임 · AWAY 자리 비움 · RETURN 돌아옴 · IDLE_TALK 말 걸기를 1건씩 전송"
+                    + " → 저장 → eventId + 메이트 반응(표정) (명세: api.md 18)")
     @PostMapping("/api/connections/{connectionId}/events")
     public ResponseEntity<ApiResponse<EventResponse>> event(
             @LoginUser long userId, @PathVariable long connectionId, @RequestBody EventRequest req) {
@@ -89,7 +91,7 @@ public class SessionController {
     }
 
     @Tag(name = ApiTags.CONNECTION_RECORD)
-    @Operation(summary = "22. 연결 끊기", description = "연결 끊기 + 정산 + 관계 갱신 → 시간 · 호감도 변화 (명세: api.md 22)")
+    @Operation(summary = "22. 연결 끊기", description = "연결 끊기 + 정산 + 관계 갱신 → 시간 · 친밀도 변화 (명세: api.md 22)")
     @PostMapping("/api/connections/{connectionId}/end")
     public ApiResponse<ReportResponse> end(
             @LoginUser long userId, @PathVariable long connectionId, @RequestBody EndRequest req) {

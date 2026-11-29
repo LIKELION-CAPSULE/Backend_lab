@@ -3,7 +3,7 @@
 AI 메이트와 1:1로 '연결'해 노트북 앞의 시간을 함께 보내는 웹서비스(12/1 웹 베타, PRD `docs/product/prd-beta.md`)의 백엔드를 한 장으로 정리한다. 마지막 검증: develop `89cdf63` (#272까지).
 설계 이유는 `docs/decisions/`(ADR), API·DB 명세는 `docs/specs/api.md`·`schema.sql`, 하네스는 `docs/HARNESS.md`에 있다.
 여기 적힌 클래스·설정 이름은 코드에 실제로 있는 것만 썼다. 코드가 바뀌면 이 문서도 같이 고친다.
-2026-11-23 스터디룸 → 메이트 전환 때 클래스 이름 일부는 옛 이름 그대로다(예: `StudySession` → 테이블 `connections`). 이 문서는 클래스는 코드 이름, 개념은 베타 용어(메이트 · 연결 · 친밀도)로 쓴다.
+2026-11-23 스터디룸 → 메이트 전환 뒤 2026-11-29에 공부 시절 이름 · 죽은 코드를 걷어 냈다(예: `StudySession` → `MateConnection`). `SessionService` · `session_*` 같은 '세션' 이름은 아직 남아 있고 뜻은 '연결'이다. 이 문서는 클래스는 코드 이름, 개념은 베타 용어(메이트 · 연결 · 친밀도)로 쓴다.
 
 ---
 
@@ -53,7 +53,7 @@ flowchart LR
   dialogue -->|SessionQuery, ConnectionBackgrounds, ConnectionMessageCounter| session
   dialogue -->|CharacterQuery, MateQuery, ReactionQuery, BackgroundQuery, OutfitQuery, VoiceQuery| content
   dialogue -->|RelationQuery, RelationCommands| relation
-  dialogue -->|UserQuery, MemoryQuery, UserSettingsQuery, ActiveSessionLookup| user
+  dialogue -->|UserQuery, UserSettingsQuery, ActiveSessionLookup| user
   dialogue -->|CreditQuery, CreditCommands| credit
   session -->|MateQuery, CharacterQuery, AvatarQuery, ReactionQuery, BackgroundQuery, OutfitQuery, UnlockQuery| content
   session -->|RelationCommands, RelationQuery| relation
@@ -117,16 +117,16 @@ flowchart LR
 
 | 패키지 | 주요 클래스 |
 |---|---|
-| api | `UserQuery`(프로필), `UserSettingsQuery`(설정 29의 값), `MemoryQuery`(대화에 넣을 옛 일정), `NotificationCommands`(단계 상승 알림), `ReferralRewards`(첫 연결 뒤 초대 보상), `BetaFeedbackQuery`(오늘 피드백을 받을 수 있는지), `ActiveSessionLookup` · `ConnectionOwnerLookup`(session이 구현), `UserWithdrawnEvent`, `UserTypes` |
+| api | `UserQuery`(프로필), `UserSettingsQuery`(설정 29의 값), `NotificationCommands`(단계 상승 알림), `ReferralRewards`(첫 연결 뒤 초대 보상), `BetaFeedbackQuery`(오늘 피드백을 받을 수 있는지), `ActiveSessionLookup` · `ConnectionOwnerLookup`(session이 구현), `UserWithdrawnEvent`, `UserTypes` |
 | controller | `AuthController`(약관 · 이메일 · 카카오 6 + 가입 완료 49 · 토큰 · 비밀번호), `MeController`(`/api/me` 8 · 10 · 27, `/api/me/settings` 29 · 30), `ReferralController`(35 · 36 · 39), `NotificationController`(43 · 44), `FeedbackController`(42), `AlertRequestController`(45 출시 알림 · 46 메이트 공개 알림) |
 | service | `AuthService`, `TokenService`(JWT 30분 + Redis 리프레시), `SignupPolicy`(베타 정원 · 가입 기기 · 내 초대 코드), `ProfileService`, `SettingsService`, `ReferralService`, `NotificationService`, `FeedbackService`, `AlertRequestService`, `MemoryService`, `PasswordResetService`, `WithdrawalService` |
 | client | `KakaoClient`(`HttpKakaoClient` / `FakeKakaoClient`), `EmailSender`(`BrevoEmailSender` / `FakeEmailSender`) |
-| adapter | `UserQueryAdapter`, `UserSettingsQueryAdapter`, `MemoryQueryAdapter`, `NotificationCommandsAdapter`, `ReferralRewardsAdapter`, `BetaFeedbackQueryAdapter` |
+| adapter | `UserQueryAdapter`, `UserSettingsQueryAdapter`, `NotificationCommandsAdapter`, `ReferralRewardsAdapter`, `BetaFeedbackQueryAdapter` |
 | domain | `User`(`users`: 생년월일 · 호칭 · 나에 대해 · 설정 jsonb · 초대 코드), `Age`(가입 14세 이상, 19세 미만 = 청소년), `Referral`(`referrals`), `Notification`(`notifications`: `STAGE_UP` · `ATTENDANCE` · `REFERRAL_REWARD`, 90일 보관), `BetaFeedback`(`beta_feedback`), `UserMemory`(`user_memories`) |
 
 - 그 밖의 테이블: `user_social_accounts`(카카오 계정), `terms` · `term_versions` · `user_terms`(약관 · 동의. 실제 약관 4종 `SERVICE` · `PRIVACY` · `PRIVACY_COLLECTION` 필수 + `MARKETING` 선택은 마이그레이션 `V20261129_125405__user_terms_content`로 운영에도 들어감), 엔티티 없이 JDBC로 쓰는 `signup_devices`(가입 기기, 초대 악용 막기) · `beta_waitlist`(45) · `mate_alerts`(46).
 - 설정 7개(`UserSettings`: `talkFrequency` · `voiceEnabled` · `voiceVolume` · `voiceSpeed` · `pipBubble` · `defaultMode` · `pipSize`)는 `users.settings`에 바꾼 키만 저장하고 기본값은 `SettingsService`에 둔다.
-- 일정 저장 · 조회(13 · 14)는 2026-11-24에 지웠다. `user_memories`는 남아 있고 이미 저장된 일정은 대화 프롬프트가 계속 읽는다(`MemoryQuery`). dialogue의 `character_memories`(메이트가 대화에서 알게 된 사실)와는 다른 것이다.
+- 일정 저장 · 조회(13 · 14)는 2026-11-24에 지웠다. 2026-11-29부터 남은 일정도 대화에 넣지 않고, `user_memories`는 탈퇴 때 지우기만 한다(`UserMemoryRepository`). dialogue의 `character_memories`(메이트가 대화에서 알게 된 사실)와는 다른 것이다.
 - 호칭 · 나에 대해(10)는 저장하고 16 연결 시작 `me.honorific`로 내주지만, 대화 프롬프트는 아직 읽지 않는다.
 
 ### content (담당 성욱) — 메이트·Live2D 모델·아바타·배경·해금 콘텐츠·목소리·반응 매핑 (api 9, 31, 48, 관리용 `/internal/content/**`)
@@ -150,14 +150,14 @@ flowchart LR
 | controller | `SessionController`(`/api/home`, `/api/connections`, `/api/connections/{connectionId}/resume · events · heartbeat · end`, `GET /api/connections/{connectionId}`), `RecordController`(`/api/mates/me` 37, `/api/records` 38) |
 | service | `SessionService`(연결 흐름 전부 + `@Scheduled autoCloseStale` 6시간 자동 마감), `RecordService`(37 · 38, 끝난 연결만 모음), `ConnectionDay`(오전 5시 기준 하루: 홈 오늘 시간 · 청소년 3시간 · 내 기록), `StudyTime`(이벤트로 자리 비움 계산) |
 | adapter | `SessionQueryAdapter`, `ConnectionBackgroundsAdapter`, `ConnectionMessageCounterAdapter`, `ActiveSessionLookupAdapter`, `ConnectionOwnerLookupAdapter` |
-| domain | `StudySession`(클래스 이름은 옛 이름, 테이블은 `connections`: 시간 칸 4개 · 대화 수 · 배경 · `closing_line` · `notified_stage`(단계 상승 알림을 보낸 단계)), `SessionEvent`(테이블 `connection_events`), `ConnectionTimes`(프론트가 보내는 시간 4개) |
+| domain | `MateConnection`(테이블 `connections`: 시간 칸 4개 · 대화 수 · 배경 · `closing_line` · `notified_stage`(단계 상승 알림을 보낸 단계)), `SessionEvent`(테이블 `connection_events`), `ConnectionTimes`(프론트가 보내는 시간 4개) |
 | config | `SessionProperties`, `SessionConfig` |
 
 ### relation (담당 승희) — 친밀도·해금 기록 (+ 아직 도는 호감도)
 
 | 패키지 | 주요 클래스 |
 |---|---|
-| api | `RelationQuery`(`stage` 친밀도 단계, `intimacyOf` · `intimacyNow` · `previewStage` · `unlockedContentIds` · `stageReachedAt`(단계마다 처음 닿은 때, 50 `unlockedAt`), 옛 `view` · `changeOf` · `settlementOf`), `RelationCommands`(`meet`, `settleIntimacy`, `recordUnlocks`, `applyChatScore`, 옛 `applySessionEvent` · `settleStudy`(`@Deprecated`)), `RelationTypes` |
+| api | `RelationQuery`(`stage` 친밀도 단계, `intimacyOf` · `intimacyNow` · `previewStage` · `unlockedContentIds` · `stageReachedAt`(단계마다 처음 닿은 때, 50 `unlockedAt`), 옛 호감도 `view`), `RelationCommands`(`meet`, `settleIntimacy`, `recordUnlocks`, `applyChatScore`), `RelationTypes` |
 | service | `RelationService`(규칙 적용·기록), `IntimacyPolicy`(친밀도 숫자, 상수), `AffinityPolicy`(호감도 공식), `RelationLab`(실험실 흐름 테스트용) |
 | controller | `RelationLabController` (`/internal/llm-lab/api/relations`, 실험실 전용) |
 | domain | `Relation`(`user_character_relations`: 친밀도 단계 · 누적 인정 시간 + 호감도 점수), `RelationLog`(`relation_logs`, 호감도 변화), `RelationSettlement`(`relation_settlements`, 연결당 정산 한 행) |
@@ -285,7 +285,7 @@ flowchart LR
 | `prompts/fixed.lines.yml` | `FIXED_LINES` | 공통 고정 대사(`reactions`), 대체 대사(`fallbacks.reply`, `fallbacks.closing`) |
 
 `characters/<code>/profile.yml`(채린 · 서도현)의 키: `version`, `characterName`, `speaker`, `safety`, `expressions`, `expressionGuide`(표정마다 언제 쓰는지), `bible`, `episodes`(에피소드마다 `code` · `title` · `unlockStage` · `prompt` · `tone` · `samples` · `dialogues` · `lore` · `talks` · `background` · `outfit`(장면의 배경 · 의상 code, ADR 0041) · `place` · `summary` · `sampleLine`(50 화면 문구)), `talks` · `story`(장면에 묶이지 않는 꺼낼 얘기), `quality`(품질 테스트 대본), `rules`, `stageTones`(서도현만), `samples`, `habits`, `lore`, `lines`. 칸 설명은 `characters/chaerin/profile.yml` 머리 주석.
-문구를 git에서 고치면 `version`을 올려야 공용 DB·개발 서버에 들어간다. 실험실 저장은 버전을 바꾸지 않는다. `stageTones`는 에피소드에 `tone`이 없을 때만 쓴다. 코드에 남은 `studyStyle` · `breakStyle` 칸은 어느 프롬프트도 읽지 않는다. `scores`는 두 메이트 파일 모두 없다(점수는 에피소드 없는 캐릭터만).
+문구를 git에서 고치면 `version`을 올려야 공용 DB·개발 서버에 들어간다. 실험실 저장은 버전을 바꾸지 않는다. `stageTones`는 에피소드에 `tone`이 없을 때만 쓴다. `scores`는 두 메이트 파일 모두 없다(점수는 에피소드 없는 캐릭터만).
 
 ---
 
@@ -406,7 +406,7 @@ sequenceDiagram
 - 타입: `PRESENT` · `AWAY` · `RETURN` · `IDLE_TALK`(말 걸기 타이머, J-20). 다른 값은 400 `INVALID_EVENT`. 카메라 판정은 프론트가 한다(서버는 상태만 받음).
 - 같은 타입·같은 시각이면 재전송: 저장 없이 처음 반응을 돌려준다. 연결 시작보다 앞선 시각은 시작 시각으로 맞춘다.
 - 응답의 반응: `PRESENT`는 없음, `AWAY`는 몇 번째 자리 비움인지가 강도, `RETURN`은 그대로, `IDLE_TALK`는 trigger `IDLE`. `ReactionQuery.pick`으로 표정.
-- 이벤트는 호감도를 바꾸지 않는다(옛 `applySessionEvent`는 부르지 않음).
+- 이벤트는 호감도 · 친밀도를 바꾸지 않는다.
 
 **19 상태 반응 (`DialogueService.react`)**
 - trigger: `IDLE_TALK` → `IDLE`, 나머지(`PRESENT` · `AWAY` · `RETURN`)는 그대로(`DialogueService.triggerOf`). 서비스 19에서 `GREETING`은 나오지 않는다(16 응답의 인사 표정과 실험실만 씀). `intensity`는 `AWAY`에만(없으면 1, 1~`away-intensity-max` 3, 넘으면 400). 강도 2·3은 상황 칸 `AWAY_2`·`AWAY_3`.
@@ -446,7 +446,7 @@ sequenceDiagram
    - 마무리 한마디: 캐릭터 설정에 `CLOSING` 대사가 있으면 그것(사용자 단위로 순서대로). 설정이 없으면 `ClosingWriter.closingLine`(LLM).
    - 둘 다 마감(7초) 안. 실패하면 카드는 없음, 마무리 한마디는 `fallbacks.closing`.
 3. 두 번째 트랜잭션 `endLocked`: 연결을 잠그고, 이미 끝났으면 그 연결 기록을 돌려준다. 아니면 `close`:
-   - 자리 비움은 이벤트로 센다(`StudyTime.awaySeconds`: AWAY부터 다음 PRESENT · RETURN까지, 카메라 켠 시간 − 함께한 시간을 넘지 않게).
+   - 자리 비움은 이벤트로 센다(`AwayTime.awaySeconds`: AWAY부터 다음 PRESENT · RETURN까지, 카메라 켠 시간 − 함께한 시간을 넘지 않게).
    - `RelationCommands.settleIntimacy`(아래 친밀도 표). 단계가 오르면 `UnlockQuery.between`으로 열린 콘텐츠를 `recordUnlocks`, `NotificationCommands.stageUp`으로 알림(같은 트랜잭션).
    - `SessionClosingHandler.close` → 마무리 한마디를 `connections.closing_line`에.
    - `ReferralRewards.qualify`: 초대 코드를 입력한 뒤 처음 끝나는 연결이면 초대한 사람 · 받은 사람에게 1,000(크레딧 잠금이라 맨 끝).
@@ -484,7 +484,7 @@ sequenceDiagram
 | 심한 말 뒤 | 그날 오름 0 (`last_severe_at`) | `RelationService.applyChatScore` |
 | 호감도 단계(20 · 28 `affinity.stage` 표시용) | 호감도 구간 0 / 30 / 70 / 90 → 1~4단계 | `capsule.relation.stages`, `AffinityPolicy.stageOf` |
 
-자리 비움 감점 · 연속 출석(`away-*`, `streak-points`)은 설정에 남아 있지만 베타 이벤트가 `applySessionEvent`를 부르지 않아 쓰이지 않는다. 모든 변화는 `relation_logs`에 남고 같은 `requestId`는 한 번만 반영한다.
+자리 비움 감점 · 연속 출석은 2026-11-29에 코드 · 설정에서 지웠다(베타 이벤트로는 한 번도 돌지 않았다). 모든 변화는 `relation_logs`에 남고 같은 `requestId`는 한 번만 반영한다.
 
 ### 크레딧 (credit, ADR 0031)
 
@@ -583,7 +583,6 @@ sequenceDiagram
 | `capsule.relation.*` | 위 호감도 표 | 호감도 하루 상한, 자리 비움, 출석, 레벨, 단계 (친밀도 숫자는 상수 `IntimacyPolicy`) |
 | `capsule.relation.level-seconds` | 3600 | 옛 레벨: 함께한 시간 60분당 1 (20 · 28 `affinity.level`에만, 화면에 없음) |
 | `capsule.session.auto-close-after` / `auto-close-interval` | 6h / PT10M | 자동 마감 |
-| `capsule.session.motion-cooldown` | 1m | 옛 동작 이벤트 무시 구간. 읽는 코드 없음 |
 | `capsule.beta.max-users` | `${CAPSULE_BETA_MAX_USERS:100}` | 베타 정원: 탈퇴하지 않은 가입자가 이 수 이상이면 가입 403 `BETA_FULL` |
 
 `DialogueController.STREAM_TIMEOUT`(90초)은 설정이 아니라 상수다. 크레딧 금액(`CreditService` · `DialogueService` · `ReferralService`)과 청소년 3시간(`SessionService.MINOR_DAILY_SECONDS`)도 상수다.

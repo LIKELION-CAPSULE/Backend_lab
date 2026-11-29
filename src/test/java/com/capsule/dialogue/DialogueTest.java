@@ -57,7 +57,6 @@ import com.capsule.session.api.SessionQuery;
 import com.capsule.session.api.SessionTypes.SessionClosing;
 import com.capsule.session.api.SessionTypes.SessionEventInfo;
 import com.capsule.session.api.SessionTypes.SessionInfo;
-import com.capsule.user.api.MemoryQuery;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -113,9 +112,6 @@ class DialogueTest {
 
     @MockitoBean
     RelationCommands relationCommands;
-
-    @MockitoBean
-    MemoryQuery memoryQuery;
 
     @MockitoBean // 시드 메이트에 배경 데이터를 넣지 않으려고 (실제 조회는 content BackgroundQueryTest)
     BackgroundQuery backgroundQuery;
@@ -183,7 +179,7 @@ class DialogueTest {
     @Test
     void idleTalkGetsAnIdleLineAndMotionFollowsEmotion() throws Exception {
         // 말 걸기 (18 IDLE_TALK → 19 IDLE, J-20): 이 테스트는 LLM 반응을 RETURN만 켜서 미리 쓴 IDLE 대사가 나온다
-        event(10, "IDLE_TALK", false, false);
+        event(10, "IDLE_TALK");
         when(reactionQuery.pick(CHARACTER_ID, "HAPPY", null))
                 .thenReturn(new Reaction(
                         new MotionRef("TapBody", "motions/wave.motion3.json"),
@@ -215,7 +211,7 @@ class DialogueTest {
 
     @Test
     void awayIntensityGoesToLineNotMotion() throws Exception {
-        event(11, "AWAY", false, false);
+        event(11, "AWAY");
 
         react(11, "{\"requestId\":\"" + UUID.randomUUID() + "\",\"intensity\":2}")
                 .andExpect(status().isOk())
@@ -227,7 +223,7 @@ class DialogueTest {
 
     @Test
     void awayIntensityOutOfRangeIsRejected() throws Exception {
-        event(16, "AWAY", false, false);
+        event(16, "AWAY");
         for (int intensity : new int[] {0, 4}) {
             react(16, "{\"requestId\":\"" + UUID.randomUUID() + "\",\"intensity\":" + intensity + "}")
                     .andExpect(status().isBadRequest())
@@ -237,7 +233,7 @@ class DialogueTest {
 
     @Test
     void fixedLineFollowsRelationLevel() throws Exception {
-        event(15, "AWAY", false, false);
+        event(15, "AWAY");
         when(relationQuery.stage(userId, CHARACTER_ID)).thenReturn(3); // 말투 단계는 친밀도 (ADR 0039)
 
         // Lv.3: AWAY의 3 이상 칸. 강도 2도 AWAY_2의 3 이상 칸
@@ -251,7 +247,7 @@ class DialogueTest {
 
     @Test
     void intensityIsIgnoredExceptForAway() throws Exception {
-        event(12, "IDLE_TALK", false, false);
+        event(12, "IDLE_TALK");
 
         react(12, "{\"requestId\":\"" + UUID.randomUUID() + "\",\"intensity\":3}")
                 .andExpect(status().isOk())
@@ -262,7 +258,7 @@ class DialogueTest {
 
     @Test
     void llmReactionIsGeneratedAndLogged() throws Exception {
-        event(14, "RETURN", false, false);
+        event(14, "RETURN");
 
         react(14, "{\"requestId\":\"" + UUID.randomUUID() + "\"}")
                 .andExpect(status().isOk())
@@ -279,7 +275,7 @@ class DialogueTest {
 
     @Test
     void slowLlmReactionFallsBackToFixedLineWithoutEmotion() throws Exception {
-        event(13, "RETURN", false, false);
+        event(13, "RETURN");
         doAnswer(invocation -> {
                     Thread.sleep(8_000); // llm-budget(7초)보다 길게
                     return invocation.callRealMethod();
@@ -377,7 +373,7 @@ class DialogueTest {
                 .find(CHARACTER_ID);
         when(backgroundQuery.backgrounds(CHARACTER_ID))
                 .thenReturn(List.of(
-                        new BackgroundInfo("classroom", "교실", "https://cdn.test/bg/classroom.png", "공부할 때", true),
+                        new BackgroundInfo("classroom", "교실", "https://cdn.test/bg/classroom.png", "교실에 있을 때", true),
                         new BackgroundInfo("cafe", "카페", "https://cdn.test/bg/cafe.png", "같이 카페에 갔을 때", false)));
         doAnswer(inv -> {
                     Map<?, ?> questions = inv.getArgument(1);
@@ -669,7 +665,7 @@ class DialogueTest {
                     CHARACTER_ID,
                     "사실 " + i);
         }
-        send(UUID.randomUUID(), "나 밤에 공부가 잘 돼").andExpect(status().isOk());
+        send(UUID.randomUUID(), "나 밤에 그림이 잘 그려져").andExpect(status().isOk());
         assertThat(jdbc.queryForObject(
                         "SELECT count(*) FROM character_memories WHERE user_id = ?", Integer.class, userId))
                 .isEqualTo(20);
@@ -860,7 +856,7 @@ class DialogueTest {
     @Test
     void sessionEndedWhileAnsweringLeavesNothingBehind() throws Exception {
         UUID requestId = UUID.randomUUID();
-        // 요청을 받을 때는 진행 중, 답장을 저장하기 직전에는 끝남 (그사이 공부 종료가 커밋됨 → 대화 수를 못 올림)
+        // 요청을 받을 때는 진행 중, 답장을 저장하기 직전에는 끝남 (그사이 연결 끊기가 커밋됨 → 대화 수를 못 올림)
         when(messageCounter.countReply(sessionId)).thenReturn(false);
 
         send(requestId, "다 했다")
@@ -896,8 +892,8 @@ class DialogueTest {
                     "옛 카드 " + s);
         }
 
-        SessionClosing closing = new SessionClosing(sessionId, userId, CHARACTER_ID, "채린", "NORMAL", 3300, null);
-        SessionClosingHandler.Draft draft = closingHandler.draft(closing); // 공부 종료처럼 트랜잭션 밖에서 먼저
+        SessionClosing closing = new SessionClosing(sessionId, userId, CHARACTER_ID, "채린", "NORMAL", 3300);
+        SessionClosingHandler.Draft draft = closingHandler.draft(closing); // 연결 끊기처럼 트랜잭션 밖에서 먼저
         assertThat(jdbc.queryForObject(
                         "SELECT count(*) FROM conversation_recaps WHERE conversation_id = ?",
                         Integer.class,
@@ -918,7 +914,7 @@ class DialogueTest {
                 String.class,
                 conversationId);
         assertThat(cards).hasSize(2).containsExactly(cards.getFirst(), "옛 카드 3");
-        // 머리말(날짜 · 공부 시간)은 코드가 붙인다. Fake 요약은 입력 앞부분을 돌려준다
+        // 머리말(날짜 · 연결 시간)은 코드가 붙인다. Fake 요약은 입력 앞부분을 돌려준다
         assertThat(cards.getFirst()).matches("\\d{2}/\\d{2} 55분, \\(가짜 요약\\) <아는 사실>.*");
         // 2026-11-23 6단계: 지우지 않고 카드에 넣은 표시만 (32 대화방 기록). 초안 뒤에 온 말은 다음 카드로
         assertThat(jdbc.queryForList(
@@ -931,10 +927,9 @@ class DialogueTest {
                 .isEqualTo(4);
     }
 
-    private void event(long eventId, String type, boolean firstFocus, boolean afterBreak) {
+    private void event(long eventId, String type) {
         when(sessionQuery.findEvent(sessionId, eventId))
-                .thenReturn(Optional.of(
-                        new SessionEventInfo(eventId, sessionId, type, Instant.now(), firstFocus, afterBreak)));
+                .thenReturn(Optional.of(new SessionEventInfo(eventId, sessionId, type, Instant.now())));
     }
 
     private ResultActions react(long eventId, String body) throws Exception {

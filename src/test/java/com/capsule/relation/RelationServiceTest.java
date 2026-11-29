@@ -3,7 +3,6 @@ package com.capsule.relation;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.capsule.TestcontainersConfiguration;
-import com.capsule.common.time.ClockConfig;
 import com.capsule.relation.api.RelationCommands;
 import com.capsule.relation.api.RelationQuery;
 import com.capsule.relation.api.RelationTypes.AffinityChange;
@@ -11,9 +10,7 @@ import com.capsule.relation.api.RelationTypes.ChatScore;
 import com.capsule.relation.api.RelationTypes.IntimacyNow;
 import com.capsule.relation.api.RelationTypes.IntimacySettlement;
 import com.capsule.relation.api.RelationTypes.RelationView;
-import com.capsule.relation.api.RelationTypes.SessionEventRef;
 import com.capsule.relation.api.RelationTypes.SignalType;
-import com.capsule.relation.api.RelationTypes.StudySettlement;
 import com.capsule.relation.service.IntimacyPolicy;
 import java.time.Clock;
 import java.time.Instant;
@@ -28,7 +25,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 
-/** 호감도 최종안 (application.yml capsule.relation 값 기준: 하루 +25, 자리 비움 1분 넘게 −1 · 하루 −3, 단계 0/30/70/90) */
+/** 호감도 최종안 (application.yml capsule.relation 값 기준: 하루 +25, 단계 0/30/70/90) + 친밀도 정산 */
 @SpringBootTest
 @ActiveProfiles("test")
 @Import(TestcontainersConfiguration.class)
@@ -53,7 +50,7 @@ class RelationServiceTest {
 
     @BeforeEach
     void newUser() {
-        // relation_logs가 users·study_sessions·session_events를 참조하므로 행을 직접 넣는다
+        // relation_logs가 users·connections를 참조하므로 행을 직접 넣는다
         userId = jdbc.queryForObject(
                 "INSERT INTO users (nickname, email, password) VALUES ('테스트', ?, 'x') RETURNING id",
                 Long.class,
@@ -68,15 +65,6 @@ class RelationServiceTest {
                 userId);
     }
 
-    SessionEventRef event(long sessionId, String type, boolean firstFocus, Integer awaySeconds) {
-        long eventId = jdbc.queryForObject(
-                "INSERT INTO connection_events (connection_id, type) VALUES (?, ?) RETURNING id",
-                Long.class,
-                sessionId,
-                type);
-        return new SessionEventRef(userId, CHARACTER, sessionId, eventId, type, firstFocus, awaySeconds);
-    }
-
     AffinityChange chat(long session, ChatScore score) {
         return commands.applyChatScore(userId, CHARACTER, session, UUID.randomUUID(), score);
     }
@@ -86,15 +74,6 @@ class RelationServiceTest {
                 "SELECT coalesce(sum(delta), 0) FROM relation_logs l JOIN user_character_relations r"
                         + " ON r.id = l.relation_id WHERE r.user_id = ?",
                 Integer.class,
-                userId);
-    }
-
-    void studiedYesterday(int streakDays) {
-        LocalDate yesterday = LocalDate.now(ClockConfig.KST).minusDays(1);
-        jdbc.update(
-                "UPDATE user_character_relations SET last_study_date = ?, streak_days = ? WHERE user_id = ?",
-                yesterday,
-                streakDays,
                 userId);
     }
 
@@ -138,7 +117,7 @@ class RelationServiceTest {
         // 낮을 때는 최소 감점 −5
         jdbc.update("UPDATE user_character_relations SET relation_points = 10 WHERE user_id = ?", userId);
         jdbc.update(
-                "INSERT INTO relation_logs (relation_id, delta, reason) SELECT id, -25, 'STREAK' FROM"
+                "INSERT INTO relation_logs (relation_id, delta, reason) SELECT id, -25, 'ADJUST' FROM"
                         + " user_character_relations WHERE user_id = ?",
                 userId); // 합을 맞춰 둔다 (10 = 50 − 15 − 25)
         assertThat(chat(session, severe).points()).isEqualTo(5);
@@ -152,7 +131,7 @@ class RelationServiceTest {
         commands.meet(userId, CHARACTER);
         jdbc.update("UPDATE user_character_relations SET relation_points = 0 WHERE user_id = ?", userId);
         jdbc.update(
-                "INSERT INTO relation_logs (relation_id, delta, reason) SELECT id, -50, 'STREAK' FROM"
+                "INSERT INTO relation_logs (relation_id, delta, reason) SELECT id, -50, 'ADJUST' FROM"
                         + " user_character_relations WHERE user_id = ?",
                 userId); // 합을 맞춰 둔다 (0 = 50 − 50)
         assertThat(chat(session, new ChatScore(SignalType.HATE_OR_SEXUAL, -5, 30))
@@ -161,72 +140,6 @@ class RelationServiceTest {
         assertThat(chat(session, PLUS_ONE).delta()).isZero();
         assertThat(query.view(userId, CHARACTER).points()).isZero();
         assertThat(logSum() + 50).isZero(); // 기록의 합 + 50 = 지금 점수
-    }
-
-    @Test
-    void awayCostsOnlyWhenLongerThanAMinuteAndAtMost3ADay() {
-        long session = newSession();
-        assertThat(commands.applySessionEvent(event(session, "AWAY", false, null))
-                        .delta())
-                .isZero();
-        assertThat(commands.applySessionEvent(event(session, "RETURN", false, 30))
-                        .delta())
-                .isZero(); // 1분 안
-        SessionEventRef back = event(session, "RETURN", false, 61);
-        assertThat(commands.applySessionEvent(back)).isEqualTo(new AffinityChange(-1, 49, 1, false, 2, "친한 사이"));
-        assertThat(query.changeOf(back).delta()).isEqualTo(-1); // 다시 읽어도 같은 변화
-        assertThat(commands.applySessionEvent(event(session, "BREAK", false, 300))
-                        .delta())
-                .isEqualTo(-1);
-        assertThat(commands.applySessionEvent(event(session, "FOCUS", false, 300))
-                        .delta())
-                .isEqualTo(-1);
-        assertThat(commands.applySessionEvent(event(session, "RETURN", false, 300))
-                        .delta())
-                .isZero(); // 하루 −3까지
-        assertThat(query.view(userId, CHARACTER).points()).isEqualTo(47);
-    }
-
-    @Test
-    void streakFromTheSecondDayOncePerDay() {
-        long first = newSession();
-        assertThat(commands.applySessionEvent(event(first, "FOCUS", true, null)).delta())
-                .isZero(); // 1일째
-
-        studiedYesterday(1);
-        long today = newSession();
-        SessionEventRef focus = event(today, "FOCUS", true, null);
-        assertThat(commands.applySessionEvent(focus).delta()).isEqualTo(1); // 2일째 +1
-        assertThat(query.changeOf(focus).delta()).isEqualTo(1);
-        assertThat(commands.applySessionEvent(event(newSession(), "FOCUS", true, null))
-                        .delta())
-                .isZero(); // 같은 날 두 번째 세션
-
-        // 끊기면 다시 1일째
-        jdbc.update("UPDATE user_character_relations SET last_study_date = current_date - 3 WHERE user_id = ?", userId);
-        assertThat(commands.applySessionEvent(event(newSession(), "FOCUS", true, null))
-                        .delta())
-                .isZero();
-        assertThat(jdbc.queryForObject(
-                        "SELECT streak_days FROM user_character_relations WHERE user_id = ?", Integer.class, userId))
-                .isEqualTo(1);
-    }
-
-    @Test
-    void levelIsPresentTimeAndSettlementIsStable() {
-        long session = newSession();
-        chat(session, PLUS_ONE);
-        StudySettlement settled = commands.settleStudy(userId, CHARACTER, session, 4000, 3700); // 자리 지킴 61분 → Lv.2
-        assertThat(settled).isEqualTo(new StudySettlement(1, 2, "친한 사이", 50, 51, null, true, 2, "친한 사이", 7200));
-        assertThat(commands.settleStudy(userId, CHARACTER, session, 4000, 3700)).isEqualTo(settled); // 한 번만
-
-        long next = newSession();
-        commands.settleStudy(userId, CHARACTER, next, 4000, 3600); // 뒤 세션이 쌓여도
-        assertThat(query.settlementOf(userId, CHARACTER, session)).isEqualTo(settled); // 리포트는 그대로
-        RelationView view = query.view(userId, CHARACTER);
-        assertThat(view.level()).isEqualTo(3);
-        assertThat(view.totalStudySeconds()).isEqualTo(8000);
-        assertThat(view.totalPresentSeconds()).isEqualTo(7300);
     }
 
     // ---- 친밀도 (2026-11-23 5단계): 하루 2시간, 대화 없으면 절반, 단계 0 · 1 · 5 · 15 · 40시간
@@ -265,6 +178,11 @@ class RelationServiceTest {
                         Integer.class,
                         userId))
                 .isEqualTo(10000);
+        // 레벨은 자리 지킴 시간 (60분당 1, 9000초 → Lv.3), 연결 시간 누적은 정산마다 한 번
+        RelationView view = query.view(userId, CHARACTER);
+        assertThat(view.level()).isEqualTo(3);
+        assertThat(view.totalPresentSeconds()).isEqualTo(9000);
+        assertThat(view.totalConnectedSeconds()).isEqualTo(10000);
     }
 
     @Test

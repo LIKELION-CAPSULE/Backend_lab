@@ -41,14 +41,9 @@ public interface RelationRepository extends JpaRepository<Relation, Long> {
 
     /** level 컬럼은 계산값(자리 지킴 시간)을 같이 저장해 둔다: DB만 보고도 알 수 있게 */
     @Modifying(flushAutomatically = true)
-    @Query("update Relation r set r.totalStudySeconds = r.totalStudySeconds + :study,"
-            + " r.totalPresentSeconds = r.totalPresentSeconds + :present, r.level = :level, r.lastMetAt = :now"
-            + " where r.id = :id")
-    void addStudy(long id, int study, int present, int level, Instant now);
-
-    @Modifying(flushAutomatically = true)
-    @Query("update Relation r set r.streakDays = :days, r.lastStudyDate = :date where r.id = :id")
-    void updateStreak(long id, int days, LocalDate date);
+    @Query("update Relation r set r.totalPresentSeconds = r.totalPresentSeconds + :present, r.level = :level,"
+            + " r.lastMetAt = :now where r.id = :id")
+    void addPresent(long id, int present, int level, Instant now);
 
     /** 친밀도 누적 (2026-11-23). 단계는 계산값을 같이 저장 */
     @Modifying(flushAutomatically = true)

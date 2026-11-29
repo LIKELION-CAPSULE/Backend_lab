@@ -9,7 +9,7 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 /** 자리 비움 계산 (api.md 22): AWAY부터 다음 PRESENT · RETURN(또는 끝)까지 */
-class StudyTimeTest {
+class AwayTimeTest {
 
     static final Instant T0 = Instant.parse("2026-11-07T05:00:00Z");
 
@@ -25,21 +25,21 @@ class StudyTimeTest {
                 event("PRESENT", 30),
                 event("AWAY", 45)); // 끝(50분)까지
 
-        assertThat(StudyTime.awaySeconds(events, T0.plus(50, MINUTES))).isEqualTo((5 + 10 + 5) * 60);
+        assertThat(AwayTime.awaySeconds(events, T0.plus(50, MINUTES))).isEqualTo((5 + 10 + 5) * 60);
     }
 
     @Test
     void eventsAfterEndAreCut() {
         List<SessionEvent> events = List.of(event("AWAY", 10), event("RETURN", 60));
-        assertThat(StudyTime.awaySeconds(events, T0.plus(40, MINUTES))).isEqualTo(30 * 60);
+        assertThat(AwayTime.awaySeconds(events, T0.plus(40, MINUTES))).isEqualTo(30 * 60);
     }
 
     @Test
     void awayIntensityIsCountUpToThree() {
-        assertThat(StudyTime.awayIntensity(List.of(event("AWAY", 0)))).isEqualTo(1);
-        assertThat(StudyTime.awayIntensity(List.of(event("AWAY", 0), event("RETURN", 1), event("AWAY", 2))))
+        assertThat(AwayTime.awayIntensity(List.of(event("AWAY", 0)))).isEqualTo(1);
+        assertThat(AwayTime.awayIntensity(List.of(event("AWAY", 0), event("RETURN", 1), event("AWAY", 2))))
                 .isEqualTo(2);
-        assertThat(StudyTime.awayIntensity(
+        assertThat(AwayTime.awayIntensity(
                         List.of(event("AWAY", 0), event("AWAY", 1), event("AWAY", 2), event("AWAY", 3))))
                 .isEqualTo(3);
     }

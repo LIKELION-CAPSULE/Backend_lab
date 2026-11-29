@@ -66,6 +66,7 @@ public final class RelationTypes {
      * @param level 함께한 자리 지킴 시간의 레벨 (상한 없음)
      * @param levelName 옛 필드: stageName과 같은 값. 지울 예정 (명세 12)
      * @param points 호감도 0~100
+     * @param totalConnectedSeconds 누적 연결 시간
      * @param nextLevelPoints 옛 필드: 늘 null. 지울 예정
      * @param stage 관계 단계 (호감도 구간, 1부터)
      * @param nextLevelSeconds 다음 레벨이 되는 누적 자리 지킴 시간
@@ -75,7 +76,7 @@ public final class RelationTypes {
             int level,
             @Deprecated String levelName,
             int points,
-            int totalStudySeconds,
+            int totalConnectedSeconds,
             @Deprecated Integer nextLevelPoints,
             int stage,
             String stageName,
@@ -89,22 +90,6 @@ public final class RelationTypes {
      */
     public record AffinityChange(
             int delta, int points, int level, @Deprecated boolean levelUp, int stage, String stageName) {}
-
-    /**
-     * 상태 이벤트 하나 (api.md 18).
-     *
-     * @param eventType 상태 FOCUS · AWAY · RETURN · BREAK, 동작 DROWSY · YAWN · WAVE · HEAD_TURN (동작은 0점)
-     * @param firstFocusOfSession 이 세션의 첫 FOCUS인지 (연속 출석 판단용)
-     * @param awaySeconds 이 상태 이벤트가 자리 비움(AWAY)을 끝냈으면 비운 시간(초), 아니면 null (자리 비움 감점용)
-     */
-    public record SessionEventRef(
-            long userId,
-            long characterId,
-            long sessionId,
-            long sessionEventId,
-            String eventType,
-            boolean firstFocusOfSession,
-            Integer awaySeconds) {}
 
     /**
      * 친밀도 정산 결과 (api.md 22 · 23 relation, 2026-11-23 5단계). 단계 이름 · 해금 목록은 session이 content에서 붙인다
@@ -161,24 +146,4 @@ public final class RelationTypes {
             this(stage, creditedSeconds, nextStageSeconds, 0);
         }
     }
-
-    /**
-     * 공부 종료 정산 결과 (api.md 22의 relation). pointsBefore = 이 세션 시작 때 점수.
-     * 레벨은 공부 시간, 단계(stage)는 호감도에서 온다.
-     *
-     * @param levelName 옛 필드: stageName과 같은 값. 지울 예정
-     * @param nextLevelPoints 옛 필드: 늘 null. 지울 예정
-     * @param nextLevelSeconds 다음 레벨이 되는 누적 자리 지킴 시간
-     */
-    public record StudySettlement(
-            int levelBefore,
-            int levelAfter,
-            @Deprecated String levelName,
-            int pointsBefore,
-            int pointsAfter,
-            @Deprecated Integer nextLevelPoints,
-            boolean levelUp,
-            int stage,
-            String stageName,
-            int nextLevelSeconds) {}
 }

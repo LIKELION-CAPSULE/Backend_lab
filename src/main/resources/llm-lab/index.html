@@ -401,7 +401,7 @@ const PROMPTS = {
   'mate.system': ['메이트 답장 틀', '메이트(에피소드가 있는 캐릭터)의 채팅 답장(명세 20 · 28) 고정 블록. 정체성 · 지금 장면 · 장면 말투 · 꼭 지킬 것 · 답 형식(표정 · 지문 · 말)을 끼워요.'],
   'scene.reaction': ['메이트 상태 반응 틀', '메이트의 상태 반응(명세 19) 고정 블록. 정체성 · 지금 장면 · 꼭 지킬 것 · 답 형식을 끼우고, 그 상황의 예시 대사는 반응 카드에 들어가요.'],
   'chat.system': ['공통 답장 틀 (SIMPLE)', '답장 방식이 SIMPLE이거나, 캐릭터 설정이 아직 없는 캐릭터의 채팅 답장 시스템 프롬프트.'],
-  'chat.context': ['공통 답장 상황 (SIMPLE)', 'SIMPLE 답장의 상황 부분: 시각 · 닉네임 · 관계 단계 · 지난 연결 · 일정. 매번 바뀌어 캐시되지 않아요.'],
+  'chat.context': ['공통 답장 상황 (SIMPLE)', 'SIMPLE 답장의 상황 부분: 시각 · 닉네임 · 관계 단계 · 지난 연결. 매번 바뀌어 캐시되지 않아요.'],
   'reaction.system': ['공통 상태 반응 틀', '캐릭터 설정이 없는 캐릭터의 상태 반응을 AI로 만들 때 쓰는 틀.'],
   'fixed.lines': ['상황 설명 · 공통 대사 (yml)', '반응 카드의 “방금 일어난 일” 설명, 그리고 캐릭터 설정이 없는 캐릭터가 쓰는 미리 쓴 대사 · 대체 대사.'],
   'summary.system': ['흐름 카드 만들기', '연결을 끊을 때(명세 22) 이번 대화를 “지난 연결 흐름” 카드 한 장으로 요약하는 프롬프트.'],
@@ -415,10 +415,6 @@ const SET = {
   relation: {
     _groups: ['호감도 · 레벨'],
     chatDailyGainCap: {g: 0, name: '대화로 하루에 오르는 호감도 최대', kind: 'int', unit: '점', min: 0, desc: '대화(명세 20)로 하루에 올라갈 수 있는 호감도 상한. 내려가는 쪽은 상한이 없어요.'},
-    awayMinSeconds: {g: 0, name: '자리 비움 감점 기준', kind: 'int', unit: '초', min: 0, desc: '자리 비움(명세 18)이 이보다 길어야 감점해요.'},
-    awayPenalty: {g: 0, name: '자리 비움 한 번 감점', kind: 'int', unit: '점', max: 0, desc: '0 이하로 넣어요. 예: -1'},
-    awayDailyCap: {g: 0, name: '자리 비움으로 하루에 깎이는 최대', kind: 'int', unit: '점', min: 0, desc: '자리 비움 감점은 하루에 이만큼까지만 쌓여요.'},
-    streakPoints: {g: 0, name: '연속 출석 보너스', kind: 'int', unit: '점', min: 0, desc: '연속 출석 2일째부터, 그날 처음 연결하면(명세 16) 한 번 더해요.'},
     levelSeconds: {g: 0, name: '레벨 1 오르는 데 필요한 함께한 시간', kind: 'int', unit: '분', factor: 60, min: 1, desc: '자리를 지킨 시간 기준. 레벨 상한은 없어요.'},
     stages: {g: 0, name: '관계 단계 (호감도 구간)', kind: 'stages', desc: '호감도가 “부터” 값 이상이면 그 단계예요. 첫 단계는 0부터, 오름차순, 100 이하. 단계에 따라 캐릭터 탭의 관계 단계별 사이 · 말투 예시 · 미리 쓴 대사가 바뀌어요.'},
   },
@@ -726,7 +722,6 @@ function chatTab() {
       episode,
       field('지난 연결 흐름', area('summary', '11/05 55분, 주말 여행 얘기하다 일찍 끝냄'), '지난 연결의 흐름 카드 (최근 것이 아래, 서비스는 최근 2장)'),
       field('캐릭터가 아는 사실', area('facts', '주말마다 등산을 감', true), '한 줄에 하나. 답장 전에 결정 모델이 이번 말에 맞는 하나만 골라 넣어요'),
-      field('사용자 일정', area('memories', '약속: 친구 생일 (2026-12-05)', true), '한 줄에 하나. 이 연결 첫 대화에만 들어가요'),
       adv, status);
   }
   async function fillPins(box, c, status) {
@@ -864,7 +859,7 @@ function loreFromScene(scene) {
 /* ---------- 2. 캐릭터 ---------- */
 const CHAR_FIELDS = [
   ['speaker', '말하는 이름'], ['safety', '안전 기준'], ['bible', '성격 · 말투'], ['rules', '꼭 지킬 것'], ['stageTones', '관계 단계별 사이'],
-  ['samples', '말투 예시'], ['studyStyle', '지금 말하는 법'], ['expressions', '표정 목록'],
+  ['samples', '말투 예시'], ['expressions', '표정 목록'],
   ['expressionGuide', '표정 고르는 기준'], ['lines', '미리 쓴 대사'], ['lore', '원작 키워드 카드'], ['scores', '대화 점수표'], ['habits', '피할 말버릇'],
 ];
 const sortedJson = xs => (xs || []).map(x => canon(x)).sort();
@@ -894,8 +889,6 @@ function characterTab() {
     const safety = sel(safetyOpts.some(o => o[0] === c.safety) ? safetyOpts : [...safetyOpts, [c.safety ?? '', c.safety || '(없음)']], c.safety ?? '');
     const bible = h('textarea', {rows: 14, value: c.bible ?? ''});
     const rules = h('textarea', {rows: 10, value: c.rules ?? ''});
-    const study = h('textarea', {rows: 3, value: c.studyStyle ?? ''});
-    const old = !c.episodes?.length; // 에피소드가 없는 옛 구조 캐릭터만 “지금:” 줄을 쓴다
     const nStages = Math.max(stageList().length, ...Object.keys(c.stageTones || {}).map(Number));
     const tones = Array.from({length: nStages}, (_, i) => [i + 1, h('textarea', {rows: 3, value: c.stageTones?.[i + 1] ?? c.stageTones?.[String(i + 1)] ?? ''})]);
     const samples = Array.from({length: nStages}, (_, i) => [i + 1, rowsEditor([
@@ -921,7 +914,7 @@ function characterTab() {
     const scores = scoresEditor(c.scores);
     const habits = rowsEditor([{k: 'word', label: '말'}, {k: 'rule', label: '규칙', type: 'select', options: [['NO_OPENING', '첫마디로 쓰지 않기'], ['ONCE_PER_SESSION', '연결에 한 번만']]}],
       Object.entries(c.habits || {}).map(([word, rule]) => ({word, rule})), {add: '+ 말버릇 추가', blank: () => ({rule: 'NO_OPENING'})});
-    const toc = [['c-basic', '기본'], ['c-persona', '성격 · 규칙'], ['c-stage', '관계 단계'], old && ['c-style', '지금 말하는 법'], ['c-expr', '표정'], ['c-lines', '미리 쓴 대사'], ['c-lore', '원작 카드'], ['c-score', '점수 · 말버릇']].filter(Boolean);
+    const toc = [['c-basic', '기본'], ['c-persona', '성격 · 규칙'], ['c-stage', '관계 단계'], ['c-expr', '표정'], ['c-lines', '미리 쓴 대사'], ['c-lore', '원작 카드'], ['c-score', '점수 · 말버릇']].filter(Boolean);
     const el = h('div', null,
       h('div', {class: 'toc'}, toc.map(([id, t]) => h('a', {href: '#' + id, onclick: e => { e.preventDefault(); document.getElementById(id)?.scrollIntoView({behavior: 'smooth'}); }}, t))),
       card('c-basic', '기본',
@@ -937,8 +930,6 @@ function characterTab() {
           h('div', null, tones.map(([n, ta]) => h('div', {class: 'f'}, h('span', {class: 'lbl'}, stageLabel(n)), ta)))),
         cf('말투 예시', '사용자 말 → 캐릭터 답 한 쌍씩. 지금 단계 이하 중 가장 높은 단계 묶음만 들어가요. 흔한 말(안녕 · 고마워)은 빼야 그대로 베끼지 않아요.', ['채팅 고정 블록'],
           h('div', null, samples.map(([n, ed]) => h('div', {class: 'f'}, h('span', {class: 'lbl'}, stageLabel(n)), ed.el))))),
-      old && card('c-style', '지금 말하는 법',
-        cf('지금 말하는 법', '상황 카드 맨 끝 “지금:” 줄. 에피소드가 있는 캐릭터는 에피소드가 대신해요.', ['채팅 상황 카드'], study)),
       card('c-expr', '표정',
         cf('표정 목록 · 표정 고르는 기준', '대사를 다 만든 뒤 결정 모델이 이 중 하나를 골라요 (명세 19 · 20의 emotion 값). 이름은 프론트 Live2D 표정과 맞아야 해요. 설명이 없으면 이름만 보여 줘요.', ['결정 모델 보기'], exprs.el)),
       card('c-lines', '미리 쓴 대사',
@@ -959,7 +950,6 @@ function characterTab() {
       return {...c, speaker: speaker.value.trim(), safety: safety.value || null, bible: bible.value, rules: rules.value,
         stageTones: Object.fromEntries(tones.map(([n, ta]) => [String(n), ta.value]).filter(([, v]) => v.trim())),
         samples: samples.flatMap(([n, ed]) => ed.get().filter(r => r.user && r.reply).map(r => ({minStage: n, user: r.user, reply: r.reply}))),
-        studyStyle: study.value,
         expressions: exprList.map(r => r.name), expressionGuide: Object.fromEntries(exprList.filter(r => r.guide).map(r => [r.name, r.guide])),
         lines, lore: lore.get().filter(r => r.title || r.text).map(r => ({title: r.title, keys: r.keys, text: r.text})),
         scores: scores.get(), habits: Object.fromEntries(habits.get().filter(r => r.word).map(r => [r.word, r.rule]))};

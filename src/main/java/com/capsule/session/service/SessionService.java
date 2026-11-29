@@ -32,9 +32,9 @@ import com.capsule.session.api.SessionClosingHandler;
 import com.capsule.session.api.SessionTypes.SessionClosing;
 import com.capsule.session.config.SessionProperties;
 import com.capsule.session.domain.ConnectionTimes;
+import com.capsule.session.domain.MateConnection;
 import com.capsule.session.domain.SessionErrorCode;
 import com.capsule.session.domain.SessionEvent;
-import com.capsule.session.domain.StudySession;
 import com.capsule.session.dto.BackgroundView;
 import com.capsule.session.dto.EndRequest;
 import com.capsule.session.dto.EventRequest;
@@ -52,8 +52,8 @@ import com.capsule.session.dto.ReportResponse;
 import com.capsule.session.dto.ResumeResponse;
 import com.capsule.session.dto.StartRequest;
 import com.capsule.session.dto.StartResponse;
+import com.capsule.session.repository.MateConnectionRepository;
 import com.capsule.session.repository.SessionEventRepository;
-import com.capsule.session.repository.StudySessionRepository;
 import com.capsule.user.api.ActiveSessionLookup;
 import com.capsule.user.api.BetaFeedbackQuery;
 import com.capsule.user.api.NotificationCommands;
@@ -88,10 +88,10 @@ public class SessionService {
     /** 만 19세 미만 하루 연결 시간 (PRD 8장, 제타와 같은 기준) */
     private static final int MINOR_DAILY_SECONDS = 3 * 60 * 60;
     /** 프론트가 고를 수 있는 끝 종류. AUTO_CLOSED는 서버 배치만 (api.md 22) */
-    private static final Set<String> CLIENT_END_TYPES =
-            Set.of(StudySession.NORMAL, StudySession.AUTO_AWAY, StudySession.MINOR_LIMIT, StudySession.CANCELLED);
+    private static final Set<String> CLIENT_END_TYPES = Set.of(
+            MateConnection.NORMAL, MateConnection.AUTO_AWAY, MateConnection.MINOR_LIMIT, MateConnection.CANCELLED);
 
-    private final StudySessionRepository sessions;
+    private final MateConnectionRepository sessions;
     private final SessionEventRepository events;
     private final UserQuery users;
     private final UserSettingsQuery userSettings;
@@ -153,7 +153,7 @@ public class SessionService {
     /** 동시 시작이 유니크 인덱스에 막혔을 때 먼저 만들어진 연결 */
     @Transactional(readOnly = true)
     public Optional<Long> inProgressSessionId(long userId) {
-        return sessions.findByUserIdAndEndedAtIsNull(userId).map(StudySession::getId);
+        return sessions.findByUserIdAndEndedAtIsNull(userId).map(MateConnection::getId);
     }
 
     @Transactional
@@ -178,7 +178,7 @@ public class SessionService {
             throw new ApiException(SessionErrorCode.MINOR_DAILY_LIMIT);
         }
         // 동시에 두 번 시작하면 부분 유니크 인덱스(사용자당 진행 중 연결 하나)가 막는다 → 컨트롤러가 409로 바꿈
-        StudySession s = sessions.save(new StudySession(userId, character.id(), now()));
+        MateConnection s = sessions.save(new MateConnection(userId, character.id(), now()));
         boolean firstMeet = !sessions.metBefore(userId, character.id(), s.getId()); // 취소한 연결은 만난 걸로 안 셈
         relationCommands.meet(userId, character.id());
         // 장면(에피소드)을 여기서 정한다: 장면에 배경 · 의상이 붙어 있으면 그 배경 · 의상으로 시작 (ADR 0041)
@@ -257,7 +257,7 @@ public class SessionService {
      * 21 stageUp (SCR-56, 2026-11-24): 이 연결의 함께한 시간을 지금 정산한다면 단계가 오르는지 미리 본다.
      * 알린 단계는 connections.notified_stage에 남겨 단계마다 한 번만. 실제 정산 · 해금 기록은 22에서
      */
-    private HeartbeatResponse.StageUp stageUp(StudySession s, ConnectionTimes t, Instant now) {
+    private HeartbeatResponse.StageUp stageUp(MateConnection s, ConnectionTimes t, Instant now) {
         if (s.getNotifiedStage() != null && s.getNotifiedStage() >= MAX_STAGE) return null; // 더 오를 단계 없음
         long mateId = s.characterId();
         int start = relationQuery.stage(s.getUserId(), mateId);
@@ -272,8 +272,8 @@ public class SessionService {
 
     @Transactional
     public ResumeResponse resume(long userId, long sessionId) {
-        StudySession s = inProgress(userId, sessionId);
-        // 쉬는 시간이 없어져 이벤트를 넣지 않는다 (2026-11-23). 생존 신호만 갱신해 자동 마감을 미룬다
+        MateConnection s = inProgress(userId, sessionId);
+        // 끊긴 구간에 이벤트는 넣지 않는다. 생존 신호만 갱신해 자동 마감을 미룬다
         s.heartbeat(now());
         UserProfile user = user(userId);
         AvatarInfo avatar = avatar(user);
@@ -302,7 +302,7 @@ public class SessionService {
 
     @Transactional
     public EventResponse recordEvent(long userId, long sessionId, EventRequest req) {
-        StudySession s = inProgress(userId, sessionId);
+        MateConnection s = inProgress(userId, sessionId);
         String type = req.type();
         if (type == null || !SessionEvent.TYPES.contains(type) || req.occurredAt() == null) {
             throw new ApiException(SessionErrorCode.INVALID_EVENT);
@@ -333,7 +333,7 @@ public class SessionService {
      */
     @Transactional
     public Optional<HeartbeatResponse> heartbeat(long userId, long sessionId, HeartbeatRequest req) {
-        StudySession s = inProgress(userId, sessionId);
+        MateConnection s = inProgress(userId, sessionId);
         Instant now = now();
         Optional<ConnectionTimes> t = req == null
                 ? Optional.empty()
@@ -357,17 +357,17 @@ public class SessionService {
      * 그사이 다른 요청이 먼저 끊으면 초안은 버려지고 이미 끝난 연결의 기록을 돌려준다.
      */
     public ReportResponse end(long userId, long sessionId, EndRequest req) {
-        String endType = req.endType() == null ? StudySession.NORMAL : req.endType();
+        String endType = req.endType() == null ? MateConnection.NORMAL : req.endType();
         if (!CLIENT_END_TYPES.contains(endType)) {
             throw new ApiException(CommonErrorCode.INVALID_REQUEST);
         }
         // 짧은 트랜잭션으로 미리 읽고(잠금 없음) 바로 연결을 돌려준다. 틀린 요청에는 LLM을 부르지 않게 검증도 먼저
         SessionClosing closing = tx.execute(status -> {
-            StudySession s = owned(sessions.findById(sessionId), userId);
+            MateConnection s = owned(sessions.findById(sessionId), userId);
             if (!s.inProgress()) return null;
             ConnectionTimes t = requireTimes(s, req, now());
             // 취소(22 '취소')는 완료 대사 · 흐름 카드를 만들지 않으므로 LLM도 부르지 않는다
-            return StudySession.CANCELLED.equals(endType) ? null : closingOf(s, endType, t.connected());
+            return MateConnection.CANCELLED.equals(endType) ? null : closingOf(s, endType, t.connected());
         });
         SessionClosingHandler.Draft draft = closing == null ? null : closingHandler.draft(closing);
         return tx.execute(status -> endLocked(userId, sessionId, req, endType, draft));
@@ -375,7 +375,7 @@ public class SessionService {
 
     private ReportResponse endLocked(
             long userId, long sessionId, EndRequest req, String endType, SessionClosingHandler.Draft draft) {
-        StudySession s = owned(sessions.findWithLockById(sessionId), userId);
+        MateConnection s = owned(sessions.findWithLockById(sessionId), userId);
         if (!s.inProgress()) {
             return reread(s);
         }
@@ -386,7 +386,7 @@ public class SessionService {
 
     @Transactional(readOnly = true)
     public ReportResponse report(long userId, long sessionId) {
-        StudySession s = owned(sessions.findById(sessionId), userId);
+        MateConnection s = owned(sessions.findById(sessionId), userId);
         if (s.inProgress()) {
             throw new ApiException(SessionErrorCode.CONNECTION_IN_PROGRESS);
         }
@@ -394,7 +394,7 @@ public class SessionService {
     }
 
     /** 이미 끝난 연결: 22를 다시 눌러도 23과 같은 결과 */
-    private ReportResponse reread(StudySession s) {
+    private ReportResponse reread(MateConnection s) {
         return toReport(
                 s,
                 relationQuery.intimacyOf(s.getUserId(), s.characterId(), s.getId()),
@@ -410,19 +410,19 @@ public class SessionService {
             try {
                 // 연결 끊기와 같이 대화 마무리(LLM)는 트랜잭션 밖에서 먼저
                 SessionClosing closing = tx.execute(status -> {
-                    StudySession s = sessions.findById(id).orElseThrow();
+                    MateConnection s = sessions.findById(id).orElseThrow();
                     return stale(s, cutoff)
                             ? closingOf(
                                     s,
-                                    StudySession.AUTO_CLOSED,
+                                    MateConnection.AUTO_CLOSED,
                                     s.lastHeartbeatTimes().connected())
                             : null;
                 });
                 SessionClosingHandler.Draft draft = closing == null ? null : closingHandler.draft(closing);
                 tx.executeWithoutResult(status -> {
-                    StudySession s = sessions.findWithLockById(id).orElseThrow();
+                    MateConnection s = sessions.findWithLockById(id).orElseThrow();
                     if (stale(s, cutoff)) {
-                        close(s, lastAlive(s), StudySession.AUTO_CLOSED, s.lastHeartbeatTimes(), draft);
+                        close(s, lastAlive(s), MateConnection.AUTO_CLOSED, s.lastHeartbeatTimes(), draft);
                     }
                 });
             } catch (RuntimeException e) {
@@ -432,19 +432,19 @@ public class SessionService {
     }
 
     /** 그 사이 끊겼거나 이어하기했으면 false */
-    private static boolean stale(StudySession s, Instant cutoff) {
+    private static boolean stale(MateConnection s, Instant cutoff) {
         return s.inProgress() && lastAlive(s).isBefore(cutoff);
     }
 
-    private static Instant lastAlive(StudySession s) {
+    private static Instant lastAlive(MateConnection s) {
         return s.getLastHeartbeatAt() != null ? s.getLastHeartbeatAt() : s.getStartedAt();
     }
 
     private ReportResponse close(
-            StudySession s, Instant endedAt, String endType, ConnectionTimes t, SessionClosingHandler.Draft draft) {
+            MateConnection s, Instant endedAt, String endType, ConnectionTimes t, SessionClosingHandler.Draft draft) {
         List<SessionEvent> list = events.findBySessionIdOrderByOccurredAtAscIdAsc(s.getId());
         // 자리 비움은 이벤트로 세고, 카메라를 켰는데 얼굴이 안 보인 시간을 넘지 않게
-        int away = Math.min(StudyTime.awaySeconds(list, endedAt), t.cameraOn() - t.present());
+        int away = Math.min(AwayTime.awaySeconds(list, endedAt), t.cameraOn() - t.present());
         int returns =
                 (int) list.stream().filter(e -> RETURN.equals(e.getType())).count();
         s.close(endedAt, endType, t, Math.max(0, away), returns);
@@ -476,19 +476,18 @@ public class SessionService {
         return toReport(s, settlement, reward);
     }
 
-    /** 초안 · 저장 둘 다 이걸로 만든다. studySeconds 자리에 연결 시간 (목표 시간이 없어 공부 포기 판정은 꺼짐) */
-    private SessionClosing closingOf(StudySession s, String endType, int connectedSeconds) {
+    /** 초안 · 저장 둘 다 이걸로 만든다 */
+    private SessionClosing closingOf(MateConnection s, String endType, int connectedSeconds) {
         return new SessionClosing(
                 s.getId(),
                 s.getUserId(),
                 s.characterId(),
                 character(s.characterId()).name(),
                 endType,
-                connectedSeconds,
-                null);
+                connectedSeconds);
     }
 
-    private ReportResponse toReport(StudySession s, IntimacySettlement settlement, Optional<ReferralReward> reward) {
+    private ReportResponse toReport(MateConnection s, IntimacySettlement settlement, Optional<ReferralReward> reward) {
         long characterId = s.characterId();
         CharacterInfo c = character(characterId);
         Optional<MateInfo> mate = mates.find(characterId);
@@ -517,7 +516,7 @@ public class SessionService {
     // ---- 도우미
 
     /** 22: 21과 같은 검사 */
-    private static ConnectionTimes requireTimes(StudySession s, EndRequest req, Instant now) {
+    private static ConnectionTimes requireTimes(MateConnection s, EndRequest req, Instant now) {
         return times(s, req.connectedSeconds(), req.presentSeconds(), req.cameraOnSeconds(), req.pipSeconds(), now)
                 .orElseThrow(SessionService::invalidConnectionTime);
     }
@@ -527,7 +526,7 @@ public class SessionService {
      * 누적값이라 마지막 heartbeat의 연결 시간보다 줄어들 수 없다 (줄여 보내 청소년 3시간을 늘리지 못하게)
      */
     private static Optional<ConnectionTimes> times(
-            StudySession s, Integer connected, Integer present, Integer cameraOn, Integer pip, Instant now) {
+            MateConnection s, Integer connected, Integer present, Integer cameraOn, Integer pip, Instant now) {
         long elapsed = Duration.between(s.getStartedAt(), now).toSeconds();
         boolean notBackwards =
                 connected == null || connected >= s.lastHeartbeatTimes().connected();
@@ -537,9 +536,9 @@ public class SessionService {
     }
 
     /** 18 반응: PRESENT는 없음, AWAY는 몇 번째 자리 비움인지가 강도, IDLE_TALK는 IDLE */
-    private ReactionView reactionOf(StudySession s, String type, List<SessionEvent> upTo) {
+    private ReactionView reactionOf(MateConnection s, String type, List<SessionEvent> upTo) {
         return switch (type) {
-            case AWAY -> reaction(s.characterId(), AWAY, StudyTime.awayIntensity(upTo));
+            case AWAY -> reaction(s.characterId(), AWAY, AwayTime.awayIntensity(upTo));
             case RETURN -> reaction(s.characterId(), RETURN, null);
             case IDLE_TALK -> reaction(s.characterId(), "IDLE", null);
             case PRESENT -> null;
@@ -559,7 +558,7 @@ public class SessionService {
      * 만 19세 미만이면 오늘 남은 연결 시간, 아니면 null (api.md 16 '청소년 3시간').
      * = 3시간 − (오늘 끝난 연결의 연결 시간 + 진행 중 연결의 마지막 heartbeat 연결 시간)
      */
-    private Integer minorRemaining(UserProfile user, StudySession current) {
+    private Integer minorRemaining(UserProfile user, MateConnection current) {
         if (!user.minor()) {
             return null;
         }
@@ -578,13 +577,13 @@ public class SessionService {
     }
 
     /** 남의 연결도 없는 연결과 똑같이 404 */
-    private static StudySession owned(Optional<StudySession> found, long userId) {
+    private static MateConnection owned(Optional<MateConnection> found, long userId) {
         return found.filter(s -> s.getUserId() == userId)
                 .orElseThrow(() -> new ApiException(SessionErrorCode.CONNECTION_NOT_FOUND));
     }
 
-    private StudySession inProgress(long userId, long sessionId) {
-        StudySession s = owned(sessions.findWithLockById(sessionId), userId);
+    private MateConnection inProgress(long userId, long sessionId) {
+        MateConnection s = owned(sessions.findWithLockById(sessionId), userId);
         if (!s.inProgress()) {
             throw new ApiException(SessionErrorCode.CONNECTION_ENDED);
         }

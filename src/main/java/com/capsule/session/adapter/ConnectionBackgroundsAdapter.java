@@ -1,7 +1,7 @@
 package com.capsule.session.adapter;
 
 import com.capsule.session.api.ConnectionBackgrounds;
-import com.capsule.session.repository.StudySessionRepository;
+import com.capsule.session.repository.MateConnectionRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -11,7 +11,7 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 public class ConnectionBackgroundsAdapter implements ConnectionBackgrounds {
 
-    private final StudySessionRepository sessions;
+    private final MateConnectionRepository sessions;
 
     @Override
     @Transactional(readOnly = true)

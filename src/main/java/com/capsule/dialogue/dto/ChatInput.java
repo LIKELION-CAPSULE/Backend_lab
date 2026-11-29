@@ -11,7 +11,6 @@ import java.util.Map;
  * @param stage 친밀도 단계 (1~5, ADR 0039)
  * @param summary 지난 연결 흐름 카드들을 줄마다 (오래된 것부터). 없으면 null
  * @param facts 캐릭터가 아는 사실 한 줄씩
- * @param memories 사용자가 넣은 일정 한 줄씩 (예: "약속: 친구 생일 (2026-12-05)")
  * @param history 이번 연결의 앞선 메시지 (이번 userMessage는 빠짐)
  * @param pinnedPrompts 실험실에서 고정한 프롬프트 버전 (키 → id). 서비스는 빈 값
  * @param notes 기억 후보 전부 (종류 · 키워드가 붙은 facts). 메이트 구조만 쓴다
@@ -25,7 +24,6 @@ public record ChatInput(
         int stage,
         String summary,
         List<String> facts,
-        List<String> memories,
         List<ChatLine> history,
         String userMessage,
         Map<String, Long> pinnedPrompts,
@@ -40,24 +38,11 @@ public record ChatInput(
             int stage,
             String summary,
             List<String> facts,
-            List<String> memories,
             List<ChatLine> history,
             String userMessage,
             Map<String, Long> pinnedPrompts,
             List<Note> notes) {
-        this(
-                character,
-                nickname,
-                stage,
-                summary,
-                facts,
-                memories,
-                history,
-                userMessage,
-                pinnedPrompts,
-                notes,
-                null,
-                null);
+        this(character, nickname, stage, summary, facts, history, userMessage, pinnedPrompts, notes, null, null);
     }
 
     /** 기억 후보 없이 (옛 구조 · 테스트) */
@@ -67,7 +52,6 @@ public record ChatInput(
             int stage,
             String summary,
             List<String> facts,
-            List<String> memories,
             List<ChatLine> history,
             String userMessage,
             Map<String, Long> pinnedPrompts) {
@@ -77,7 +61,6 @@ public record ChatInput(
                 stage,
                 summary,
                 facts,
-                memories,
                 history,
                 userMessage,
                 pinnedPrompts,

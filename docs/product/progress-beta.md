@@ -78,7 +78,7 @@ API 번호는 `docs/specs/api.md`. 상태: ✅ 됨 · 🟡 일부 · ❌ 없음 
 5. 47 초기화 범위를 PRD에 맞출지 결정(J-19)
 6. 연결 기록에 '기억한 것' 1~2줄(R-2, P1)
 7. 그날의 분위기(PRD 8)
-8. 스터디 시절 코드 정리: 20 · 28 `affinity`와 호감도 점수, 부르는 곳 없는 계약(`applySessionEvent` · `settleStudy` · `changeOf` · `settlementOf` · `SessionQuery.onBreak`), 늘 같은 값인 칸(`targetMinutes` · `roomId` · `firstFocusOfSession` · `afterBreak`), 안 쓰는 설정(`motion-cooldown`, 자리 비움 · 연속 출석 점수, `studyStyle` · `breakStyle`), 옛 동작 반응 대사(DROWSY 등), `user_memories` 읽기. 19의 옛 trigger 처리는 지움
+8. 스터디 시절 코드 정리: 2026-11-29 대부분 끝남 — 부르는 곳 없는 계약(`applySessionEvent` · `settleStudy` · `changeOf` · `settlementOf` · `SessionQuery.onBreak`), 늘 같은 값인 칸(`targetMinutes` · `firstFocusOfSession` · `afterBreak`), 안 쓰는 설정(자리 비움 · 연속 출석 점수, `studyStyle` · `breakStyle`), `user_memories` 읽기를 지우고 `StudySession` → `MateConnection` 등 이름을 바꿈. 남은 것: 20 · 28 `affinity`와 호감도 점수, `roomId`, 옛 DB 칸 지우기(`total_study_seconds` · `streak_days` · `last_study_date` · `study_style` · `break_style` · `user_memories`)
 9. 배포: `origin/main`이 11/3에 멈춰 있음. 12/1 전에 develop → main
 
 ## 프론트에 알릴 것

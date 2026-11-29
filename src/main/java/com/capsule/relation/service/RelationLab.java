@@ -49,10 +49,9 @@ public class RelationLab {
 
     /**
      * null이 아닌 것만 맞춘다.
-     * 점수는 맞춘 만큼을 ADJUST로 그 세션 기록에 남겨 "50 + 기록의 합 = 지금 점수"와 리포트 계산(22 · 23)을 지킨다.
-     * 세션 없이 남기면, 그 뒤 자기 기록 없이 끝난 세션의 리포트가 앞선 세션 기록까지만 세어 맞춘 점수를 못 본다. 그래서 세션이 필수다.
-     * sessionId는 검증하지 않는다(session 모듈 테이블): 화면은 진행 중인 내 세션 id만 보낸다.
-     * 자리 지킴 시간은 연결 시간(total_study_seconds)도 같은 만큼 옮겨 연결 시간 ≥ 자리 지킴을 지킨다 (세션 합계와는 달라짐, 테스트 DB 전용).
+     * 점수는 맞춘 만큼을 ADJUST로 그 연결 기록에 남겨 "50 + 기록의 합 = 지금 점수"를 지킨다. 그래서 연결 id가 필수다.
+     * sessionId는 검증하지 않는다(session 모듈 테이블): 화면은 진행 중인 내 연결 id만 보낸다.
+     * 자리 지킴 시간은 연결 시간(total_connected_seconds)도 같은 만큼 옮겨 연결 시간 ≥ 자리 지킴을 지킨다 (연결 합계와는 달라짐, 테스트 DB 전용).
      */
     public RelationLabView adjust(
             long userId, long characterId, Integer points, Integer presentSeconds, Long sessionId) {
@@ -70,7 +69,9 @@ public class RelationLab {
         if (presentSeconds != null) {
             int target = Math.max(0, presentSeconds);
             int shift = target - rel.getTotalPresentSeconds();
-            relations.addStudy(rel.getId(), shift, shift, policy.levelOf(target), now);
+            relations.addPresent(rel.getId(), shift, policy.levelOf(target), now);
+            // 연결 시간도 같은 만큼 (단계는 그대로). 0 아래로는 안 내린다 (CHECK total_connected_seconds >= 0)
+            relations.addIntimacy(rel.getId(), 0, Math.max(shift, -rel.getTotalConnectedSeconds()), rel.getStage());
         }
         entityManager.refresh(rel); // 벌크 갱신은 컨텍스트에 안 보이므로 이 행만 다시 읽는다 (RelationService와 같음)
         return view(userId, characterId);

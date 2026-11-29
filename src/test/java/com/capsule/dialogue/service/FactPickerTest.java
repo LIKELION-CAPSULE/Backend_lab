@@ -36,7 +36,6 @@ class FactPickerTest {
                 null,
                 facts,
                 List.of(),
-                List.of(),
                 "토익 점수 걱정돼",
                 Map.of());
     }
