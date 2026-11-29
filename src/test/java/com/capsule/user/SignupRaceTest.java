@@ -28,7 +28,7 @@ class SignupRaceTest extends UserApiTestSupport {
         jdbc.update("INSERT INTO users (email, password, nickname) VALUES (?, 'hash', '먼저')", email);
         doReturn(false).when(users).existsByEmail(eq(email));
 
-        signup(token, PASSWORD, "나중", "[3,4]")
+        signup(token, PASSWORD, "나중", "[1,2,3]")
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("EMAIL_ALREADY_USED"));
     }
