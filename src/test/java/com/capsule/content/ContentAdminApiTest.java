@@ -391,6 +391,10 @@ class ContentAdminApiTest {
             send("PUT", url, """
                             {"backgrounds": [{"code": "a", "name": "x", "imagePath": "a.webp"},
                                              {"code": "a", "name": "y", "imagePath": "b.webp"}]}""", TOKEN).andExpect(status().isBadRequest());
+            send("PUT", url, """
+                            {"backgrounds": [{"code": "a", "name": "x", "imagePath": "a.webp", "isDefault": true},
+                                             {"code": "b", "name": "y", "imagePath": "b.webp", "isDefault": true}]}""", TOKEN).andExpect(status().isBadRequest());
+            send("PUT", url, "{\"backgrounds\": [null]}", TOKEN).andExpect(status().isBadRequest());
             send("PUT", "/internal/content/mates/999999/backgrounds", "{\"backgrounds\": []}", TOKEN)
                     .andExpect(status().isNotFound());
             send("PUT", url, "{\"backgrounds\": []}", null).andExpect(status().isUnauthorized());

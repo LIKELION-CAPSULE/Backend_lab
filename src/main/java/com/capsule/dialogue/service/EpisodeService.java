@@ -48,7 +48,8 @@ public class EpisodeService {
     }
 
     /**
-     * 이 연결의 장면 코드: 연결에서 처음 부를 때(인사 · 첫 답장) 친밀도 · 고른 것으로 정하고, 연결이 끝날 때까지 그대로.
+     * 이 연결의 장면 코드: 연결 시작(16, {@link #open})이 친밀도 · 고른 것으로 정하고, 연결이 끝날 때까지 그대로.
+     * 행이 없으면(이 변경 전에 시작한 연결) 처음 부른 쪽(인사 · 첫 답장)이 정한다.
      * 친밀도가 오르거나 새로 골라도 다음 접속부터 바뀐다 (2026-11-29). 에피소드 없는 캐릭터면 null
      */
     public String forConnection(long connectionId, long userId, long characterId, int stage) {
