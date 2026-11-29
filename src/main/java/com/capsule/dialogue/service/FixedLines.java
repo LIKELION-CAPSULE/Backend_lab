@@ -25,7 +25,7 @@ public class FixedLines {
     /** 대체 대사 표까지 못 읽을 때(내용 오류) 마지막 안전장치: 응답은 나가야 하므로 */
     private static final String LAST_RESORT = "…";
 
-    /** byLevel: 호감도 단계 N 이상에서 쓰는 대사. 현재 단계 이하 중 가장 높은 칸, 없으면 lines */
+    /** byLevel: 친밀도 단계 N 이상에서 쓰는 대사. 현재 단계 이하 중 가장 높은 칸, 없으면 lines */
     private record Entry(String situation, String emotion, List<String> lines, Map<Integer, List<String>> byLevel) {
 
         List<String> linesFor(int level) {
@@ -50,7 +50,7 @@ public class FixedLines {
     private final PromptService prompts;
 
     /**
-     * trigger 고정 대사(호감도 단계에 맞는 묶음에서 하나)와 감정.
+     * trigger 고정 대사(친밀도 단계에 맞는 묶음에서 하나)와 감정.
      * AWAY는 강도별 칸(AWAY_2 · AWAY_3)에 대사가 없으면 AWAY 대사
      */
     public ReactionLine reaction(
@@ -77,7 +77,7 @@ public class FixedLines {
         return e == null || e.situation() == null ? trigger : e.situation();
     }
 
-    /** 고정 대사와 같은 묶음 (강도·호감도 단계 기준). LLM이 이 단계의 말투를 따라 하게 */
+    /** 고정 대사와 같은 묶음 (강도·친밀도 단계 기준). LLM이 이 단계의 말투를 따라 하게 */
     public List<String> examples(
             long characterId, String trigger, Integer intensity, int level, Map<String, Long> pinned) {
         Table t = table(characterId, pinned);

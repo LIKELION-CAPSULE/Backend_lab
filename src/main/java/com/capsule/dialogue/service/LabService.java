@@ -66,8 +66,8 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class LabService {
 
-    private static final List<String> TRIGGERS =
-            List.of("GREETING", "AWAY", "RETURN", "DROWSY", "YAWN", "WAVE", "HEAD_TURN");
+    /** 반응 trigger (베타 이벤트 2026-11-23: 동작 DROWSY · YAWN · WAVE · HEAD_TURN은 없어짐) */
+    private static final List<String> TRIGGERS = List.of("GREETING", "AWAY", "RETURN", "IDLE");
 
     private static final ExecutorService THREADS = Executors.newVirtualThreadPerTaskExecutor();
 

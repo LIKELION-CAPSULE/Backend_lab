@@ -41,7 +41,7 @@ class SceneChatPipelineTest {
     void reactionCardIsFactsAndFormatOnly() {
         String card = ReactionWriter.card(CHAERIN, "민수", null, List.of(), null, null, List.of());
         assertThat(card).contains("사용자: 민수").contains("한두 문장");
-        assertThat(card).doesNotContain("<지난 세션 흐름>").doesNotContain("오늘:").doesNotContain("말투 예시"); // 없는 재료는 칸도 없음
+        assertThat(card).doesNotContain("<지난 연결 흐름").doesNotContain("오늘:").doesNotContain("말투 예시"); // 없는 재료는 칸도 없음
         // 말 걸기는 '이번 말' 줄 대신 꺼낼 얘기
         assertThat(ReactionWriter.card(CHAERIN, "민수", null, List.of(), null, null, List.of(), "이번 말: 꺼낼 얘기"))
                 .contains("이번 말: 꺼낼 얘기")
@@ -64,7 +64,7 @@ class SceneChatPipelineTest {
         List<ChatLine> history =
                 List.of(new ChatLine(ChatMessage.USER, "안녕"), new ChatLine(ChatMessage.CHARACTER, "추워 보여서. 착각하지 마."));
         // 채린의 '한 연결에 한 번' 말버릇: 이번 연결 대사에 이미 있으면 피할 것에
-        assertThat(SceneChatPipeline.avoid(CHAERIN, history)).containsExactly("\"착각하지 마\" 쓰지 않기 (이번 세션에 이미 씀)");
+        assertThat(SceneChatPipeline.avoid(CHAERIN, history)).containsExactly("\"착각하지 마\" 쓰지 않기 (이번 연결에 이미 씀)");
         assertThat(SceneChatPipeline.avoid(CHAERIN, List.of())).isEmpty();
         // 첫마디 금지는 규칙을 정해 둔 사본으로: 뒤 쉼표 · 공백까지 뗀다. 낱말 경계만, 떼고 남는 게 없으면 원문
         CharacterContent noOpening = withHabits(Map.of("흥", CharacterContent.NO_OPENING));
