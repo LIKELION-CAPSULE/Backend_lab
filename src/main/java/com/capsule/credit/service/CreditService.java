@@ -99,7 +99,10 @@ public class CreditService implements CreditQuery, CreditCommands {
 
     /** 52 출석 상태 */
     public Attendance attendance(long userId) {
-        LocalDate day = dayOf(Instant.now(clock));
+        return attendance(userId, dayOf(Instant.now(clock)));
+    }
+
+    private Attendance attendance(long userId, LocalDate day) {
         boolean checked = grants.existsByUserIdAndKindAndGrantedOn(userId, CreditGrant.ATTENDANCE, day);
         return new Attendance(checked, (int) grants.countByUserIdAndKind(userId, CreditGrant.ATTENDANCE));
     }
@@ -115,10 +118,10 @@ public class CreditService implements CreditQuery, CreditCommands {
     public CheckIn checkIn(long userId) {
         Instant now = Instant.now(clock);
         List<CreditGrant> open = refresh(userId, now);
-        Attendance before = attendance(userId);
+        LocalDate day = dayOf(now); // 확인 · 저장 모두 같은 now (오전 5시 직전에 잠금을 기다려도 같은 날)
+        Attendance before = attendance(userId, day);
         if (before.checkedToday()) throw new ApiException(CreditErrorCode.ALREADY_CHECKED_IN);
         if (before.totalDays() >= ATTENDANCE_DAYS) throw new ApiException(CreditErrorCode.ATTENDANCE_COMPLETED);
-        LocalDate day = dayOf(now);
         CreditGrant g = grants.save(CreditGrant.attendance(userId, ATTENDANCE_AMOUNT, day, nextDayStart(now), now));
         open.addFirst(g);
         ledger.save(new CreditLedgerEntry(
