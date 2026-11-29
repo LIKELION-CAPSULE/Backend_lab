@@ -1,0 +1,27 @@
+# 0038 LLM 호출 추적 · 평가 보기: Langfuse
+
+- 결정
+  - LLM 호출을 **Langfuse**로도 보낸다. 보내는 자리는 `LlmGateway.record` 하나(llm_usages 기록과 같은 자리), 코드는 `dialogue/client/LangfuseExporter`
+    - 호출 한 번 = generation 하나(입력 · 출력 · 모델 · 토큰 · 비용 · 첫 글자까지 시간 · 오류). 같은 `traceId`(대화 한 턴, 평가 대본 하나)끼리 한 trace
+    - 평가 대본이 끝나면 그 trace에 대본 이름 · 전체 대화를 붙이고 심사 점수를 단다. 평가 실행 하나 = Langfuse 세션 하나(`평가 <id> <label>`). 품질 테스트 판정(`GET /api/quality/{runId}`)을 열면 대본마다 `품질 통과`(1/0) · `질문으로 끝난 비율` 점수를 단다
+  - 보내는 법: OTLP/HTTP JSON(`POST /api/public/otel/v1/traces`, 헤더 `x-langfuse-ingestion-version: 4`) + 점수 `POST /api/public/scores`(배열). 새 라이브러리 없이 JDK `HttpClient`로 보낸다. 스레드 하나 · 큐 1000, 넘치거나 실패하면 버리고 경고만 남긴다(서비스 응답에 영향 없음)
+  - 설정은 환경 변수만 (`application.yml`은 안 고친다. 값이 없으면 아무것도 안 보낸다)
+    - `CAPSULE_LLM_LANGFUSE_PUBLIC_KEY`, `CAPSULE_LLM_LANGFUSE_SECRET_KEY`
+    - `CAPSULE_LLM_LANGFUSE_HOST` (기본 `https://cloud.langfuse.com`, EU. US는 `https://us.cloud.langfuse.com`)
+    - `CAPSULE_LLM_LANGFUSE_APP` (기본 `false`): 서비스(APP) 호출, 곧 **실제 사용자 대화**도 보낼지. 기본은 실험실 · 평가 호출만 나간다
+    - `CAPSULE_LLM_LANGFUSE_ENVIRONMENT` (기본 `local`): Langfuse에서 로컬 · 개발 서버를 나눠 보는 값
+  - 입력 · 출력 내용은 llm_usages와 같은 규칙: 서비스 호출은 `capsule.llm.log-content`가 켜져 있을 때만 내용을 보내고, 꺼져 있으면 숫자(토큰 · 비용 · 시간)만
+- 이유
+  - 파이프라인을 고치며 같은 대본을 돌려 전 · 후를 비교하고, 나중에는 실제 대화에서 나쁜 답을 골라 대본으로 옮기려면 trace · 점수 · 세션 비교 화면이 필요하다. 실험실에 직접 만들기보다 Langfuse 화면을 쓴다
+  - 옛 일괄 수집 API(`/api/public/ingestion`)는 2026-11-16 클라우드에서 닫혔다. OTLP JSON은 문서에 있는 지금 경로다
+  - 공식 SDK(Python · JS)나 OpenTelemetry Java SDK를 넣으면 `build.gradle`(공용)이 바뀌고 span 하나 보내는 데 비해 무겁다. 우리 호출은 전부 `LlmGateway` 한 곳을 지나서 span을 손으로 만들어도 짧다
+- 버린 대안
+  - LangSmith: 같은 일을 하지만 클라우드로만 데이터가 가고, 직접 띄울 길이 사실상 없다. 실제 사용자(미성년 포함) 대화를 보낼 때 막힌다
+  - promptfoo: 한 번 묻고 한 번 답하는 시험에 맞춰져 있고, 실제 대화 추적은 못 한다
+  - LangChain · LangGraph로 파이프라인 다시 짜기: Python · JS용이고, ADR 0022에서 Spring AI를 버린 이유(프롬프트 캐시 지점이 추상화 뒤로 숨음)가 그대로다
+  - 실험실에 비교 화면 직접 만들기: Langfuse가 이미 한다
+- 확정 필요
+  - 실제 사용자 대화를 보낼지(`CAPSULE_LLM_LANGFUSE_APP=true`)와 어디로(클라우드 지역, 직접 띄우기): 개인정보 처리 위탁 · 국외 이전 고지가 먼저다. 그 전까지는 꺼 둔다
+  - Langfuse 데이터셋 · 실험(experiment) 연결: 지금은 세션으로 실행을 나눈다. 대본을 데이터셋으로 올려 실험 비교 화면을 쓰려면 실험 속성(`langfuse.experiment.*`)을 붙인다
+- 실제로 확인한 것 / 아직 못 한 것 (2026-11-28)
+  - 보내는 JSON 모양은 단위 테스트(`LangfuseExporterTest`)로만 확인했다. 실제 Langfuse 프로젝트 키로 보내 화면에 뜨는지는 키를 받은 뒤 확인한다. 사용량 JSON의 키 이름(`input` · `output` · `cache_read_input_tokens`)과, 부모 없는 span 여럿이 한 trace로 묶일 때 trace 이름이 어떻게 정해지는지는 문서에 없어 그때 본다

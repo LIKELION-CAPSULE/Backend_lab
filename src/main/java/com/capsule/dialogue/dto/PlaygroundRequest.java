@@ -10,6 +10,7 @@ import java.util.List;
  * @param kind chat(20 답장) · memory(기억 만들기 미리보기, 저장 안 함) · reaction(19 상태 반응 AI) · summary(22 세션 카드) · closing(22 완료 대사 AI)
  * @param pipeline chat만: SCENE · SIMPLE (비우면 서비스 설정)
  * @param history chat: 앞선 대화 / summary: 요약에 합칠 대화
+ * @param seconds summary · closing: 함께한 시간(초). 비우면 55분
  */
 public record PlaygroundRequest(
         @NotBlank String kind,
@@ -22,5 +23,5 @@ public record PlaygroundRequest(
         String trigger,
         Integer intensity,
         String previousSummary,
-        Integer studySeconds,
+        Integer seconds,
         String endType) {}

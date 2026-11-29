@@ -32,6 +32,7 @@ public class CharacterContentRepository {
     private static final TypeReference<Map<String, String>> STRING_MAP = new TypeReference<>() {};
     private static final TypeReference<List<Sample>> SAMPLES = new TypeReference<>() {};
     private static final TypeReference<List<Lore>> LORE = new TypeReference<>() {};
+    private static final TypeReference<List<CharacterContent.Episode>> EPISODES = new TypeReference<>() {};
 
     private final JdbcClient jdbc;
 
@@ -151,7 +152,19 @@ public class CharacterContentRepository {
                 LlmJson.JSON.readValue(p.samples(), SAMPLES),
                 scores,
                 habits,
-                LlmJson.JSON.readValue(p.lore(), LORE)));
+                LlmJson.JSON.readValue(p.lore(), LORE),
+                LlmJson.JSON.readValue(
+                        jdbc.sql("SELECT episodes::text FROM character_profiles WHERE character_id = ?")
+                                .param(characterId)
+                                .query(String.class)
+                                .single(),
+                        EPISODES),
+                LlmJson.JSON.readValue(
+                        jdbc.sql("SELECT mate::text FROM character_profiles WHERE character_id = ?")
+                                .param(characterId)
+                                .query(String.class)
+                                .single(),
+                        CharacterContent.Mate.class)));
     }
 
     /**
@@ -169,9 +182,11 @@ public class CharacterContentRepository {
         jdbc.sql("""
                         INSERT INTO character_profiles
                             (character_id, code, content_version, speaker, bible, rules, safety, expressions,
-                             expression_guide, stage_tones, study_style, break_style, samples, lore, lab_edited_at)
+                             expression_guide, stage_tones, study_style, break_style, samples, lore, episodes,
+                             mate, lab_edited_at)
                         VALUES (?, ?, ?, ?, ?, ?, ?, ARRAY(SELECT jsonb_array_elements_text(CAST(? AS jsonb))),
-                                CAST(? AS jsonb), CAST(? AS jsonb), ?, ?, CAST(? AS jsonb), CAST(? AS jsonb), ?)""")
+                                CAST(? AS jsonb), CAST(? AS jsonb), ?, ?, CAST(? AS jsonb), CAST(? AS jsonb),
+                                CAST(? AS jsonb), CAST(? AS jsonb), ?)""")
                 .params(
                         id,
                         c.code(),
@@ -187,6 +202,8 @@ public class CharacterContentRepository {
                         c.breakStyle(),
                         LlmJson.write(c.samples() == null ? List.of() : c.samples()),
                         LlmJson.write(c.lore()),
+                        LlmJson.write(c.episodes()),
+                        LlmJson.write(c.mate()),
                         labEditedAt == null ? null : java.sql.Timestamp.from(labEditedAt))
                 .update();
         for (Line l : c.lines()) {

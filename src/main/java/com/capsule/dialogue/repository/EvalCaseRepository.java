@@ -6,4 +6,6 @@ import org.springframework.data.jpa.repository.JpaRepository;
 
 public interface EvalCaseRepository extends JpaRepository<EvalCase, Long> {
     List<EvalCase> findAllByOrderByIdDesc();
+
+    java.util.Optional<EvalCase> findFirstByName(String name);
 }

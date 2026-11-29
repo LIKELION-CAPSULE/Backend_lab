@@ -22,11 +22,6 @@ class SceneChatPipelineTest {
     static final CharacterContent MALFOY = CharacterContentSeeder.load("malfoy", 1);
 
     static ChatInput input(String message, List<ChatLine> history, List<String> facts) {
-        return input(message, history, facts, false, false);
-    }
-
-    static ChatInput input(
-            String message, List<ChatLine> history, List<String> facts, boolean onBreak, boolean chatty) {
         CharacterInfo info = new CharacterInfo(1, 1, "말포이", null, List.of(), "", true, null, null);
         return new ChatInput(
                 info,
@@ -37,10 +32,7 @@ class SceneChatPipelineTest {
                 List.of("시험: 중간고사 (2026-11-20)"),
                 history,
                 message,
-                Map.of(),
-                onBreak,
-                chatty,
-                52);
+                Map.of());
     }
 
     static String card(ChatInput in, String fact) {
@@ -136,8 +128,8 @@ class SceneChatPipelineTest {
         assertThat(card).contains("<꺼낼 수 있는 기억> 사용자는 토익 800 목표").doesNotContain("밤에 공부가 잘 됨");
         assertThat(card).contains("11/03 55분, 3단원 하다 일찍 끝냄").contains("시험: 중간고사");
         assertThat(card).contains("첫마디에 \"흥\" 쓰지 않기"); // 말버릇은 데이터
-        assertThat(card).contains("(시각 · 공부 시간은 물어보거나 꼭 필요할 때만 꺼낸다)");
-        assertThat(card).contains("공부한 지: 52분").contains("말포이 오늘: 엄마가 과자 상자를 보냈다");
+        assertThat(card).contains("(시각은 물어보거나 꼭 필요할 때만 꺼낸다)");
+        assertThat(card).contains("말포이 오늘: 엄마가 과자 상자를 보냈다");
         // 매 턴 기술 · 세계 지식 카드 · 무작위 사건은 없다 (결정 19). 원작 얘기를 안 꺼냈으니 로어북 카드도 없다
         assertThat(card).doesNotContain("대화 기술").doesNotContain("세계 지식").doesNotContain("방금 일어난 일");
         assertThat(card).doesNotContain("원작 얘기");
@@ -160,28 +152,12 @@ class SceneChatPipelineTest {
     }
 
     @Test
-    void breakAndChattyChangeTheLastLines() {
-        String rest = card(input("오늘 뭐 해", List.of(), List.of(), true, true), null);
-        String chatty = card(input("ㅋㅋ 또 뭐 해", List.of(), List.of(), false, true), null);
-        assertThat(rest)
-                .contains("지금: 지금은 쉬는 시간이다.")
-                .contains("3~6문장 안팎으로 답한다.")
-                .doesNotContain("수다가 길어지고"); // 쉬는 시간엔 수다가 정상
-        assertThat(chatty).contains("수다가 길어지고 있다").contains("잔소리는 하지 않는다");
-        // 수다가 이어지면 턴마다 돌려보내는 방법이 바뀐다
-        assertThat(SceneChatPipeline.chattyDirective(0)).isNotEqualTo(SceneChatPipeline.chattyDirective(1));
-        assertThat(SceneChatPipeline.chattyDirective(4)).isEqualTo(SceneChatPipeline.chattyDirective(0));
-    }
-
-    @Test
     void scheduleOnlyOnFirstTurnAndOncePerSessionHabit() {
         List<ChatLine> history =
                 List.of(new ChatLine(ChatMessage.USER, "안녕"), new ChatLine(ChatMessage.CHARACTER, "아버지가 그러셨지. 공부나 해."));
         String card = card(input("오늘 뭐 해", history, List.of()), null);
         assertThat(card).doesNotContain("중간고사").doesNotContain("꺼낼 수 있는 기억");
         assertThat(card).doesNotContain("말포이 오늘"); // 근황은 첫 대화에만
-        assertThat(card(input("오늘 뭐 해", history, List.of(), true, false), null))
-                .doesNotContain("말포이 오늘"); // 쉬는 시간에도 안 넣음
         // 말버릇 규칙은 데이터 (규칙을 정해 둔 사본으로 확인)
         CharacterContent habits = new CharacterContent(
                 MALFOY.characterId(),
@@ -288,21 +264,5 @@ class SceneChatPipelineTest {
         java.time.Clock thursday =
                 java.time.Clock.fixed(java.time.Instant.parse("2026-11-05T03:00:00Z"), java.time.ZoneOffset.UTC);
         assertThat(SceneChatPipeline.today(MALFOY, thursday)).startsWith("엄마가 부엉이 편으로 초콜릿 개구리를");
-    }
-
-    @Test
-    void givingUpIsEndingBeforeHalfTheTarget() {
-        double ratio = YmlDefaults.DIALOGUE.giveUpRatio(); // 0.5
-        assertThat(DialogueService.gaveUp(closing("NORMAL", 20 * 60, 50), ratio))
-                .isTrue();
-        assertThat(DialogueService.gaveUp(closing("NORMAL", 30 * 60, 50), ratio))
-                .isFalse();
-        assertThat(DialogueService.gaveUp(closing("AUTO_CLOSED", 60, 50), ratio))
-                .isFalse(); // 자동 종료는 포기가 아님
-        assertThat(DialogueService.gaveUp(closing("NORMAL", 60, null), ratio)).isFalse();
-    }
-
-    static com.capsule.session.api.SessionTypes.SessionClosing closing(String endType, int seconds, Integer target) {
-        return new com.capsule.session.api.SessionTypes.SessionClosing(1, 1, 1, "말포이", endType, seconds, target);
     }
 }

@@ -7,4 +7,4 @@
 {{rules}}
 </지킬 것>
 
-{{speaker}}의 대사만 쓴다.
+{{format}}

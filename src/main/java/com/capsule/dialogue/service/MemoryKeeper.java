@@ -7,9 +7,11 @@ import com.capsule.dialogue.client.Decider;
 import com.capsule.dialogue.client.Decider.Decision;
 import com.capsule.dialogue.client.Llm;
 import com.capsule.dialogue.client.LlmGateway;
+import com.capsule.dialogue.client.LlmJson;
 import com.capsule.dialogue.config.DialogueProperties;
 import com.capsule.dialogue.domain.CharacterMemory;
 import com.capsule.dialogue.domain.ChatMessage;
+import com.capsule.dialogue.dto.ChatInput;
 import com.capsule.dialogue.dto.ChatLine;
 import com.capsule.dialogue.dto.LlmContext;
 import com.capsule.dialogue.dto.LlmPurpose;
@@ -29,6 +31,7 @@ import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
+import tools.jackson.databind.JsonNode;
 
 /**
  * 캐릭터가 사용자에 대해 아는 사실 (기억 ①, ADR 0022). Mem0처럼 매 턴 결정 모델이 무시 · 추가 · 고치기 · 지우기 중 하나를 고르고,
@@ -51,11 +54,19 @@ public class MemoryKeeper {
     private static final Pattern PRIVATE = Pattern.compile("(\\d{2,4}-\\d{3,4}-\\d{4}|\\d{6}-?\\d{7}|\\d{10,})");
 
     private static final String WRITE_SYSTEM = """
-            너는 캐릭터 {name}가 사용자에 대해 기억할 사실을 한 줄로 적는다. 오늘은 {today}다.
+            너는 캐릭터 {name}가 사용자에 대해 기억할 것을 적는다. 오늘은 {today}다.
             - <사용자의 말>에 나온 사실만 쓴다. 추측하지 않는다.
-            - 40자 이내 한 줄. 주어는 '사용자'. 날짜가 나오면 날짜를 넣는다 ("다음 주"는 날짜로 바꾼다).
+            - content: 40자 이내 한 줄. 주어는 '사용자'. 날짜가 나오면 날짜를 넣는다 ("다음 주"는 날짜로 바꾼다).
             - <고칠 기억>이 있으면 그 내용에 새 내용을 합쳐 다시 쓴다.
-            - 한 줄만 출력한다.""";
+            - kind: PROFILE = 늘 알고 있어야 하는 것 (불러 달라는 이름, 학년 · 하는 일, 오래 가는 취향 · 목표).
+              EVENT = 있었던 일, 그때의 고민, 좋아하는 것 하나하나 (그 얘기가 다시 나올 때 떠올리면 되는 것).
+              THREAD = 아직 끝나지 않은 이야기 (시험 · 면접 · 약속 · 결과를 기다리는 일. 다음에 만나면 어떻게 됐는지 물어볼 것).
+            - keywords: 사용자가 이 얘기를 다시 꺼낼 때 쓸 법한 낱말 3~6개 (비슷한 말 · 줄임말 포함, 두 글자 이상).
+            - importance: 1(사소) · 2(보통) · 3(잊으면 서운할 것).
+            - JSON 한 줄만 출력한다: {"kind": "EVENT", "content": "…", "keywords": ["…"], "importance": 2}""";
+
+    /** 기록 담당이 쓴 기억 한 줄 */
+    public record Written(String kind, String content, String keywords, int importance) {}
 
     private final Decider decider;
     private final LlmGateway llm;
@@ -111,16 +122,17 @@ public class MemoryKeeper {
             target.ifPresent(memories::delete);
             return;
         }
-        String line = write(character, target.map(CharacterMemory::getContent).orElse(null), recent, userMessage, ctx);
+        Written w = write(character, target.map(CharacterMemory::getContent).orElse(null), recent, userMessage, ctx);
         // 비동기로 도는 사이 사용자가 대화를 초기화했으면(47) 지운 기억을 되살리지 않는다
         if (messages.existsByRequestIdAndSenderAndHiddenAtIsNotNull(requestId, ChatMessage.USER)) return;
         Instant now = Instant.now(clock);
         if (target.isPresent()) {
-            target.get().rewrite(line, requestId, now);
-            memories.save(target.get());
+            target.get().rewrite(w.content(), requestId, now);
+            memories.save(target.get().tagged(w.kind(), w.keywords(), w.importance()));
             return;
         }
-        memories.save(new CharacterMemory(userId, character.id(), line, requestId, now));
+        memories.save(new CharacterMemory(userId, character.id(), w.content(), requestId, now)
+                .tagged(w.kind(), w.keywords(), w.importance()));
         if (known.size() + 1 > props.current().memoryMax()) drop(character, userId, ctx);
     }
 
@@ -150,7 +162,7 @@ public class MemoryKeeper {
         memories.delete(victim);
     }
 
-    private String write(
+    private Written write(
             CharacterInfo character, String current, List<ChatLine> recent, String userMessage, LlmContext ctx) {
         String system = WRITE_SYSTEM.replace("{name}", character.name()).replace("{today}", today().toString());
         String input = (current == null ? "" : "<고칠 기억>\n" + current + "\n</고칠 기억>\n\n")
@@ -162,9 +174,43 @@ public class MemoryKeeper {
                 List.of(new Llm.ChatTurn("user", input)),
                 ctx,
                 null);
-        String line = r.text().strip().replaceAll("^[\"“-]\\s*|[\"”]$", "").strip();
-        if (line.isEmpty()) throw new IllegalStateException("빈 기억");
-        return line.length() > MAX_LENGTH ? line.substring(0, MAX_LENGTH) : line;
+        return written(r.text());
+    }
+
+    /** 기록 담당의 답 → 기억 한 줄. JSON이 아니면(옛 형식 · 가짜 AI) 그 글을 PROFILE로 */
+    public static Written written(String text) {
+        JsonNode json = LlmJson.objectIn(text);
+        String line = (json == null ? text : String.valueOf(LlmJson.str(json.path("content"))))
+                .strip()
+                .replaceAll("^[\"“-]\\s*|[\"”]$", "")
+                .strip();
+        if (line.isEmpty() || line.equals("null")) throw new IllegalStateException("빈 기억");
+        if (line.length() > MAX_LENGTH) line = line.substring(0, MAX_LENGTH);
+        if (json == null) return new Written(CharacterMemory.PROFILE, line, "", 2);
+        String kind = LlmJson.str(json.path("kind"));
+        if (!List.of(CharacterMemory.PROFILE, CharacterMemory.EVENT, CharacterMemory.THREAD)
+                .contains(kind)) kind = CharacterMemory.PROFILE;
+        List<String> keys = new java.util.ArrayList<>();
+        json.path("keywords").forEach(k -> {
+            String s = k.asString("").strip();
+            if (s.length() >= 2 && !s.contains(",")) keys.add(s);
+        });
+        int importance =
+                Math.clamp(LlmJson.num(json.path("importance")) == 0 ? 2 : LlmJson.num(json.path("importance")), 1, 3);
+        return new Written(kind, line, String.join(",", keys), importance);
+    }
+
+    /** 답장 프롬프트에 넣을 후보 전부 (오래된 것부터). 이번 말에 맞는 것만 고르는 건 MateScene.recall */
+    public List<ChatInput.Note> notes(long userId, long characterId) {
+        return memories.findByUserIdAndCharacterIdOrderById(userId, characterId).stream()
+                .map(m -> new ChatInput.Note(
+                        m.getKind(),
+                        m.getContent(),
+                        m.getKeywords().isEmpty()
+                                ? List.of()
+                                : List.of(m.getKeywords().split(",")),
+                        m.getImportance()))
+                .toList();
     }
 
     /** 이미 아는 사실 (id는 결정 보기 이름에 쓰임) */
@@ -195,7 +241,10 @@ public class MemoryKeeper {
                 .map(Known::content)
                 .findFirst()
                 .orElse(null);
-        out.put("line", write(character, current, recent, userMessage, ctx));
+        Written w = write(character, current, recent, userMessage, ctx);
+        out.put("line", w.content());
+        out.put("kind", w.kind());
+        out.put("keywords", w.keywords());
         out.put(
                 "overflow",
                 current == null && known.size() + 1 > props.current().memoryMax());
@@ -221,7 +270,7 @@ public class MemoryKeeper {
     // TODO(judgment): J-13 기억할 가치 기준 (임시: 아래 보기 설명). 실험실 평가로 다듬는다
     public static Decider.Question keepQuestion(List<Known> known) {
         Map<String, String> criteria = new LinkedHashMap<>();
-        criteria.put(NOOP, "기억할 것이 없다: 인사, 잡담, 맞장구, 공부 문제 내용 자체, 그때뿐인 상태(배고파), 이미 아는 사실 그대로, 사용자 일정에 따로 있는 시험 · 약속 날짜");
+        criteria.put(NOOP, "기억할 것이 없다: 인사, 잡담, 맞장구, 그때뿐인 상태(배고파), 이미 아는 사실 그대로, 사용자 일정에 따로 있는 시험 · 약속 날짜");
         criteria.put(ADD, "새로 기억할 사실이 있다: 목표 · 계획, 이어지는 고민 · 감정, 취향 · 습관, 캐릭터와 한 약속, 자기 이야기(학년, 전공, 불러 달라는 이름)");
         for (Known m : known) {
             criteria.put("UPDATE_" + m.id(), "이미 아는 사실 #" + m.id() + "(" + m.content() + ")에 새 내용을 더하거나 바뀐 내용으로 고친다");

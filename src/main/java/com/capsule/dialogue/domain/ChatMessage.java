@@ -55,6 +55,9 @@ public class ChatMessage {
     /** 신고로 가린 시각 (api.md 41). 대화방 · 이전 대화에서 빠진다 */
     private Instant hiddenAt;
 
+    /** CHARACTER만: 메이트 답의 숨긴 칸(속 · 행동 · 표정, ADR 0039). 다음 턴 프롬프트에만 쓰고 화면에는 안 나간다 */
+    private String aside;
+
     public ChatMessage(
             long conversationId, long sessionId, UUID requestId, String sender, String content, Instant now) {
         this.conversationId = conversationId;
@@ -79,6 +82,11 @@ public class ChatMessage {
         ChatMessage m = new ChatMessage(conversationId, sessionId, requestId, CHARACTER, content, now);
         m.mode = mode;
         return m;
+    }
+
+    public ChatMessage withAside(String aside) {
+        this.aside = aside;
+        return this;
     }
 
     /** 이 답장에서 보이스 20을 깎았다 (답장 저장 트랜잭션 안, 차감 뒤) */

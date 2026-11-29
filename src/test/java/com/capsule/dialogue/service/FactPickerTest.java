@@ -38,10 +38,7 @@ class FactPickerTest {
                 List.of(),
                 List.of(),
                 "토익 점수 걱정돼",
-                Map.of(),
-                false,
-                false,
-                0);
+                Map.of());
     }
 
     void answer(String choice, double confidence) { // 확신 기준은 signal-min-confidence 0.6

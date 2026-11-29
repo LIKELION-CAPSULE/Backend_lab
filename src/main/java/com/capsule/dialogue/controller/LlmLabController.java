@@ -66,6 +66,7 @@ public class LlmLabController {
 
     private final LabService lab;
     private final EvalService eval;
+    private final com.capsule.dialogue.service.QualityService quality;
     private final PromptService prompts;
     private final CharacterContents contents;
     private final CharacterContentSeeder seeder;
@@ -117,7 +118,7 @@ public class LlmLabController {
         return ResponseEntity.ok().contentType(MediaType.TEXT_HTML).body(new ClassPathResource("llm-lab/index.html"));
     }
 
-    /** 흐름 테스트: 실제 API(16~23)를 프론트 순서대로 부르고 호감도 · 공부 시간을 상태판으로 본다 */
+    /** 흐름 테스트: 실제 API(16~23)를 프론트 순서대로 부르고 호감도 · 함께한 시간을 상태판으로 본다 */
     @GetMapping("/flow")
     public ResponseEntity<Resource> flowPage() {
         return ResponseEntity.ok().contentType(MediaType.TEXT_HTML).body(new ClassPathResource("llm-lab/flow.html"));
@@ -244,6 +245,23 @@ public class LlmLabController {
     @PatchMapping("/api/eval/results/{id}")
     public EvalResultView rateResult(@PathVariable long id, @Valid @RequestBody RatingRequest r) {
         return eval.rate(id, r);
+    }
+
+    // --- 캐릭터 품질 테스트: profile.yml의 quality 칸을 에피소드마다 돌린다 ---
+
+    /** body는 실험 조건(공급자 · 모델). 결과 대화는 평가 탭에도 그대로 보인다 */
+    @PostMapping("/api/characters/{id}/quality")
+    public EvalRunView startQuality(
+            @PathVariable long id,
+            @RequestParam(defaultValue = "1") int repeats,
+            @RequestParam(defaultValue = "true") boolean judge,
+            @RequestBody(required = false) com.capsule.dialogue.dto.LabConfig config) {
+        return quality.start(id, repeats, judge, config);
+    }
+
+    @GetMapping("/api/quality/{runId}")
+    public com.capsule.dialogue.service.QualityService.Report quality(@PathVariable long runId) {
+        return quality.report(runId);
     }
 
     // --- 호출 기록 ---

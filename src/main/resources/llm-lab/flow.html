@@ -40,7 +40,7 @@ table{width:100%;border-collapse:collapse;font-size:12.5px}
 td{padding:3px 4px;border-top:1px solid var(--line);vertical-align:top}
 td.n{text-align:right;font-variant-numeric:tabular-nums}
 .plus{color:var(--ok)}.minus{color:var(--bad)}
-.mode{font-weight:700}.mode.FOCUS{color:var(--ok)}.mode.AWAY{color:var(--bad)}.mode.BREAK{color:var(--warn)}
+.mode{font-weight:700}.mode.FOCUS{color:var(--ok)}.mode.AWAY{color:var(--bad)}
 details{border-top:1px solid var(--line);padding:3px 0}
 summary{cursor:pointer;font-size:12.5px}
 </style>
@@ -59,22 +59,20 @@ summary{cursor:pointer;font-size:12.5px}
 <main>
 <section>
   <div class="card">
-    <h3>1. 룸 · 캐릭터 고르고 공부 시작</h3>
+    <h3>1. 메이트 고르고 연결하기</h3>
     <div class="row">
-      <label>룸 <select id="room" disabled></select></label>
-      <label>캐릭터 <select id="character" disabled></select></label>
-      <label>목표 <input id="target" type="number" value="50" min="5" max="180" step="5">분</label>
+      <label>메이트 <select id="character" disabled></select></label>
     </div>
     <div class="row">
       <label>시작할 때 호감도 <input id="startPoints" type="number" min="0" max="100" placeholder="그대로"></label>
       <label>누적 자리 지킴 <input id="startPresent" type="number" min="0" placeholder="그대로">분</label>
-      <button id="start" class="primary" disabled>공부 시작</button>
+      <button id="start" class="primary" disabled>연결하기</button>
     </div>
-    <div id="roomInfo" class="mut">로그인하면 홈(11)의 룸이 나옵니다.</div>
+    <div id="mateInfo" class="mut">로그인하면 홈(11)의 메이트가 나옵니다.</div>
   </div>
 
   <div class="card">
-    <h3>2. 공부 중 <span id="modeLabel" class="mode"></span></h3>
+    <h3>2. 연결 중 <span id="modeLabel" class="mode"></span></h3>
     <div class="row">
       <button data-ev="AWAY">자리 비움</button>
       <label class="mut">비운 시점 <input id="awayAgo" type="number" value="0" min="0">초 전</label>
@@ -83,11 +81,11 @@ summary{cursor:pointer;font-size:12.5px}
       <button data-ev="RETURN">돌아옴</button>
     </div>
     <div class="row">
-      <!-- 2026-11-23 베타 이벤트 4종: 쉬는 시간 · 동작 이벤트 삭제 (명세 18) -->
+      <!-- 2026-11-23 베타 이벤트 4종 (명세 18) -->
       <button data-ev="PRESENT">얼굴 보임</button>
       <button data-ev="IDLE_TALK">말 걸기 타이머</button>
       <span class="grow"></span>
-      <button id="end" class="danger">공부 끝</button>
+      <button id="end" class="danger">연결 끊기</button>
     </div>
     <div id="chat" class="chat"></div>
     <form id="chatForm" class="row">
@@ -95,7 +93,7 @@ summary{cursor:pointer;font-size:12.5px}
       <button class="primary">보내기</button>
     </form>
     <div class="row mut">빠른 답장
-      <button data-q="파이팅">파이팅</button><button data-q="졸려">졸려</button><button data-q="이거 어려워">이거 어려워</button>
+      <button data-q="안녕">안녕</button><button data-q="졸려">졸려</button><button data-q="심심해">심심해</button>
     </div>
   </div>
 
@@ -113,17 +111,16 @@ summary{cursor:pointer;font-size:12.5px}
   <div class="card">
     <h3>이번 세션 시간 <span class="mut">(화면이 프론트처럼 직접 셈)</span></h3>
     <table>
-      <tr><td>공부 시간 (쉬는 시간 뺌)</td><td class="n" id="tStudy">-</td></tr>
+      <tr><td>연결 시간</td><td class="n" id="tConnected">-</td></tr>
       <tr><td>그중 자리 지킴</td><td class="n" id="tPresent">-</td></tr>
       <tr><td>그중 자리 비움</td><td class="n" id="tAway">-</td></tr>
-      <tr><td>쉬는 시간</td><td class="n" id="tBreak">-</td></tr>
       <tr><td>복귀</td><td class="n" id="tReturns">-</td></tr>
       <tr><td>heartbeat (1분마다, 21)</td><td class="n" id="tHb">-</td></tr>
     </table>
   </div>
 
   <div class="card">
-    <h3>호감도 맞추기 <span class="mut">(공부 중에만, 기록에 '손으로 맞춤')</span></h3>
+    <h3>호감도 맞추기 <span class="mut">(연결 중에만, 기록에 '손으로 맞춤')</span></h3>
     <div class="row">
       <label>호감도 <input id="adjPoints" type="number" min="0" max="100"></label>
       <label>누적 자리 지킴 <input id="adjPresent" type="number" min="0">분</label>
@@ -159,7 +156,7 @@ const REASON = {CHAT: '대화', SESSION_EVENT: '자리 비움', STREAK: '연속 
 const SIGNAL = {AFFECTION: '애정 표현', COMPLIMENT: '칭찬', THANKS: '고마움', CONFIDE: '고민', SHARE: '근황 공유', CURIOUS: '관심',
   LOW_EFFORT: '단답', COMPLAINT: '불평', TEASE: '놀림', RUDE: '무례', HATE_OR_SEXUAL: '혐오 · 성적', NEUTRAL: '평범'};
 
-// S.s = 진행 중 세션: {id, characterId, mode: FOCUS|AWAY|BREAK, study, present, away, brk, returns, awayEventId, awayAt, awayLevel, hb}
+// S.s = 진행 중 연결: {id, characterId, mode: FOCUS(얼굴 보임)|AWAY, connected, present, away, returns, awayEventId, awayAt, awayLevel, hb}
 const S = {token: null, userId: null, member: null, mates: [], s: null, timer: null};
 
 const fmt = sec => { sec = Math.max(0, sec | 0); const h = sec / 3600 | 0, m = (sec % 3600) / 60 | 0, x = sec % 60;
@@ -211,7 +208,7 @@ function looks(c) {
     c.fallback ? '<b>미리 쓴 대사 (fallback)</b>' : null].filter(Boolean).join(' · ');
 }
 
-// ---- 로그인 · 룸 ----
+// ---- 로그인 · 메이트 ----
 
 /** member를 주면 그 회원으로 다시 로그인 (토큰 만료). 입력칸은 읽지 않는다 */
 async function login(member) {
@@ -236,20 +233,19 @@ async function enter() {
     const r = await login();
     note(`로그인: 사용자 #${S.userId} (${r.isNewUser ? '새로 가입' : '기존 회원'})`);
     const home = await call('GET', '/api/home');
-    // 2026-11-23 스터디룸 → 메이트: 룸 선택 칸은 숨기고, 연결할 수 있는(준비 중 아닌) 메이트만 캐릭터 칸에
+    // 연결할 수 있는(준비 중 아닌) 메이트만
     S.mates = home.mates.filter(m => !m.comingSoon);
-    $('#room').innerHTML = '<option value="0">(룸 없음)</option>';
     $('#character').innerHTML = S.mates.map(m => `<option value="${m.id}">${esc(m.name)}</option>`).join('');
     $('#character').disabled = false;
     if (home.activeConnection) note(`진행 중인 연결 #${home.activeConnection.connectionId}이 있습니다. 시작을 누르면 그 연결을 먼저 끝냅니다.`);
-    await loadRoom();
+    await loadMate();
   } catch (e) { fail('로그인', e); }
 }
 
-async function loadRoom() {
-  if (!characterId()) { $('#roomInfo').textContent = '메이트 없음'; sync(); return; }
+async function loadMate() {
+  if (!characterId()) { $('#mateInfo').textContent = '메이트 없음'; sync(); return; }
   const m = await call('GET', '/api/mates/' + characterId());
-  $('#roomInfo').innerHTML = `${esc(m.oneLiner || '')}<br>해시태그(31): ${(m.hashtags || []).map(esc).join(', ')}`;
+  $('#mateInfo').innerHTML = `${esc(m.oneLiner || '')}<br>해시태그(31): ${(m.hashtags || []).map(esc).join(', ')}`;
   sync();
   await refreshRelation();
 }
@@ -265,7 +261,7 @@ async function refreshRelation() {
     $('#pointsBar').style.width = r.points + '%';
     $('#stage').innerHTML = `· ${r.stage}단계 <b>${esc(r.stageName)}</b>`;
     const left = r.nextLevelSeconds - r.totalPresentSeconds;
-    $('#level').innerHTML = `레벨 <b>Lv.${r.level}</b> · 누적 자리 지킴 ${fmt(r.totalPresentSeconds)} (공부 ${fmt(r.totalStudySeconds)})`
+    $('#level').innerHTML = `레벨 <b>Lv.${r.level}</b> · 누적 자리 지킴 ${fmt(r.totalPresentSeconds)} (연결 ${fmt(r.totalStudySeconds)})`
       + ` · 다음 레벨까지 ${fmt(left)}`;
     $('#logs').innerHTML = snap.logs.length ? snap.logs.map(l => `<tr>
         <td>${new Date(l.createdAt).toLocaleTimeString()}</td>
@@ -290,7 +286,6 @@ const num = el => el.value === '' ? null : Number(el.value);
 
 async function start() {
   $('#start').disabled = true; // 연타로 세션이 두 번 만들어지지 않게
-  // 2026-11-23 연결 시작은 메이트만 (목표 시간 없음). 목표 시간 칸은 화면에만 남음
   const body = {mateId: characterId()};
   let r;
   try { r = await call('POST', '/api/connections', body); }
@@ -298,11 +293,11 @@ async function start() {
     if (e.data && e.data.code === 'CONNECTION_ALREADY_IN_PROGRESS') {
       const old = e.data.detail.connectionId;
       note(`진행 중이던 연결 #${old}을 0분으로 끝내고 다시 시작합니다.`);
-      try { await call('POST', `/api/connections/${old}/end`, times({study: 0, present: 0, brk: 0})); r = await call('POST', '/api/connections', body); }
+      try { await call('POST', `/api/connections/${old}/end`, times({connected: 0, present: 0})); r = await call('POST', '/api/connections', body); }
       catch (e2) { sync(); return fail('연결 시작', e2); }
     } else { sync(); return fail('연결 시작', e); }
   }
-  S.s = {id: r.connectionId, characterId: body.mateId, mode: 'FOCUS', study: 0, present: 0, away: 0, brk: 0, returns: 0,
+  S.s = {id: r.connectionId, characterId: body.mateId, mode: 'FOCUS', connected: 0, present: 0, away: 0, returns: 0,
     awayEventId: null, awayAt: 0, awayLevel: 0, hb: '아직', last: Date.now()};
   $('#report').hidden = true;
   note(`연결 시작 (16): 연결 #${r.connectionId} · ${esc(r.mate.name)}`);
@@ -314,10 +309,9 @@ async function start() {
   await sendEvent('PRESENT', 0, '연결 시작 · 얼굴 보임');
 }
 
-/** 명세 21 · 22 누적값 4개. 화면 타이머의 공부(study) = 카메라 켬, 쉬기(brk)는 없어져 0 (2026-11-23) */
+/** 명세 21 · 22 누적값 4개. 이 화면은 카메라를 늘 켠 것으로 센다 */
 function times(s) {
-  const connected = s.study + s.brk;
-  return {connectedSeconds: connected, presentSeconds: s.present, cameraOnSeconds: s.study, pipSeconds: 0};
+  return {connectedSeconds: s.connected, presentSeconds: s.present, cameraOnSeconds: s.connected, pipSeconds: 0};
 }
 
 async function sendEvent(type, ago = 0, label = EVENT[type]) {
@@ -334,7 +328,7 @@ async function sendEvent(type, ago = 0, label = EVENT[type]) {
   try {
     const occurredAt = new Date(type === 'AWAY' ? s.awayAt : Date.now()).toISOString();
     const r = await call('POST', `/api/connections/${s.id}/events`, {type, occurredAt});
-    if (r.eventId == null) return note(`${esc(label)} (18) → 무시됨: 쉬는 중이거나 같은 동작을 1분 안에 또 보냄`);
+    if (r.eventId == null) return note(`${esc(label)} (18) → 무시됨: 같은 이벤트를 1분 안에 또 보냄`);
     const c = r.characters[0] || {};
     note(`${esc(label)} (18) · 알아채는 동작 ${c.motion ? esc(c.motion.file) : '없음'} · ${affinityText(c.affinity)}`);
     await react(r.eventId, type === 'AWAY' ? 1 : undefined);
@@ -373,15 +367,15 @@ function tick() {
   const dt = Math.floor((Date.now() - s.last) / 1000);
   if (dt < 1) return;
   s.last += dt * 1000;
-  const before = s.study + s.brk;
-  if (s.mode === 'BREAK') s.brk += dt;
-  else { s.study += dt; if (s.mode === 'FOCUS') s.present += dt; else s.away += dt; }
+  const before = s.connected;
+  s.connected += dt;
+  if (s.mode === 'FOCUS') s.present += dt; else s.away += dt;
   if (s.mode === 'AWAY' && s.awayEventId) { // 프론트처럼: 1분 지나면 강도 2, 5분이면 강도 3 (한 번에 하나)
     const gone = (Date.now() - s.awayAt) / 1000;
     const want = gone >= 300 ? 3 : gone >= 60 ? 2 : 1;
     if (want > s.awayLevel) { s.awayLevel = want; react(s.awayEventId, want); }
   }
-  if (Math.floor((s.study + s.brk) / 60) > Math.floor(before / 60)) heartbeat();
+  if (Math.floor(s.connected / 60) > Math.floor(before / 60)) heartbeat();
   renderTimes();
 }
 
@@ -395,10 +389,9 @@ async function heartbeat() {
 
 function renderTimes() {
   const s = S.s;
-  $('#tStudy').textContent = s ? fmt(s.study) : '-';
+  $('#tConnected').textContent = s ? fmt(s.connected) : '-';
   $('#tPresent').textContent = s ? fmt(s.present) : '-';
   $('#tAway').textContent = s ? fmt(s.away) : '-';
-  $('#tBreak').textContent = s ? fmt(s.brk) : '-';
   $('#tReturns').textContent = s ? s.returns + '회' : '-';
   $('#tHb').textContent = s ? s.hb : '-';
 }
@@ -412,7 +405,7 @@ async function end() {
     S.s = null;
     const rel = r.relation;
     $('#report').hidden = false;
-    $('#report').innerHTML = `<h3>3. 공부 끝 (22) · ${esc(r.endType)}</h3>
+    $('#report').innerHTML = `<h3>3. 연결 끊기 (22) · ${esc(r.endType)}</h3>
       <table>
         <tr><td>연결 시간 · 함께한 시간 · 자리 비움</td><td class="n">${fmt(r.connectedSeconds)} · ${fmt(r.presentSeconds)} · ${fmt(r.awaySeconds)}</td></tr>
         <tr><td>복귀</td><td class="n">${r.returnCount}회</td></tr>
@@ -423,9 +416,9 @@ async function end() {
       <p class="mut">호감도는 대화(20) 응답에서 봅니다${adjusted}</p>
       <p>완료 대사: <b>${esc(r.closingLine)}</b></p>`;
     const again = await call('GET', `/api/connections/${r.connectionId}`);
-    note(`공부 끝 · 리포트 조회 (23)는 ${JSON.stringify(again) === JSON.stringify(r) ? '22 응답과 같음' : '<b>22 응답과 다름</b> (요청 기록 확인)'}`);
+    note(`연결 끊기 · 리포트 조회 (23)는 ${JSON.stringify(again) === JSON.stringify(r) ? '22 응답과 같음' : '<b>22 응답과 다름</b> (요청 기록 확인)'}`);
   } catch (e) {
-    fail('공부 끝 (22)', e);
+    fail('연결 끊기 (22)', e);
     if (S.s) { S.s.last = Date.now(); S.timer = setInterval(tick, 1000); } // 안 끝났으면 계속 센다 (다시 누를 수 있게)
   }
   sync();
@@ -436,13 +429,12 @@ async function end() {
 function sync() {
   const s = S.s, mode = s ? s.mode : null;
   $('#start').disabled = !!s || !characterId();
-  $('#room').disabled = true; // 룸 없음 (2026-11-23)
   $('#character').disabled = !!s || !(S.mates || []).length;
   // 점수는 세션 기록으로만 맞춘다 (시작 전에는 '시작할 때 호감도' 칸). 세션 중에는 사용자를 바꾸지 않는다
   for (const b of $$('#adjust, [data-p]')) b.disabled = !s;
   for (const b of $$('#login, #newUser')) b.disabled = !!s;
   $('#modeLabel').className = 'mode ' + (mode || '');
-  $('#modeLabel').textContent = {FOCUS: '· 자리 지킴', AWAY: '· 자리 비움', BREAK: '· 쉬는 중'}[mode] || '';
+  $('#modeLabel').textContent = {FOCUS: '· 자리 지킴', AWAY: '· 자리 비움'}[mode] || '';
   const on = {AWAY: mode === 'FOCUS', RETURN: mode === 'AWAY', PRESENT: true, IDLE_TALK: true};
   for (const b of $$('[data-ev]')) b.disabled = !s || (b.dataset.ev in on ? !on[b.dataset.ev] : false);
   for (const b of $$('[data-int]')) b.disabled = mode !== 'AWAY' || !s.awayEventId;
@@ -452,7 +444,7 @@ function sync() {
 
 $('#login').onclick = enter;
 $('#newUser').onclick = () => { $('#member').value = ''; enter(); };
-$('#character').onchange = () => loadRoom().catch(e => fail('메이트 상세 (31)', e));
+$('#character').onchange = () => loadMate().catch(e => fail('메이트 상세 (31)', e));
 $('#start').onclick = start;
 $('#end').onclick = end;
 for (const b of $$('[data-ev]')) b.onclick = () => sendEvent(b.dataset.ev, b.dataset.ev === 'AWAY' ? Number($('#awayAgo').value) || 0 : 0);

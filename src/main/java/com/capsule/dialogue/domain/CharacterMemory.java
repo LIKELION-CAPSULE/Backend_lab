@@ -28,6 +28,16 @@ public class CharacterMemory {
     private UUID sourceRequestId;
     private Instant createdAt;
     private Instant updatedAt;
+    /** PROFILE(늘 넣음) · EVENT(키워드가 걸릴 때만) · THREAD(다음 연결 첫 대화에) (ADR 0037) */
+    private String kind = PROFILE;
+    /** 쉼표로 나눈 낱말: 사용자 말에 하나라도 있으면 꺼낸다 */
+    private String keywords = "";
+    /** 1(사소) ~ 3(잊으면 서운할 것) */
+    private int importance = 2;
+
+    public static final String PROFILE = "PROFILE";
+    public static final String EVENT = "EVENT";
+    public static final String THREAD = "THREAD";
 
     public CharacterMemory(long userId, long characterId, String content, UUID sourceRequestId, Instant now) {
         this.userId = userId;
@@ -42,5 +52,12 @@ public class CharacterMemory {
         this.content = content;
         this.sourceRequestId = sourceRequestId;
         this.updatedAt = now;
+    }
+
+    public CharacterMemory tagged(String kind, String keywords, int importance) {
+        this.kind = kind;
+        this.keywords = keywords;
+        this.importance = importance;
+        return this;
     }
 }

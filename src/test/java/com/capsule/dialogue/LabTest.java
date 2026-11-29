@@ -2,7 +2,6 @@ package com.capsule.dialogue;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.contains;
-import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.startsWith;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -95,16 +94,16 @@ class LabTest {
 
         String turn = body(call(post(API + "/sessions/" + session + "/turns"), Map.of("text", "안녕"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.reply").value("「안녕」… 그렇구나. 한 문제만 더 해보자."))
+                .andExpect(jsonPath("$.reply").value("「안녕」… 그렇구나. 나도 그래."))
                 .andExpect(jsonPath("$.emotion").value("NEUTRAL"))
-                // 호감도: 결정 모델이 말의 종류를 고른다 (Fake는 첫 보기 NEUTRAL) → 0점
-                .andExpect(jsonPath("$.affinity").value(0))
-                .andExpect(jsonPath("$.trace.signal").value("NEUTRAL"))
+                // 메이트(채린)는 옛 호감도를 안 쓴다: 말의 종류를 고르지 않아 점수도 결정 모델 호출도 없다 (I-1, ADR 0039)
+                .andExpect(jsonPath("$.affinity").doesNotExist())
+                .andExpect(jsonPath("$.trace.signal").doesNotExist())
                 .andExpect(jsonPath("$.overBudget").value(false))
                 .andExpect(jsonPath("$.trace.prompts['chat.system'].id").value(draft))
-                .andExpect(jsonPath("$.usages[*].purpose").value(containsInAnyOrder("CHAT", "DECIDE")))
+                .andExpect(jsonPath("$.usages[*].purpose").value(contains("CHAT")))
                 .andExpect(jsonPath("$.usages[?(@.purpose == 'CHAT')].request.system[0].text")
-                        .value(contains("너는 말포이. 실험 버전")))
+                        .value(contains("너는 채린. 실험 버전")))
                 .andExpect(jsonPath("$.usages[?(@.purpose == 'CHAT')].request.system[0].cache")
                         .value(contains(true))));
         long turnId = ((Number) JsonPath.read(turn, "$.id")).longValue();
@@ -140,10 +139,10 @@ class LabTest {
                                 3,
                                 "config",
                                 Map.of("nickname", "민수"),
-                                "studySeconds",
+                                "seconds",
                                 3000))
                 .andExpect(jsonPath("$.length()").value(3))
-                .andExpect(jsonPath("$[0].output.closingLine").value("(가짜 완료 대사) 오늘 공부 수고했어."))
+                .andExpect(jsonPath("$[0].output.closingLine").value("(가짜 완료 대사) 오늘 수고했어."))
                 .andExpect(jsonPath("$[0].usages[0].purpose").value("CLOSING"))
                 .andExpect(jsonPath("$[0].usages[0].request.system[0].text")
                         .value(org.hamcrest.Matchers.containsString("50분")));
@@ -164,23 +163,23 @@ class LabTest {
                                 Map.of("nickname", "민수"),
                                 "history",
                                 List.of(
-                                        Map.of("sender", "USER", "content", "수학 3단원 끝내고 쉴게"),
-                                        Map.of("sender", "CHARACTER", "content", "좋아, 끝나면 말해."))))
+                                        Map.of("sender", "USER", "content", "잠깐 물 좀 떠 올게"),
+                                        Map.of("sender", "CHARACTER", "content", "그래, 다녀와."))))
                 .andExpect(jsonPath("$[0].output.content").value(startsWith("(가짜 반응)")))
                 // 캐릭터 설정이 있으면 [답장과 같은 고정 블록] + [상황 카드], 방금 나눈 대화는 메시지로, 일어난 일은 마지막 사용자 차례
-                .andExpect(jsonPath("$[0].usages[0].request.messages[0].text").value("수학 3단원 끝내고 쉴게"))
+                .andExpect(jsonPath("$[0].usages[0].request.messages[0].text").value("잠깐 물 좀 떠 올게"))
                 .andExpect(jsonPath("$[0].usages[0].request.messages[2].text")
                         .value(org.hamcrest.Matchers.containsString("5분째 돌아오지 않았다")))
                 .andExpect(jsonPath("$[0].usages[0].request.system[1].text")
-                        .value(org.hamcrest.Matchers.containsString("흥, 도망간 줄 알았잖아."))) // 단계 1의 AWAY_3 대사가 반응 카드에 예시로
-                // 반응 고정 블록은 바이블 · 규칙만: 답장의 관계 설명 · 말투 샘플(단계 1 "앉든가")은 없다
+                        .value(org.hamcrest.Matchers.containsString("말도 없이 가네."))) // AWAY_3 칸이 없으면 AWAY 대사가 반응 카드에 예시로
+                // 반응 고정 블록은 바이블 · 지금 장면 · 규칙만: 장면의 말투(tone) · 예시 대사는 카드에
                 .andExpect(jsonPath("$[0].usages[0].request.system[0].text")
                         .value(org.hamcrest.Matchers.allOf(
-                                org.hamcrest.Matchers.containsString("너는 말포이다"),
+                                org.hamcrest.Matchers.containsString("이름은 강채린"),
+                                org.hamcrest.Matchers.containsString("# 지금 장면"),
                                 org.hamcrest.Matchers.containsString("(방금 일어난 일: …)"),
-                                org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("앉든가")),
-                                org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("서먹한 사이")),
-                                org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("도망간 줄")))));
+                                org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("아직 어색한 단계")),
+                                org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("말도 없이 가네")))));
 
         mvc.perform(get(API + "/usages/summary").param("days", "1"))
                 .andExpect(status().isOk())

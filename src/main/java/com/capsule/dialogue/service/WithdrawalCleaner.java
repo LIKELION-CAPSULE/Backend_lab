@@ -2,6 +2,7 @@ package com.capsule.dialogue.service;
 
 import com.capsule.dialogue.repository.CharacterMemoryRepository;
 import com.capsule.dialogue.repository.ConversationRepository;
+import com.capsule.dialogue.repository.EpisodeChoiceRepository;
 import com.capsule.user.api.UserWithdrawnEvent;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.event.EventListener;
@@ -18,10 +19,12 @@ public class WithdrawalCleaner {
 
     private final ConversationRepository conversations;
     private final CharacterMemoryRepository memories;
+    private final EpisodeChoiceRepository episodes;
 
     @EventListener
     public void on(UserWithdrawnEvent event) {
         conversations.deleteByUserId(event.userId()); // 대화 원문 · 세션 카드는 CASCADE
         memories.deleteByUserId(event.userId());
+        episodes.deleteByUserId(event.userId());
     }
 }
