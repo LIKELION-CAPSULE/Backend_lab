@@ -125,6 +125,23 @@
 -- 2026-11-24 변경 (모델 형식 기본값)
 --   - live2d_models.format 기본값 CUBISM → ALIVING2D_V2. 앞으로 넣는 모델은 Aliving2D 묶음(model.json).
 --     지금 있는 Cubism 모델(메이트 말포이 · 아바타)은 CUBISM 그대로(시드 · 데이터에 format을 적어 둠)
+--
+-- 2026-11-28 변경 (메이트 대화 구조, ADR 0037)
+--   - character_profiles.episodes 추가: 에피소드(장면). 비어 있지 않으면 답장이 메이트 구조로 돈다
+--   - character_memories.kind · keywords · importance 추가: 기억을 종류로 나누고 키워드가 걸릴 때만 꺼낸다
+--
+-- 2026-11-28 변경 (에피소드 해금 · 메이트 답 형식, ADR 0039)
+--   - character_profiles.episodes 항목에 unlockStage(친밀도 단계) · samples(그 장면의 말투 예시) 추가 (jsonb라 구조 변경 없음)
+--   - chat_messages.aside 추가: 메이트 답의 숨긴 칸(속 · 행동 · 표정). 화면에는 content만, 다음 턴 프롬프트에 같이 넣는다
+--   - mate_episode_choices 추가: 에피소드가 다 열린 뒤 사용자가 고른 장면 (api.md 51)
+--   - (2026-11-29) mate_connection_episodes 추가: 연결마다 쓰는 장면. 장면은 다음 접속에서 바뀐다
+--   - character_profiles.expression_stages 추가: 표정이 열리는 친밀도 단계 → 2026-11-29 삭제 (단계별 표정 해금 뺌, 표정은 처음부터 전부)
+--
+-- 2026-11-28 변경 (메이트 템플릿: 말할거리 · 에피소드별 말투 · 로어북, ADR 0040)
+--   - character_profiles.mate 추가: 장면에 묶이지 않는 말할거리 {"talks": [...], "story": [...]}
+--   - character_profiles.episodes 항목에 tone(그 장면의 말투) · lore(그 장면의 로어북) · talks(그 장면의 말할거리)
+--     · dialogues(그 장면의 대화 예시) 추가 (jsonb라 구조 변경 없음)
+--   - 메이트 구조는 로어북을 한 턴에 최대 3장 넣는다 (옛 구조는 2장 그대로)
 -- =====================================================================
 
 BEGIN;
@@ -641,7 +658,10 @@ CREATE TABLE character_memories (
     content           text        NOT NULL CHECK (char_length(content) BETWEEN 1 AND 80),
     source_request_id uuid,                               -- 이 기억을 만든 · 고친 메시지 요청 (메시지는 지워지므로 FK 아님)
     created_at        timestamptz NOT NULL DEFAULT now(),
-    updated_at        timestamptz NOT NULL DEFAULT now()
+    updated_at        timestamptz NOT NULL DEFAULT now(),
+    kind              text        NOT NULL DEFAULT 'PROFILE' CHECK (kind IN ('PROFILE', 'EVENT', 'THREAD')),  -- 늘 넣음 · 키워드가 걸릴 때만 · 다음 연결 첫 대화에 (ADR 0037)
+    keywords          text        NOT NULL DEFAULT '',    -- 쉼표로 나눈 낱말. 사용자 말에 하나라도 있으면 꺼낸다
+    importance        integer     NOT NULL DEFAULT 2 CHECK (importance BETWEEN 1 AND 3)
 );
 CREATE INDEX idx_character_memories_owner ON character_memories (user_id, character_id);
 
@@ -663,8 +683,27 @@ CREATE TABLE chat_messages (
     voice_charged   boolean NOT NULL DEFAULT false,      -- CHARACTER만: 이 답장에서 보이스 20을 깎았는지 (api.md 28 '음성', 재전송 charged 계산용, 2026-11-24)
     rating          text CHECK (rating IN ('UP', 'DOWN')),                  -- CHARACTER만: 사용자 평가 (api.md 40)
     hidden_at       timestamptz,                          -- 신고로 가린 시각 (api.md 41). 대화방 · 이전 대화에서 빠짐
+    aside           text,                                 -- CHARACTER만: 메이트 답의 대사 밖 칸(표정 · 지문 줄, 2026-11-29 전 답은 속 · 행동 · 표정). 다음 턴 프롬프트에 넣고, 지문은 api.md 20 · 28 · 32 narration으로도 나간다
     UNIQUE (conversation_id, request_id, sender)          -- 재전송돼도 질문·답변 각각 한 번만
 );
+
+-- 에피소드 고르기 (2026-11-28, api.md 51, ADR 0039). 에피소드가 다 열린 뒤 고른 장면. 없으면 열린 것 중 마지막
+CREATE TABLE mate_episode_choices (
+    user_id      bigint      NOT NULL,
+    character_id bigint      NOT NULL,
+    episode_code text        NOT NULL,                    -- character_profiles.episodes[].code
+    updated_at   timestamptz NOT NULL,
+    PRIMARY KEY (user_id, character_id)
+);
+-- 연결마다 쓰는 장면 (2026-11-29): 연결에서 처음 말할 때(인사 · 첫 답장) 정하고 끝날 때까지 그대로. 장면은 다음 접속에서 바뀐다
+CREATE TABLE mate_connection_episodes (
+    connection_id bigint      PRIMARY KEY,                -- connections.id (session 모듈, FK 없음)
+    user_id       bigint      NOT NULL,                   -- 탈퇴 때 지우려고
+    character_id  bigint      NOT NULL,
+    episode_code  text        NOT NULL,
+    created_at    timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX idx_mate_connection_episodes_user ON mate_connection_episodes (user_id);
 CREATE INDEX idx_chat_messages_connection ON chat_messages (connection_id, id);
 CREATE INDEX idx_chat_messages_room ON chat_messages (conversation_id, id);  -- 32 대화방 기록 (최신순 커서)
 
@@ -737,7 +776,9 @@ CREATE TABLE character_profiles (
     study_style          text        NOT NULL,           -- 공부 중 답 길이 · 구성 (예: 1~2문장, 공부 얘기 중심)
     break_style          text        NOT NULL,           -- 쉬는 시간 답 길이 · 구성 (예: 2~4문장, 공부 재촉 없이 수다)
     samples              jsonb       NOT NULL DEFAULT '[]',  -- 관계 단계별 말투 샘플 [{"minStage", "user", "reply"}] (ADR 0022 결정 19)
-    lore                 jsonb       NOT NULL DEFAULT '[]',  -- 로어북 [{"title", "keys": [...], "text"}]. 사용자 말에 keys 중 하나가 있으면 그 카드만 답장 프롬프트에 (최대 2장)
+    lore                 jsonb       NOT NULL DEFAULT '[]',  -- 로어북 [{"title", "keys": [...], "text"}]. 방금 주고받은 말에 keys 중 하나가 있으면 그 카드만 답장 프롬프트에 (옛 구조 2장 · 메이트 구조 3장). 설정도, 그 상황에서만 필요한 규칙도 같은 모양 (ADR 0040)
+    episodes             jsonb       NOT NULL DEFAULT '[]',  -- 에피소드(장면) [{"code", "title", "prompt", "unlockStage", "tone", "samples", "dialogues", "lore", "talks"}]. 있으면 답장이 메이트 구조로 돈다 (ADR 0037 · 0039 · 0040)
+    mate                 jsonb       NOT NULL DEFAULT '{}',  -- 메이트가 먼저 꺼내는 얘기 중 장면에 묶이지 않는 것 {"talks": [{"title", "line", "notes", "fromStage"}], "story": [같은 모양, 순서대로]} (ADR 0040)
     content_version      integer     NOT NULL DEFAULT 0,     -- 불러온 profile.yml의 version. 파일 쪽이 더 높으면 앱 시작 때 파일로 다시 불러온다 (lab_edited_at이 있으면 안 덮음)
     lab_edited_at        timestamptz,                        -- 실험실에서 마지막으로 고친 때. NULL이면 파일 값 그대로. 파일 값으로 바꾸면(reseed) NULL
     updated_at           timestamptz NOT NULL DEFAULT now()
