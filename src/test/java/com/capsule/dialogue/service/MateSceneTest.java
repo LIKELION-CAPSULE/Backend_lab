@@ -59,7 +59,7 @@ class MateSceneTest {
         assertThat(MateScene.systemVars(CHAERIN, 1, "민수")).doesNotContainKey("samples");
         // 답 형식은 답장 · 상태 반응이 같은 글 (표정은 단계와 상관없이 전부)
         assertThat(MateScene.systemVars(CHAERIN, 1, "민수").get("format"))
-                .contains("표정: 기본 · 웃음 · 짜증 · 부끄러움 중 하나", "지문:", "말:");
+                .contains("표정: 삐짐 · 행복 · 경멸 · 하품 · 화남 · 웃음 · 수줍음 · 집중 중 하나", "지문:", "말:");
         assertThat(first).contains("<말투 예시");
         List<CharacterContent.Sample> pool = java.util.stream.IntStream.range(0, 30)
                 .mapToObj(i -> new CharacterContent.Sample(1, "u" + i, "r" + i))

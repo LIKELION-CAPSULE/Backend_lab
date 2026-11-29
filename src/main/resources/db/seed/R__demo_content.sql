@@ -44,11 +44,10 @@ VALUES (1, 1, 'GREETING', NULL, NULL, 6),
        (3, 1, 'AWAY', 2, NULL, 1),
        (4, 1, 'AWAY', 3, NULL, 1),
        (5, 1, 'RETURN', NULL, NULL, 6),
-       -- 채린 표정 4개(characters/chaerin/profile.yml expressions) → 모델 표정 파일. '기본'은 행이 없다 = 표정 파일 없이 기본 얼굴
-       -- 확정 필요: 짜증을 삐짐(1)과 화남(5) 중 무엇으로 (지금은 '투닥거림' 설명에 가까운 삐짐)
+       -- 채린 표정 8개(characters/chaerin/profile.yml expressions) = 모델 표정 파일 이름 그대로 (2026-11-29). 나머지 5개는 맨 아래
        (6, 1, '웃음', NULL, NULL, 6),
-       (7, 1, '짜증', NULL, NULL, 1),
-       (8, 1, '부끄러움', NULL, NULL, 7)
+       (7, 1, '삐짐', NULL, NULL, 1),
+       (8, 1, '수줍음', NULL, NULL, 7)
 ON CONFLICT (id) DO UPDATE SET model_id = EXCLUDED.model_id, trigger_type = EXCLUDED.trigger_type,
     intensity = EXCLUDED.intensity, motion_id = EXCLUDED.motion_id, expression_id = EXCLUDED.expression_id;
 
@@ -110,5 +109,13 @@ SELECT setval(pg_get_serial_sequence('live2d_models', 'id'), (SELECT max(id) FRO
 SELECT setval(pg_get_serial_sequence('live2d_motions', 'id'), (SELECT max(id) FROM live2d_motions));
 SELECT setval(pg_get_serial_sequence('live2d_expressions', 'id'), (SELECT max(id) FROM live2d_expressions));
 SELECT setval(pg_get_serial_sequence('live2d_reaction_maps', 'id'), (SELECT max(id) FROM live2d_reaction_maps));
+
+-- 채린 표정 8개 중 위에 없는 5개 (감정 이름 = 표정 파일 이름). id를 고정하지 않는다: 공용 개발 DB에는 관리 API로 넣은
+-- 다른 모델의 행이 9번 이후에 있을 수 있어 고정 id면 덮어쓴다. 모델 1 행은 맨 위에서 다 지우고 다시 넣으므로 쌓이지 않는다
+INSERT INTO live2d_reaction_maps (model_id, trigger_type, expression_id)
+SELECT 1, e.name, e.id
+FROM live2d_expressions e
+WHERE e.model_id = 1
+  AND e.name IN ('행복', '경멸', '하품', '화남', '집중');
 SELECT setval(pg_get_serial_sequence('avatars', 'id'), (SELECT max(id) FROM avatars));
 SELECT setval(pg_get_serial_sequence('characters', 'id'), (SELECT max(id) FROM characters));

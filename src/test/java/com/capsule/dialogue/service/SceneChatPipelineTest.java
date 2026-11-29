@@ -80,7 +80,7 @@ class SceneChatPipelineTest {
     void expressionChoicesFollowTheListWithTheGuide() {
         // 결정 모델 보기: 표정 목록 순서 그대로
         assertThat(CHAERIN.expressionChoices().keySet()).containsExactlyElementsOf(CHAERIN.expressions());
-        assertThat(CHAERIN.expressionChoices().get("부끄러움")).contains("칭찬");
+        assertThat(CHAERIN.expressionChoices().get("수줍음")).contains("칭찬");
         assertThat(CHAERIN.withVersion(1).expressionGuide()).isEqualTo(CHAERIN.expressionGuide());
     }
 

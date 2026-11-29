@@ -54,8 +54,9 @@ class CharacterContentTest {
         CharacterContent c = contents.find(1).orElseThrow();
         assertThat(c.code()).isEqualTo("chaerin");
         assertThat(c.safety()).isEqualTo(CharacterContent.MINOR);
-        assertThat(c.expressions()).containsExactly("기본", "웃음", "짜증", "부끄러움");
-        assertThat(c.expressionGuide()).containsKeys("웃음", "부끄러움"); // 결정 모델 보기 설명이 DB까지 간다
+        // 표정 = 모델 표정 파일 8개 이름 그대로 (2026-11-29)
+        assertThat(c.expressions()).containsExactly("삐짐", "행복", "경멸", "하품", "화남", "웃음", "수줍음", "집중");
+        assertThat(c.expressionGuide()).containsKeys("웃음", "수줍음"); // 결정 모델 보기 설명이 DB까지 간다
         assertThat(c.episodes()).hasSize(5);
         assertThat(contents.find(2).orElseThrow().code()).isEqualTo("dohyun");
     }
