@@ -4,19 +4,26 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.capsule.TestcontainersConfiguration;
+import com.capsule.common.error.ApiException;
 import com.capsule.credit.api.CreditCommands;
 import com.capsule.credit.api.CreditQuery;
 import com.capsule.credit.api.CreditTypes.Credits;
 import com.capsule.credit.api.CreditTypes.SpendResult;
+import com.capsule.credit.domain.CreditErrorCode;
 import com.capsule.credit.service.CreditService;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -41,6 +48,9 @@ class CreditServiceTest {
     CreditCommands commands;
 
     @Autowired
+    CreditService credits;
+
+    @Autowired
     JdbcTemplate jdbc;
 
     @Autowired
@@ -57,30 +67,77 @@ class CreditServiceTest {
     }
 
     @Test
-    void attendanceIsGrantedOncePerDay() {
-        Credits first = query.current(userId);
+    void attendanceIsGrantedOnlyByTheButtonOncePerDay() {
+        assertThat(query.current(userId).todayRemaining()).isZero(); // 조회는 출석분을 주지 않는다 (2026-11-29)
+        assertThat(credits.attendance(userId)).isEqualTo(new CreditService.Attendance(false, 0));
+
+        CreditService.CheckIn in = credits.checkIn(userId);
+        assertThat(in.granted()).isEqualTo(1500);
+        assertThat(in.cycleDay()).isEqualTo(1);
+        Credits first = in.summary().credits();
         assertThat(first.todayRemaining()).isEqualTo(1500);
         assertThat(first.attendanceRemaining()).isEqualTo(1500);
-        assertThat(first.inviteBalance()).isZero();
         assertThat(first.low()).isFalse();
         assertThat(first.attendanceExpiresAt()).isAfter(java.time.Instant.now());
         assertThat(first.attendanceGrantedNow()).isTrue(); // 방금 지급 → 출석 토스트
-        Credits again = query.current(userId);
-        assertThat(again.attendanceGrantedNow()).isFalse(); // 같은 날 두 번째부터는 false
-        assertThat(again.todayRemaining()).isEqualTo(first.todayRemaining()); // 같은 날 다시 불러도 한 번만
+        assertThat(query.current(userId).attendanceGrantedNow()).isFalse();
+        assertThat(credits.attendance(userId)).isEqualTo(new CreditService.Attendance(true, 1));
+
+        assertThatThrownBy(() -> credits.checkIn(userId))
+                .isInstanceOfSatisfying(
+                        ApiException.class,
+                        e -> assertThat(e.errorCode()).isEqualTo(CreditErrorCode.ALREADY_CHECKED_IN));
         assertThat(types()).containsExactly("ATTENDANCE");
     }
 
     @Test
+    void twoTabsAtOnceGrantOnce() throws Exception {
+        try (ExecutorService pool = Executors.newFixedThreadPool(2)) {
+            Callable<Boolean> tap = () -> {
+                try {
+                    credits.checkIn(userId);
+                    return true;
+                } catch (ApiException e) {
+                    return false;
+                }
+            };
+            List<Future<Boolean>> both = pool.invokeAll(List.of(tap, tap));
+            assertThat(both.get(0).get() ^ both.get(1).get()).isTrue(); // 하나만 성공
+        }
+        assertThat(types()).containsExactly("ATTENDANCE");
+    }
+
+    @Test
+    void daysAccumulateWithGapsAndStopAtFourteen() {
+        // 지난 13일 중 띄엄띄엄 출석 (빠진 날이 있어도 처음부터 다시 하지 않는다)
+        for (int i = 1; i <= 13; i++) {
+            jdbc.update(
+                    "INSERT INTO credit_grants (user_id, kind, amount, remaining, granted_on, expires_at, expired_at)"
+                            + " VALUES (?, 'ATTENDANCE', 1500, 0, current_date - ?, now(), now())",
+                    userId,
+                    i * 2);
+        }
+        assertThat(credits.attendance(userId).cycleDay()).isEqualTo(13);
+        assertThat(credits.checkIn(userId).cycleDay()).isEqualTo(14);
+        // 다음 날: 14칸을 다 채워서 더 주지 않는다
+        jdbc.update("UPDATE credit_grants SET granted_on = granted_on - 1 WHERE user_id = ?", userId);
+        assertThatThrownBy(() -> credits.checkIn(userId))
+                .isInstanceOfSatisfying(
+                        ApiException.class,
+                        e -> assertThat(e.errorCode()).isEqualTo(CreditErrorCode.ATTENDANCE_COMPLETED));
+        assertThat(credits.attendance(userId)).isEqualTo(new CreditService.Attendance(false, 14));
+    }
+
+    @Test
     void yesterdaysAttendanceExpiresAndTodaysIsGranted() {
-        query.current(userId);
+        credits.checkIn(userId);
         commands.spend(userId, 20, "보이스 대화 · 채린", UUID.randomUUID());
         // 어제 받은 것으로 만든다 (오전 5시가 지남)
         jdbc.update(
                 "UPDATE credit_grants SET granted_on = granted_on - 1, expires_at = now() - interval '1 second'"
                         + " WHERE user_id = ?",
                 userId);
-        Credits now = query.current(userId);
+        Credits now = credits.checkIn(userId).summary().credits();
         assertThat(now.todayRemaining()).isEqualTo(1500);
         assertThat(types()).containsExactly("ATTENDANCE", "USE", "EXPIRE", "ATTENDANCE");
         assertThat(jdbc.queryForList(
@@ -93,6 +150,7 @@ class CreditServiceTest {
 
     @Test
     void spendUsesAttendanceFirstOnceAndNeverGoesNegative() {
+        credits.checkIn(userId);
         assertThat(commands.grantInvite(userId, 1000, 1L, true, "친구 초대")).isTrue();
         assertThat(commands.grantInvite(userId, 1000, 1L, true, "친구 초대")).isFalse(); // 한 번만
 
@@ -118,9 +176,26 @@ class CreditServiceTest {
 
     @Test
     void summaryAndTransactionsApi() throws Exception {
+        String sub = String.valueOf(userId);
+        mvc.perform(get("/api/attendance").with(jwt().jwt(j -> j.subject(sub))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.checkedToday").value(false))
+                .andExpect(jsonPath("$.data.cycleDay").value(0))
+                .andExpect(jsonPath("$.data.totalDays").value(0))
+                .andExpect(jsonPath("$.data.cycleLength").value(14))
+                .andExpect(jsonPath("$.data.rewardPerDay").value(1500));
+        mvc.perform(post("/api/attendance/check-in").with(jwt().jwt(j -> j.subject(sub))))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.granted").value(1500))
+                .andExpect(jsonPath("$.data.cycleDay").value(1))
+                .andExpect(jsonPath("$.data.credits.todayRemaining").value(1500))
+                .andExpect(jsonPath("$.data.credits.attendanceGrantedNow").value(true))
+                .andExpect(jsonPath("$.data.credits.todayUsed").value(0));
+        mvc.perform(post("/api/attendance/check-in").with(jwt().jwt(j -> j.subject(sub))))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("ALREADY_CHECKED_IN"));
         commands.grantInvite(userId, 1000, 2L, false, "친구 초대"); // 받은 사람 몫: 친구를 초대한 건 아님
         commands.spend(userId, 50, "보이스 · 고급 대화 · 채린", UUID.randomUUID());
-        String sub = String.valueOf(userId);
 
         mvc.perform(get("/api/credits").with(jwt().jwt(j -> j.subject(sub))))
                 .andExpect(status().isOk())
@@ -131,7 +206,7 @@ class CreditServiceTest {
                 .andExpect(jsonPath("$.data.invitedFriends").value(0))
                 .andExpect(jsonPath("$.data.attendanceExpiresAt").isString());
 
-        // 최신순: 사용 → 초대 → 출석 (초대 지급 때 그날 출석이 먼저 들어감)
+        // 최신순: 사용 → 초대 → 출석
         String first = mvc.perform(
                         get("/api/credits/transactions").param("size", "2").with(jwt().jwt(j -> j.subject(sub))))
                 .andExpect(jsonPath("$.data.items.length()").value(2))

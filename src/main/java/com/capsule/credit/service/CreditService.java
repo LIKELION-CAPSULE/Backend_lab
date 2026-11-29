@@ -1,11 +1,13 @@
 package com.capsule.credit.service;
 
+import com.capsule.common.error.ApiException;
 import com.capsule.common.time.ClockConfig;
 import com.capsule.credit.api.AttendanceGrantedEvent;
 import com.capsule.credit.api.CreditCommands;
 import com.capsule.credit.api.CreditQuery;
 import com.capsule.credit.api.CreditTypes.Credits;
 import com.capsule.credit.api.CreditTypes.SpendResult;
+import com.capsule.credit.domain.CreditErrorCode;
 import com.capsule.credit.domain.CreditGrant;
 import com.capsule.credit.domain.CreditLedgerEntry;
 import com.capsule.credit.repository.CreditGrantRepository;
@@ -24,7 +26,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * 크레딧 (api.md 33 '크레딧 규칙', ADR 0031). 사용자마다 advisory lock으로 한 줄로 세운 뒤
- * ① 지난 출석분 소멸 ② 그날 출석분 지급 ③ 조회 · 차감 · 지급 순서로 처리한다 (배치 없음)
+ * ① 지난 출석분 소멸 ② 조회 · 차감 · 지급 순서로 처리한다 (배치 없음). 출석분은 버튼(53 checkIn)으로만 준다
  */
 @Service
 @Transactional
@@ -33,6 +35,8 @@ public class CreditService implements CreditQuery, CreditCommands {
 
     /** 하루 출석 지급량 (PRD 확정값) */
     public static final int ATTENDANCE_AMOUNT = 1500;
+    /** 출석 칸 수 (베타 12/1~14, api.md 52). 다 채우면 더 주지 않는다 */
+    public static final int ATTENDANCE_DAYS = 14;
     /** 이 밑이면 low (SCR-34) */
     public static final int LOW_BELOW = 100;
     /** 하루는 오전 5시(KST)에 바뀐다 */
@@ -88,17 +92,54 @@ public class CreditService implements CreditQuery, CreditCommands {
     /** 33: 요약 + 오늘 쓴 양 · 초대 보상 횟수 */
     public Summary summaryWithUsage(long userId) {
         Instant now = Instant.now(clock);
-        Credits credits = summary(refresh(userId, now), now);
+        return withUsage(userId, summary(refresh(userId, now), now), now);
+    }
+
+    public record Summary(Credits credits, int todayUsed, int invitedFriends) {}
+
+    /** 52 출석 상태 */
+    public Attendance attendance(long userId) {
+        LocalDate day = dayOf(Instant.now(clock));
+        boolean checked = grants.existsByUserIdAndKindAndGrantedOn(userId, CreditGrant.ATTENDANCE, day);
+        return new Attendance(checked, (int) grants.countByUserIdAndKind(userId, CreditGrant.ATTENDANCE));
+    }
+
+    /** @param totalDays 출석한 날 수 (칸 수 = 14에서 멈춤) */
+    public record Attendance(boolean checkedToday, int totalDays) {
+        public int cycleDay() {
+            return Math.min(totalDays, ATTENDANCE_DAYS);
+        }
+    }
+
+    /** 53 오늘 출석하기. 잠근 뒤 확인하므로 연타 · 두 탭이어도 한 번만 (유니크 인덱스가 한 번 더 막음) */
+    public CheckIn checkIn(long userId) {
+        Instant now = Instant.now(clock);
+        List<CreditGrant> open = refresh(userId, now);
+        Attendance before = attendance(userId);
+        if (before.checkedToday()) throw new ApiException(CreditErrorCode.ALREADY_CHECKED_IN);
+        if (before.totalDays() >= ATTENDANCE_DAYS) throw new ApiException(CreditErrorCode.ATTENDANCE_COMPLETED);
+        LocalDate day = dayOf(now);
+        CreditGrant g = grants.save(CreditGrant.attendance(userId, ATTENDANCE_AMOUNT, day, nextDayStart(now), now));
+        open.addFirst(g);
+        ledger.save(new CreditLedgerEntry(
+                userId, CreditLedgerEntry.ATTENDANCE, "출석", ATTENDANCE_AMOUNT, balance(open, now), null, now));
+        // 알림(43 ATTENDANCE): user가 같은 트랜잭션에서 적는다 (ADR 0035)
+        events.publishEvent(new AttendanceGrantedEvent(userId, ATTENDANCE_AMOUNT, day));
+        int cycleDay = Math.min(before.totalDays() + 1, ATTENDANCE_DAYS);
+        return new CheckIn(ATTENDANCE_AMOUNT, cycleDay, withUsage(userId, summary(open, now), now));
+    }
+
+    public record CheckIn(int granted, int cycleDay, Summary summary) {}
+
+    // ---- 도우미
+
+    private Summary withUsage(long userId, Credits credits, Instant now) {
         int used = ledger.usedSince(userId, dayStart(now));
         long invited = grants.countInviterRewards(userId);
         return new Summary(credits, used, (int) invited);
     }
 
-    public record Summary(Credits credits, int todayUsed, int invitedFriends) {}
-
-    // ---- 도우미
-
-    /** 잠그고, 지난 출석분 소멸 → 그날 출석분 지급. 소멸 전 지급 건(쓰는 순서)을 돌려준다 */
+    /** 잠그고, 지난 출석분 소멸. 소멸 전 지급 건(쓰는 순서)을 돌려준다 (출석분 지급은 checkIn만) */
     private List<CreditGrant> refresh(long userId, Instant now) {
         grants.lockUser(userId);
         List<CreditGrant> open = new java.util.ArrayList<>(grants.findOpen(userId));
@@ -111,16 +152,6 @@ public class CreditService implements CreditQuery, CreditCommands {
                 ledger.save(new CreditLedgerEntry(
                         userId, CreditLedgerEntry.EXPIRE, "출석분 소멸", -g.getRemaining(), balance(open, now), null, now));
             }
-        }
-        // ② 그날 출석: 한 번만 (유니크 인덱스가 한 번 더 막음)
-        LocalDate day = dayOf(now);
-        if (!grants.existsByUserIdAndKindAndGrantedOn(userId, CreditGrant.ATTENDANCE, day)) {
-            CreditGrant g = grants.save(CreditGrant.attendance(userId, ATTENDANCE_AMOUNT, day, nextDayStart(now), now));
-            open.addFirst(g);
-            ledger.save(new CreditLedgerEntry(
-                    userId, CreditLedgerEntry.ATTENDANCE, "출석", ATTENDANCE_AMOUNT, balance(open, now), null, now));
-            // 알림(43 ATTENDANCE): user가 같은 트랜잭션에서 적는다 (ADR 0035)
-            events.publishEvent(new AttendanceGrantedEvent(userId, ATTENDANCE_AMOUNT, day));
         }
         return open;
     }

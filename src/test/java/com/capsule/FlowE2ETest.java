@@ -106,6 +106,19 @@ class FlowE2ETest {
         // 일정 저장(13)은 2026-11-24에 지웠다 (12/1 베타 화면에 없음)
         call(post("/api/me/memories"), token, "{\"type\":\"EXAM\",\"title\":\"영어 중간고사\"}", 404);
 
+        // 52 · 53 출석: 크레딧을 읽어도 주지 않고, 버튼을 눌러야 1,500. 같은 날 두 번째는 409
+        MvcResult before = call(get("/api/attendance"), token, null, 200);
+        assertThat((Boolean) JsonPath.read(body(before), "$.data.checkedToday")).isFalse();
+        assertThat((Integer) JsonPath.read(body(before), "$.data.cycleDay")).isZero();
+        MvcResult checkIn = call(post("/api/attendance/check-in"), token, null, 201);
+        assertThat((Integer) JsonPath.read(body(checkIn), "$.data.cycleDay")).isEqualTo(1);
+        assertThat((Integer) JsonPath.read(body(checkIn), "$.data.credits.todayRemaining"))
+                .isEqualTo(1500);
+        assertThat((Boolean) JsonPath.read(body(checkIn), "$.data.credits.attendanceGrantedNow"))
+                .isTrue();
+        MvcResult again = call(post("/api/attendance/check-in"), token, null, 409);
+        assertThat((String) JsonPath.read(body(again), "$.code")).isEqualTo("ALREADY_CHECKED_IN");
+
         // 10~11 연결 시작 → FOCUS → 인사 반응. 시드의 준비 중 메이트(2, 모델 없음)는 연결할 수 없다
         MvcResult comingSoon = call(post("/api/connections"), token, "{\"mateId\":2}", 409);
         assertThat((String) JsonPath.read(body(comingSoon), "$.code")).isEqualTo("MATE_COMING_SOON");
@@ -115,7 +128,7 @@ class FlowE2ETest {
 
         // 연결 시작 응답의 인사: 시드 반응표 GREETING → 웃음, 첫 만남
         assertThat((Boolean) JsonPath.read(body(start), "$.data.firstMeet")).isTrue();
-        // 크레딧 (7단계): 그날 출석 1,500 (내 정보에서 이미 받아서 한 번만)
+        // 크레딧 (7단계): 위에서 받은 출석 1,500 그대로
         assertThat((Integer) JsonPath.read(body(start), "$.data.credits.todayRemaining"))
                 .isEqualTo(1500);
         assertThat((String) JsonPath.read(body(start), "$.data.greeting.expression"))

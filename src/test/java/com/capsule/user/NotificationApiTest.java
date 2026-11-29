@@ -30,9 +30,10 @@ class NotificationApiTest extends UserApiTestSupport {
     @Test
     void attendanceAndStageUpBecomeNotificationsOnce() throws Exception {
         long userId = user("승희");
-        // 그날 처음 크레딧을 읽으면 출석 지급 → 같은 트랜잭션에서 알림. 다시 읽어도 한 번
+        // 출석 버튼(53) → 같은 트랜잭션에서 알림. 다시 눌러도(409) 한 번. 크레딧 조회는 알림을 만들지 않는다
         mvc.perform(get("/api/credits").with(login(userId))).andExpect(status().isOk());
-        mvc.perform(get("/api/credits").with(login(userId))).andExpect(status().isOk());
+        mvc.perform(post("/api/attendance/check-in").with(login(userId))).andExpect(status().isCreated());
+        mvc.perform(post("/api/attendance/check-in").with(login(userId))).andExpect(status().isConflict());
         list(userId, null)
                 .andExpect(jsonPath("$.data.items.length()").value(1))
                 .andExpect(jsonPath("$.data.items[0].type").value("ATTENDANCE"))
@@ -83,7 +84,7 @@ class NotificationApiTest extends UserApiTestSupport {
                 .isTrue();
         // 내 정보(8)의 벨 점
         mvc.perform(get("/api/me").with(login(userId)))
-                .andExpect(jsonPath("$.data.unreadNotifications").value(3)); // 출석 +1
+                .andExpect(jsonPath("$.data.unreadNotifications").value(2)); // 내 정보 조회는 출석을 주지 않는다
         // ids 없이 = 전부
         read(userId, "{}").andExpect(jsonPath("$.data.unreadCount").value(0));
         list(userId, "size=0").andExpect(status().isBadRequest());

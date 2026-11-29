@@ -170,8 +170,8 @@ flowchart LR
 | 패키지 | 주요 클래스 |
 |---|---|
 | api | `CreditQuery`(`current`: 오늘 남은 크레딧), `CreditCommands`(`spend` 차감, `grantInvite` 초대 지급), `AttendanceGrantedEvent`, `CreditTypes`(`Credits`, `SpendResult`) |
-| controller | `CreditController` (`GET /api/credits` 33, `/api/credits/transactions` 34) |
-| service | `CreditService`(사용자마다 advisory lock으로 한 줄: ① 지난 출석분 소멸 ② 그날 출석분 1,500 지급 ③ 조회 · 차감 · 지급. 배치 없음), `CreditHistoryService`(34 내역) |
+| controller | `CreditController` (`GET /api/credits` 33, `/api/credits/transactions` 34, `GET /api/attendance` 52, `POST /api/attendance/check-in` 53) |
+| service | `CreditService`(사용자마다 advisory lock으로 한 줄: ① 지난 출석분 소멸 ② 조회 · 차감 · 지급. 배치 없음. 출석분 1,500은 `checkIn`(53 버튼)만), `CreditHistoryService`(34 내역) |
 | domain | `CreditGrant`(`credit_grants`: 지급 건, 출석분은 다음 날 오전 5시 소멸), `CreditLedgerEntry`(`credit_ledger`: 지급 · 사용 내역) |
 
 ### dialogue (담당 승희) — 상태 반응(19), 메시지(20 · 28), 대화방(32 · 47), 에피소드(50 · 51), 평가 · 신고(40 · 41), 끊기 마무리(22), 음성, 안전, LLM 전부
@@ -490,11 +490,11 @@ sequenceDiagram
 
 | 규칙 | 값 | 코드 |
 |---|---|---|
-| 출석 | 그날 처음 크레딧을 볼 때 1,500 지급, 다음 날 오전 5시에 남은 출석분 소멸. 지급하면 `AttendanceGrantedEvent` → 알림 | `CreditService.ATTENDANCE_AMOUNT`, `nextDayStart` |
+| 출석 | 홈 버튼(53)을 누르면 1,500 지급(하루 한 번, 409 `ALREADY_CHECKED_IN`), 다음 날 오전 5시에 남은 출석분 소멸. 출석한 날이 14일이면 더 주지 않음(409 `ATTENDANCE_COMPLETED`, 빠진 날이 있어도 누적). 지급하면 `AttendanceGrantedEvent` → 알림 | `CreditService.ATTENDANCE_AMOUNT` · `ATTENDANCE_DAYS` · `checkIn`, `nextDayStart` |
 | 초대 | 초대한 사람 · 받은 사람 1,000(쌓임). 받은 사람의 첫 연결이 끝날 때, 초대한 사람 몫은 최대 10명, 코드 입력은 가입 7일 안 | `ReferralService.REWARD` · `MAX_INVITER_REWARDS` · `INPUT_WINDOW`, `CreditCommands.grantInvite` |
 | 차감 | 기본 0 / 보이스 20 / 고급 30 / 둘 다 50. 출석분 먼저, 그다음 초대분. 같은 `requestId`는 한 번 | `DialogueService.VOICE_COST` · `ADVANCED_COST`, `CreditCommands.spend` |
 | 부족 · 소진 | `low`(100 미만), `exhausted`(0). 0이면 보이스 · 고급만 멈추고 기본 채팅 · 연결은 계속 | `CreditService.LOW_BELOW`, `Credits` |
-| 처리 순서 | 사용자마다 advisory lock → 지난 출석분 소멸 → 그날 출석분 지급 → 조회 · 차감 · 지급 (배치 없음) | `CreditService` |
+| 처리 순서 | 사용자마다 advisory lock → 지난 출석분 소멸 → 조회 · 차감 · 지급 (배치 없음). 연타 · 두 탭의 출석도 이 줄에서 한 번만 | `CreditService` |
 
 ### 안전 (dialogue, J-17)
 

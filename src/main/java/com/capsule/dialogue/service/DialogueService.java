@@ -386,7 +386,7 @@ public class DialogueService {
             throw new ApiException(DialogueErrorCode.CHAT_SUSPENDED, Map.of("until", suspended.get()));
         }
         // 고급 모드는 LLM 전에 잔액을 본다 (명세 20 '대화 모드 · 크레딧'). 모자라면 아무것도 저장하지 않고 409.
-        // 크레딧 조회는 그날 출석분 지급 · 소멸을 쓰므로 쓰기 트랜잭션 안에서 (CreditQuery.current)
+        // 크레딧 조회는 지난 출석분 소멸을 쓰므로 쓰기 트랜잭션 안에서 (CreditQuery.current)
         if (request.modeOrBasic() == ChatMode.ADVANCED) {
             Credits credits = tx.execute(s -> creditQuery.current(userId));
             if (credits.todayRemaining() < ADVANCED_COST) {
