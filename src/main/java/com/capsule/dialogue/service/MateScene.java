@@ -110,6 +110,14 @@ public final class MateScene {
             } else if (open != null) open.add(row);
             else if (!row.isBlank()) loose.add(row);
         }
+        // '말:' 칸 이름을 빼먹고 지문 다음 줄에 대사를 쓴 답 (2026-11-29 실제 키, 서도현 첫 인사): 지문에 이어 붙은 마지막 줄이 대사
+        if (spoken.isEmpty() && joined(loose).isEmpty()) {
+            for (int i = told.size() - 1; i >= 1; i--) {
+                if (told.get(i).isBlank()) continue;
+                spoken.add(told.remove(i));
+                break;
+            }
+        }
         String line = joined(spoken.isEmpty() ? loose : spoken);
         String narration = joined(told);
         if (narration.isEmpty()) {
