@@ -756,7 +756,7 @@ function chatTab() {
     if (savePromise) await savePromise;
   }
   async function newRoom() {
-    const title = h('input', {placeholder: '예: 시험 전날 불안', style: 'width:100%'});
+    const title = h('input', {placeholder: '예: 친구랑 싸운 날', style: 'width:100%'});
     const ch = charSel(current?.characterId ?? META.characters[0]?.id);
     const copy = h('input', {type: 'checkbox', checked: !!current});
     const ok = await modal('새 실험 대화방', [field('방 이름', title, '비우면 캐릭터 · 시각으로'), field('캐릭터', ch),
