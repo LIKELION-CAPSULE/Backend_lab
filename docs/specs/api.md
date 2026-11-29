@@ -94,7 +94,7 @@
 
 ## 1. GET /api/terms — 약관 조회
 - 분류: 인증
-- 설명: 회원가입 화면에 띄울 필수 약관 2종 최신 버전
+- 설명: 회원가입 화면에 띄울 약관 최신 버전 (필수 3종 + 선택 1종, 2026-11-29)
 - 와이어프레임: H01 회원가입 약관 체크
 - 노션: https://app.notion.com/p/abcb9a07e59282988185012651220aa9
 
@@ -106,8 +106,10 @@
 
 | 화면 요소 | 이 API가 하는 일 |
 | --- | --- |
-| H01 회원가입 '[필수] 이용약관' · '[필수] 개인정보 처리방침' 체크 | 약관 이름 · 필수 여부 · 버전 id |
-| H01 '전문 보기' | `content` (본문을 그대로 표시) |
+| H01 회원가입 '[필수] 이용약관' · '[필수] 개인정보 처리방침' · '[필수] 개인정보 수집 및 이용 동의' · '[선택] 마케팅 정보 수신 동의' 체크 | 약관 이름 · 필수 여부 · 버전 id |
+| H01 '전문 보기' | `content` (본문을 그대로 표시, 마크다운) |
+
+> 2026-11-29: 실제 약관 본문(노션 '약관처리')을 넣음. 필수 3종(`SERVICE` · `PRIVACY` · `PRIVACY_COLLECTION`) + 선택 1종(`MARKETING`). 가입(4 · 49)은 필수 3종을 모두 최신 버전으로 동의해야 함, 선택은 동의한 것만 기록. 본문에 운영 주체 · 시행일 · 문의처 · 수탁업체 등 `[…]` 자리 표시가 남아 있음 (확정 필요, 확정되면 새 버전으로)
 
 - 테이블: `terms`, `term_versions` · 인증: 불필요
 
@@ -118,7 +120,7 @@
 | 이름 | 타입 | 설명 |
 | --- | --- | --- |
 | terms[].termVersionId | Long | 동의할 때 보낼 id |
-| terms[].code | String | SERVICE / PRIVACY |
+| terms[].code | String | SERVICE(이용약관) / PRIVACY(개인정보 처리방침) / PRIVACY_COLLECTION(개인정보 수집 및 이용 동의) / MARKETING(마케팅 정보 수신, 선택) |
 | terms[].name | String | 화면 표시 이름 |
 | terms[].required | Boolean | 필수 여부 |
 | terms[].content | String | 약관 전문 (`term_versions.content`). 별도 링크 없음 |
@@ -126,8 +128,10 @@
 ```json
 {
   "terms": [
-    { "termVersionId": 3, "code": "SERVICE", "name": "이용약관", "required": true, "content": "제1조 (목적) ..." },
-    { "termVersionId": 4, "code": "PRIVACY", "name": "개인정보 처리방침", "required": true, "content": "1. 수집하는 개인정보 ..." }
+    { "termVersionId": 1, "code": "SERVICE", "name": "서비스 이용약관", "required": true, "content": "# 캡슐(CAPSULE) 서비스 이용약관 ..." },
+    { "termVersionId": 2, "code": "PRIVACY", "name": "개인정보 처리방침", "required": true, "content": "# 캡슐(CAPSULE) 개인정보처리방침 ..." },
+    { "termVersionId": 3, "code": "PRIVACY_COLLECTION", "name": "개인정보 수집 및 이용 동의", "required": true, "content": "..." },
+    { "termVersionId": 4, "code": "MARKETING", "name": "마케팅 정보 수신 동의", "required": false, "content": "..." }
   ]
 }
 ```
