@@ -1046,7 +1046,7 @@ H02에서 아바타를 저장하면 `onboardingRequired`가 false가 되고 H03 
 | characters[].characterId | Long | 캐릭터 id |
 | characters[].content | String | 말풍선 대사 (한두 문장) |
 | characters[].narration | String | 말풍선 위 지문 (20 `narration`과 같음, 2026-11-29). 미리 쓴 대사(`fallback` 포함)는 null |
-| characters[].emotion | String | 대사의 표정 이름. **목록은 캐릭터 설정(`character_profiles.expressions`)이 정한다** (채린: `기본` · `웃음` · `짜증` · `부끄러움`, 서도현: `기본` · `옅은 미소` · `어이없음` · `멋쩍음`, 2026-11-29. 단계별 해금 없음). 메이트(에피소드가 있는 캐릭터)는 답의 `표정:` 줄이 고르고, 목록 밖이면 결정 모델(Jev)이 대사를 보고 고른다(2026-11-29). 그 밖의 캐릭터는 대사가 다 만들어진 뒤 결정 모델이 고른다(보기마다 언제 쓰는지는 `character_profiles.expression_guide`). 그래서 목록 밖 값은 나오지 않는다. 결정이 늦거나(1.5초) 실패하면 null(표정을 바꾸지 않음) (2026-11-06). 말포이 동작(모션)은 숨쉬기 같은 기본 동작뿐이라 `motion`은 보통 null. 설정이 없는 캐릭터는 공통 후보(`HAPPY` · `SHY` · `ANGRY` · `SAD` · `SURPRISED` · `NEUTRAL`). ⚠️ 고정 대사(`fallback: true`)일 때 값은 확정 필요 (지금 구현은 null) |
+| characters[].emotion | String | 대사의 표정 이름. **목록은 캐릭터 설정(`character_profiles.expressions`)이 정한다** (채린 · 서도현 모두 모델 표정 8개 `삐짐` · `행복` · `경멸` · `하품` · `화남` · `웃음` · `수줍음` · `집중`, 단계별 해금 없음. 모델 반응 표(`live2d_reaction_maps`)의 감정 이름과 같아서 그대로 표정 파일로 이어진다. 2026-11-29: 시트의 '해금 표정 4개'(채린 기본 · 웃음 · 짜증 · 부끄러움, 서도현 기본 · 옅은 미소 · 어이없음 · 멋쩍음)는 반응 표에 없는 이름이 많아 화면 표정이 안 바뀌어서 8개로 되돌림). 메이트(에피소드가 있는 캐릭터)는 답의 `표정:` 줄이 고르고, 목록 밖이면 결정 모델(Jev)이 대사를 보고 고른다(2026-11-29). 그 밖의 캐릭터는 대사가 다 만들어진 뒤 결정 모델이 고른다(보기마다 언제 쓰는지는 `character_profiles.expression_guide`). 그래서 목록 밖 값은 나오지 않는다. 결정이 늦거나(1.5초) 실패하면 null(표정을 바꾸지 않음) (2026-11-06). 말포이 동작(모션)은 숨쉬기 같은 기본 동작뿐이라 `motion`은 보통 null. 설정이 없는 캐릭터는 공통 후보(`HAPPY` · `SHY` · `ANGRY` · `SAD` · `SURPRISED` · `NEUTRAL`). ⚠️ 고정 대사(`fallback: true`)일 때 값은 확정 필요 (지금 구현은 null) |
 | characters[].motion | Object | `group`, `file` — 감정에 맞는 모션 (없으면 null → 18 동작 유지) |
 | characters[].expression | Object | `name`, `file` — 감정에 맞는 표정 (없으면 null) |
 | characters[].fallback | Boolean | LLM 7초 초과로 고정 대사를 썼는지 |
@@ -1062,9 +1062,9 @@ H02에서 아바타를 저장하면 `onboardingRequired`가 false가 되고 H03 
       "characterId": 4,
       "content": "…어디 갔다 온 거야. 말도 없이.",
       "narration": "펜 끝으로 책상을 톡톡 두드리다가 멈춘다.",
-      "emotion": "짜증",
+      "emotion": "삐짐",
       "motion": null,
-      "expression": { "name": "짜증", "file": "…" },
+      "expression": { "name": "삐짐", "file": "…" },
       "fallback": false,
       "audioBase64": null
     }
@@ -1206,9 +1206,9 @@ H02에서 아바타를 저장하면 `onboardingRequired`가 false가 되고 H03 
   "characterId": 4,
   "content": "갑자기 그런 말 하지 마. …이상하잖아.",
   "narration": "펜이 손에서 미끄러져 책상 위로 굴러간다. 줍는 척 고개를 숙인다.",
-  "emotion": "부끄러움",
+  "emotion": "수줍음",
   "motion": null,
-  "expression": { "name": "부끄러움", "file": "…" },
+  "expression": { "name": "수줍음", "file": "…" },
   "affinity": { "delta": 0, "points": 50, "stage": 1, "stageName": "처음 만남", "level": 1, "levelUp": false },
   "fallback": false,
   "audioBase64": null,
