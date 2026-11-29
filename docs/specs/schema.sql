@@ -456,7 +456,7 @@ CREATE TABLE character_outfits (
     code          text    NOT NULL,                     -- 영문 이름 (예: school_uniform)
     name          text    NOT NULL,                     -- 표시 이름 (예: 기본 교복)
     image_url     text,                                 -- 의상 그림 (CDN 상대 경로 또는 전체 URL). 없으면 null
-    model_id      bigint  REFERENCES live2d_models (id),  -- 이 의상의 Live2D 모델. 없으면 메이트 기본 모델. 표정 · 반응표는 메이트 기본 모델 것을 쓰므로 표정 이름 · 파일 경로가 같아야 한다
+    model_id      bigint  REFERENCES live2d_models (id),  -- 이 의상의 Live2D 모델. 없으면 메이트 기본 모델. 16 · 17 mate 모델 칸(반응 스크립트 reactionsUrl 포함)은 이 모델 것이지만, 서버가 고르는 표정 파일(live2d_reaction_maps)은 메이트 기본 모델 것이라 표정 이름 · 파일 경로가 같아야 한다
     sort_order    int     NOT NULL DEFAULT 0,
     is_active     boolean NOT NULL DEFAULT true,
     UNIQUE (character_id, code)
