@@ -195,7 +195,7 @@ public class SessionService {
                 userSettings.settings(userId),
                 now(),
                 firstMeet,
-                reaction(character.id(), "GREETING", null),
+                greeting(character.id(), opening),
                 minorRemaining,
                 stageNow(mate, relationQuery.stage(userId, character.id())),
                 credits.current(userId),
@@ -544,6 +544,20 @@ public class SessionService {
             case PRESENT -> null;
             default -> null;
         };
+    }
+
+    /** 16 첫인사: 대사는 그 장면의 미리 쓴 첫마디(dialogue가 고름), 표정은 그 대사의 표정 → 없으면 반응표의 GREETING 표정 */
+    private ReactionView greeting(long characterId, Opening opening) {
+        Reaction face = opening.greetingEmotion() == null
+                ? Reaction.NONE
+                : reactions.pick(characterId, opening.greetingEmotion(), null);
+        if (face.expression() == null) face = reactions.pick(characterId, "GREETING", null);
+        return new ReactionView(
+                "GREETING",
+                null,
+                opening.greeting(),
+                face.expression() == null ? null : face.expression().name(),
+                null);
     }
 
     private ReactionView reaction(long characterId, String trigger, Integer intensity) {

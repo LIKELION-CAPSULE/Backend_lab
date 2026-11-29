@@ -16,8 +16,20 @@ public interface ConnectionOpeningHandler {
      * @param episode 장면 코드. 에피소드가 없는 메이트면 null
      * @param background 장면의 배경 code (content). 없으면 null = 메이트 기본 배경
      * @param outfit 장면의 의상 code (content). 없으면 null = 메이트 기본 모델
+     * @param greeting 메이트 첫마디 (16 greeting.line, 2026-11-30). 그 장면의 '최초 연결 시' 미리 쓴 대사, 없으면 null
+     * @param greetingEmotion 첫마디에 붙은 표정 이름 (반응표 trigger). 없으면 null = 반응표의 GREETING 표정
      */
-    record Opening(String episode, String background, String outfit) {
+    record Opening(String episode, String background, String outfit, String greeting, String greetingEmotion) {
         public static final Opening NONE = new Opening(null, null, null);
+
+        /** 첫마디 없이 (2026-11-30 확장 전 모양) */
+        public Opening(String episode, String background, String outfit) {
+            this(episode, background, outfit, null, null);
+        }
+
+        /** 첫마디를 붙인 사본 */
+        public Opening withGreeting(String line, String emotion) {
+            return new Opening(episode, background, outfit, line, emotion);
+        }
     }
 }

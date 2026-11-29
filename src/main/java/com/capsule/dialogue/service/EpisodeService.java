@@ -13,9 +13,12 @@ import com.capsule.dialogue.dto.EpisodesResponse;
 import com.capsule.dialogue.repository.EpisodeChoiceRepository;
 import com.capsule.relation.api.RelationQuery;
 import com.capsule.session.api.ConnectionOpeningHandler.Opening;
+import com.capsule.user.api.UserQuery;
+import com.capsule.user.api.UserTypes.UserProfile;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.Map;
+import java.util.Optional;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -33,6 +36,7 @@ public class EpisodeService {
     private final OutfitQuery outfits;
     private final CharacterContents contents;
     private final RelationQuery relations;
+    private final UserQuery users;
     private final EpisodeChoiceRepository choices;
     private final Clock clock;
 
@@ -99,11 +103,22 @@ public class EpisodeService {
      * 에피소드가 없으면 모두 null
      */
     public Opening open(long connectionId, long userId, long characterId) {
-        String code = forConnection(connectionId, userId, characterId, relations.stage(userId, characterId));
-        return contents.find(characterId)
-                .flatMap(c -> c.episodeOf(code))
-                .map(e -> new Opening(e.code(), e.background(), e.outfit()))
+        int stage = relations.stage(userId, characterId);
+        String code = forConnection(connectionId, userId, characterId, stage);
+        Optional<CharacterContent.Episode> episode = contents.find(characterId).flatMap(c -> c.episodeOf(code));
+        Opening scene = episode.map(e -> new Opening(e.code(), e.background(), e.outfit()))
                 .orElse(Opening.NONE);
+        // 첫마디 (16 greeting.line): 그 장면의 '최초 연결 시' 대사 = 장면이 열리는 단계 묶음 (다 열린 뒤 EP01을 골라도 EP01 인사).
+        // 에피소드가 없으면 친밀도 단계 묶음. 사용자마다 돌려 쓴다 (마무리 대사와 같은 단위)
+        // ponytail: 이어하기(17)도 open을 불러 순번이 하나 넘어간다. 17은 첫마디를 안 쓰므로 거슬리면 시작에서만 고른다
+        int lineStage = episode.map(CharacterContent.Episode::unlockAt).orElse(stage);
+        return contents.next(characterId, "GREETING", null, lineStage, "user-" + userId, nickname(userId))
+                .map(l -> scene.withGreeting(l.content(), l.emotion()))
+                .orElse(scene);
+    }
+
+    private String nickname(long userId) {
+        return users.find(userId).map(UserProfile::nickname).orElse("");
     }
 
     /** 51. 다음 연결부터 그 장면 (지금 연결은 처음 정한 장면 그대로) */

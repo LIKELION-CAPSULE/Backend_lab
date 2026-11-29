@@ -133,6 +133,8 @@ class FlowE2ETest {
                 .isEqualTo(1500);
         assertThat((String) JsonPath.read(body(start), "$.data.greeting.expression"))
                 .isEqualTo("웃음");
+        // 첫마디: 채린 EP01의 '최초 연결 시' 대사 (표정을 비운 대사라 표정은 반응표 GREETING)
+        assertThat((String) JsonPath.read(body(start), "$.data.greeting.line")).startsWith("…왔냐.");
 
         // 얼굴 감지 시작(PRESENT)은 반응 없음 (명세 18) → 19번도 부르지 않는다
         MvcResult present = eventCall(token, s, "PRESENT", Instant.now().toString(), 201);
