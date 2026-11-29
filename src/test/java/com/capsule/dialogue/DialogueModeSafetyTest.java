@@ -37,7 +37,6 @@ import com.capsule.relation.api.RelationTypes.RelationView;
 import com.capsule.session.api.ConnectionMessageCounter;
 import com.capsule.session.api.SessionQuery;
 import com.capsule.session.api.SessionTypes.SessionInfo;
-import com.capsule.user.api.MemoryQuery;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
@@ -91,9 +90,6 @@ class DialogueModeSafetyTest {
 
     @MockitoBean
     RelationCommands relationCommands;
-
-    @MockitoBean
-    MemoryQuery memoryQuery;
 
     @MockitoBean // 기본(목)은 빈 값 = 통과. 위반은 테스트마다 정한다
     SafetyChecker safetyChecker;
@@ -631,7 +627,7 @@ class DialogueModeSafetyTest {
     private void idleEvent(long eventId) {
         when(sessionQuery.findEvent(sessionId, eventId))
                 .thenReturn(Optional.of(new com.capsule.session.api.SessionTypes.SessionEventInfo(
-                        eventId, sessionId, "IDLE_TALK", Instant.now(), false, false)));
+                        eventId, sessionId, "IDLE_TALK", Instant.now())));
     }
 
     private ResultActions react(long eventId, UUID requestId, boolean tts) throws Exception {

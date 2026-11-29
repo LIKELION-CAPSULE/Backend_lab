@@ -76,13 +76,11 @@ public class CharacterContentRepository {
                 List<String> expressions,
                 String guide,
                 String tones,
-                String studyStyle,
-                String breakStyle,
                 String samples,
                 String lore) {}
         Optional<Row> profile = jdbc.sql("""
                         SELECT code, content_version, speaker, bible, rules, safety, expressions,
-                               expression_guide::text AS guide, stage_tones::text AS tones, study_style, break_style,
+                               expression_guide::text AS guide, stage_tones::text AS tones,
                                samples::text AS samples, lore::text AS lore
                         FROM character_profiles WHERE character_id = ?""")
                 .param(characterId)
@@ -96,8 +94,6 @@ public class CharacterContentRepository {
                         strings(rs, "expressions"),
                         rs.getString("guide"),
                         rs.getString("tones"),
-                        rs.getString("study_style"),
-                        rs.getString("break_style"),
                         rs.getString("samples"),
                         rs.getString("lore")))
                 .optional();
@@ -146,8 +142,6 @@ public class CharacterContentRepository {
                 p.expressions(),
                 LlmJson.JSON.readValue(p.guide(), STRING_MAP),
                 tones,
-                p.studyStyle(),
-                p.breakStyle(),
                 lines,
                 LlmJson.JSON.readValue(p.samples(), SAMPLES),
                 scores,
@@ -179,13 +173,14 @@ public class CharacterContentRepository {
         jdbc.sql("DELETE FROM character_profiles WHERE character_id = ? OR code = ?")
                 .params(id, c.code())
                 .update(); // 하위 행은 CASCADE
+        // 옛 칸 study_style · break_style은 NOT NULL이라 빈 값을 넣는다 (읽지 않음, 지우는 마이그레이션은 따로)
         jdbc.sql("""
                         INSERT INTO character_profiles
                             (character_id, code, content_version, speaker, bible, rules, safety, expressions,
                              expression_guide, stage_tones, study_style, break_style, samples, lore, episodes,
                              mate, lab_edited_at)
                         VALUES (?, ?, ?, ?, ?, ?, ?, ARRAY(SELECT jsonb_array_elements_text(CAST(? AS jsonb))),
-                                CAST(? AS jsonb), CAST(? AS jsonb), ?, ?, CAST(? AS jsonb), CAST(? AS jsonb),
+                                CAST(? AS jsonb), CAST(? AS jsonb), '', '', CAST(? AS jsonb), CAST(? AS jsonb),
                                 CAST(? AS jsonb), CAST(? AS jsonb), ?)""")
                 .params(
                         id,
@@ -198,8 +193,6 @@ public class CharacterContentRepository {
                         LlmJson.write(c.expressions()),
                         LlmJson.write(c.expressionGuide()),
                         LlmJson.write(c.stageTones()),
-                        c.studyStyle(),
-                        c.breakStyle(),
                         LlmJson.write(c.samples() == null ? List.of() : c.samples()),
                         LlmJson.write(c.lore()),
                         LlmJson.write(c.episodes()),

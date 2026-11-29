@@ -57,7 +57,6 @@ public class SimpleChatPipeline implements ChatPipeline {
         vars.put("summary", PromptVars.orNone(in.summary(), "없음 (처음 만남)"));
         // 아는 사실은 결정 모델이 이번 말에 맞춰 고른 하나만 (ADR 0022 결정 16)
         vars.put("facts", factPicker.pick(in, ctx).map(f -> "- " + f).orElse("없음"));
-        vars.put("memories", in.memories().isEmpty() ? "없음" : "- " + String.join("\n- ", in.memories()));
 
         List<Llm.SystemBlock> system = List.of(
                 new Llm.SystemBlock(PromptService.render(systemPrompt.getBody(), vars), true),

@@ -99,9 +99,9 @@ class SessionApiTest {
     static final MateInfo CHAERIN_MATE = new MateInfo(
             1,
             "채린",
-            "시험기간 밤, 각자 공부하며 연결 중인 같은 반 친구",
+            "방과 후, 영상통화를 켜 두고 같이 있는 같은 반 친구",
             "ALL",
-            List.of("같은반", "시험기간"),
+            List.of("같은반", "방과후"),
             "https://cdn.capsule.invalid/chaerin/full.png",
             "https://cdn.capsule.invalid/chaerin/card.png",
             null,
@@ -462,7 +462,7 @@ class SessionApiTest {
                 .andExpect(jsonPath("$.data.cameraOnSeconds").value(1700))
                 .andExpect(jsonPath("$.data.pipSeconds").value(900))
                 .andExpect(jsonPath("$.data.studySeconds").doesNotExist());
-        // 이어하기는 이벤트를 넣지 않는다 (쉬는 시간 없음)
+        // 이어하기는 이벤트를 넣지 않는다
         assertThat(jdbc.queryForObject(
                         "SELECT count(*) FROM connection_events WHERE connection_id = ?", Integer.class, id))
                 .isZero();
@@ -482,7 +482,7 @@ class SessionApiTest {
         // 실제 조회(활성 · 정렬)는 content BackgroundQueryTest. 여기서는 목록 → 응답 모양과 지금 배경 고르기
         given(backgroundQuery.backgrounds(1L))
                 .willReturn(List.of(
-                        new BackgroundInfo("classroom", "교실", "https://cdn.test/bg/classroom.png", "공부할 때", true),
+                        new BackgroundInfo("classroom", "교실", "https://cdn.test/bg/classroom.png", "교실에 있을 때", true),
                         new BackgroundInfo("cafe", "카페", "https://cdn.test/bg/cafe.png", null, false)));
         String body = startRequest(userId, 1)
                 .andExpect(status().isCreated())
@@ -576,7 +576,7 @@ class SessionApiTest {
         verify(relationCommands, times(1)).settleIntimacy(anyLong(), anyLong(), anyLong(), any(), anyInt(), anyInt());
         verify(relationCommands).settleIntimacy(eq(userId), eq(1L), eq(id), any(), eq(2000), eq(3000));
         verify(relationCommands, times(1)).recordUnlocks(userId, List.of(9L));
-        SessionClosing closing = new SessionClosing(id, userId, 1L, "채린", "AUTO_AWAY", 3000, null);
+        SessionClosing closing = new SessionClosing(id, userId, 1L, "채린", "AUTO_AWAY", 3000);
         verify(closingHandler, times(1)).draft(any());
         verify(closingHandler).close(eq(closing), same(DRAFT));
         assertThat(jdbc.queryForMap(
@@ -736,8 +736,7 @@ class SessionApiTest {
                 .containsEntry("pip_seconds", 100)
                 .containsEntry("closing_line", CLOSING_LINE);
         verify(relationCommands).settleIntimacy(eq(userId), eq(1L), eq(id), any(), eq(3000), eq(3600));
-        verify(closingHandler)
-                .close(eq(new SessionClosing(id, userId, 1L, "채린", "AUTO_CLOSED", 3600, null)), same(DRAFT));
+        verify(closingHandler).close(eq(new SessionClosing(id, userId, 1L, "채린", "AUTO_CLOSED", 3600)), same(DRAFT));
         assertThat(sessionQuery.find(fresh)).get().matches(SessionInfo::inProgress);
     }
 

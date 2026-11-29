@@ -6,7 +6,6 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import java.time.Instant;
-import java.time.LocalDate;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -26,10 +25,8 @@ public class Relation {
     private long characterId;
     private int relationPoints;
     private int level;
-    private int totalStudySeconds;
+    // 옛 칸 total_study_seconds · streak_days · last_study_date는 읽지도 쓰지도 않는다 (DB 기본값으로 채워짐, 지우는 마이그레이션은 따로)
     private int totalPresentSeconds;
-    private int streakDays;
-    private LocalDate lastStudyDate;
     private Instant firstMetAt;
     private Instant lastMetAt;
 

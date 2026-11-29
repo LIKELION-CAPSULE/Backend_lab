@@ -1,6 +1,6 @@
 package com.capsule.session.adapter;
 
-import com.capsule.session.repository.StudySessionRepository;
+import com.capsule.session.repository.MateConnectionRepository;
 import com.capsule.user.api.ConnectionOwnerLookup;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
@@ -10,7 +10,7 @@ import org.springframework.stereotype.Component;
 @RequiredArgsConstructor
 public class ConnectionOwnerLookupAdapter implements ConnectionOwnerLookup {
 
-    private final StudySessionRepository sessions;
+    private final MateConnectionRepository sessions;
 
     @Override
     public boolean owns(long userId, long connectionId) {

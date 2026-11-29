@@ -57,7 +57,7 @@ public class ClosingWriter {
         return header + ", " + body;
     }
 
-    // TODO(judgment): J-09 완료 대사에 넣을 정보(목표 달성·레벨업 등). 지금은 함께한 시간과 끝낸 방법만
+    // TODO(judgment): J-09 완료 대사에 넣을 정보(친밀도 단계가 올랐는지 등). 지금은 함께한 시간과 끝낸 방법만
     public String closingLine(
             CharacterInfo character,
             String nickname,

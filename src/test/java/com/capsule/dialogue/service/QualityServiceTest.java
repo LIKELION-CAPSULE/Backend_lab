@@ -69,8 +69,6 @@ class QualityServiceTest {
                 CHAERIN.expressions(),
                 CHAERIN.expressionGuide(),
                 CHAERIN.stageTones(),
-                CHAERIN.studyStyle(),
-                CHAERIN.breakStyle(),
                 CHAERIN.lines(),
                 CHAERIN.samples(),
                 CHAERIN.scores(),

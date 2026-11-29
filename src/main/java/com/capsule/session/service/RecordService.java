@@ -8,11 +8,11 @@ import com.capsule.content.api.MateQuery;
 import com.capsule.content.api.UnlockQuery;
 import com.capsule.relation.api.RelationQuery;
 import com.capsule.relation.api.RelationTypes.IntimacyNow;
-import com.capsule.session.domain.StudySession;
+import com.capsule.session.domain.MateConnection;
 import com.capsule.session.dto.MyMatesResponse;
 import com.capsule.session.dto.RecordsResponse;
+import com.capsule.session.repository.MateConnectionRepository;
 import com.capsule.session.repository.MateTotals;
-import com.capsule.session.repository.StudySessionRepository;
 import java.time.Clock;
 import java.time.DayOfWeek;
 import java.time.Instant;
@@ -42,7 +42,7 @@ public class RecordService {
     private static final int RECENT_SIZE = 5;
     private static final Set<String> RANGES = Set.of("WEEK", "MONTH", "YEAR");
 
-    private final StudySessionRepository sessions;
+    private final MateConnectionRepository sessions;
     private final MateQuery mates;
     private final UnlockQuery unlocks;
     private final RelationQuery relations;
@@ -138,7 +138,7 @@ public class RecordService {
             }
         }
         boolean byMonth = "YEAR".equals(range);
-        List<StudySession> list = sessions
+        List<MateConnection> list = sessions
                 .endedStartedBetween(userId, ConnectionDay.startOf(from), ConnectionDay.startOf(to.plusDays(1)))
                 .stream()
                 .filter(s -> mateId == null || s.characterId() == mateId)
@@ -159,7 +159,7 @@ public class RecordService {
         Set<LocalDate> days = new HashSet<>();
         int present = 0;
         int connected = 0;
-        for (StudySession s : list) {
+        for (MateConnection s : list) {
             LocalDate day = ConnectionDay.dayOf(s.getStartedAt());
             days.add(day);
             int[] b = buckets.get(byMonth ? YearMonth.from(day).toString() : day.toString());
@@ -191,8 +191,8 @@ public class RecordService {
                         .thenComparingLong(RecordsResponse.MateSummary::mateId))
                 .toList();
         List<RecordsResponse.Recent> recent = list.stream()
-                .sorted(Comparator.comparing(StudySession::getEndedAt)
-                        .thenComparing(StudySession::getId)
+                .sorted(Comparator.comparing(MateConnection::getEndedAt)
+                        .thenComparing(MateConnection::getId)
                         .reversed())
                 .limit(RECENT_SIZE)
                 .map(s -> new RecordsResponse.Recent(

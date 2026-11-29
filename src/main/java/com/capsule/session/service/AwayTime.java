@@ -9,9 +9,9 @@ import java.util.List;
  * 이벤트로 계산하는 자리 비움 (api.md 22). AWAY부터 다음 PRESENT · RETURN(또는 끝 시각)까지.
  * 함께한 시간 · 연결 시간은 프론트가 보내고, 자리 비움만 서버가 이벤트로 센다
  */
-public final class StudyTime {
+public final class AwayTime {
 
-    private StudyTime() {}
+    private AwayTime() {}
 
     /** events는 시각 · id 순. 끝 시각 뒤 이벤트는 끝 시각에서 자른다 */
     public static int awaySeconds(List<SessionEvent> events, Instant end) {

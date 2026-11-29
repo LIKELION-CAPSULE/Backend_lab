@@ -206,8 +206,6 @@ class CharacterContentTest {
                 c.expressions(),
                 c.expressionGuide(),
                 c.stageTones(),
-                c.studyStyle(),
-                c.breakStyle(),
                 c.lines(),
                 c.samples(),
                 c.scores(),

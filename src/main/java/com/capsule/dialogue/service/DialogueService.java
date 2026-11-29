@@ -48,9 +48,7 @@ import com.capsule.session.api.SessionQuery;
 import com.capsule.session.api.SessionTypes.SessionClosing;
 import com.capsule.session.api.SessionTypes.SessionEventInfo;
 import com.capsule.session.api.SessionTypes.SessionInfo;
-import com.capsule.user.api.MemoryQuery;
 import com.capsule.user.api.UserQuery;
-import com.capsule.user.api.UserTypes.MemoryInfo;
 import com.capsule.user.api.UserTypes.UserProfile;
 import java.time.Clock;
 import java.time.Duration;
@@ -105,7 +103,6 @@ public class DialogueService {
     private final ReactionQuery reactions;
     private final RelationQuery relationQuery;
     private final RelationCommands relationCommands;
-    private final MemoryQuery memories;
     private final UserQuery users;
     private final RateLimiter rateLimiter;
     private final ReactionWriter reactionWriter;
@@ -138,7 +135,6 @@ public class DialogueService {
             ReactionQuery reactions,
             RelationQuery relationQuery,
             RelationCommands relationCommands,
-            MemoryQuery memories,
             UserQuery users,
             RateLimiter rateLimiter,
             ReactionWriter reactionWriter,
@@ -170,7 +166,6 @@ public class DialogueService {
         this.reactions = reactions;
         this.relationQuery = relationQuery;
         this.relationCommands = relationCommands;
-        this.memories = memories;
         this.users = users;
         this.rateLimiter = rateLimiter;
         this.reactionWriter = reactionWriter;
@@ -475,7 +470,6 @@ public class DialogueService {
                 stage,
                 recaps(conversation.getId()),
                 memoryKeeper.facts(userId, characterId),
-                memoryLines(userId),
                 history,
                 request.content(),
                 Map.of(),
@@ -770,7 +764,7 @@ public class DialogueService {
         String nickname = nickname(closing.userId());
         LlmContext ctx = LlmContext.app(closing.userId(), closing.sessionId(), deadline());
         String header = LocalDate.now(clock.withZone(ClockConfig.KST)).format(CARD_DATE) + " "
-                + closing.studySeconds() / 60 + "분";
+                + closing.connectedSeconds() / 60 + "분";
 
         // 가린 답장 · 안전 위반 턴은 카드에도 넣지 않는다 (2026-11-23). 카드에 넣었다는 표시(pendingIds)는 같이 한다
         List<ChatLine> cardLines = promptLines(closing.userId(), pending);
@@ -794,7 +788,7 @@ public class DialogueService {
         CompletableFuture<String> line = scriptedClosing.isPresent()
                 ? CompletableFuture.completedFuture(scriptedClosing.get())
                 : start(() -> closingWriter.closingLine(
-                        character, nickname, closing.studySeconds(), closing.endType(), Map.of(), ctx));
+                        character, nickname, closing.connectedSeconds(), closing.endType(), Map.of(), ctx));
 
         Optional<String> card = recap == null ? Optional.empty() : await(recap);
         String text = await(line).orElseGet(() -> fixedLines.closingFallback(closing.characterId()));
@@ -870,25 +864,6 @@ public class DialogueService {
         if (cards.isEmpty()) return null;
         java.util.Collections.reverse(cards);
         return String.join("\n", cards);
-    }
-
-    private List<String> memoryLines(long userId) {
-        return memories.memoriesForConversation(userId).stream()
-                .map(DialogueService::memoryLine)
-                .toList();
-    }
-
-    /** 예: "시험: 중간고사 (2026-11-20 14:00)" */
-    private static String memoryLine(MemoryInfo m) {
-        String type = switch (m.type()) {
-            case "EXAM" -> "시험";
-            case "GOAL" -> "목표";
-            case "PROMISE" -> "약속";
-            default -> m.type();
-        };
-        String due =
-                m.dueDate() == null ? "" : " (" + m.dueDate() + (m.dueTime() == null ? "" : " " + m.dueTime()) + ")";
-        return type + ": " + m.title() + due;
     }
 
     /**

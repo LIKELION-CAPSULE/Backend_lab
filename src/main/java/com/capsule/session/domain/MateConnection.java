@@ -11,12 +11,12 @@ import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
-/** connections 테이블 (2026-11-23 study_sessions에서 이름 변경). 자바 이름은 다음 정리 때 바꾼다 */
+/** connections 테이블 엔티티: 메이트와의 연결 1건 (2026-11-23 study_sessions에서 이름 변경) */
 @Entity
 @Table(name = "connections")
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
-public class StudySession {
+public class MateConnection {
 
     public static final String NORMAL = "NORMAL";
     public static final String AUTO_CLOSED = "AUTO_CLOSED";
@@ -53,7 +53,7 @@ public class StudySession {
     private int cameraOnSeconds;
     private int pipSeconds;
     /**
-     * 답장마다 SQL로 +1 (StudySessionRepository.incrementMessageCount). 엔티티는 쓰지 않는다: heartbeat · 끊기가
+     * 답장마다 SQL로 +1 (MateConnectionRepository.incrementMessageCount). 엔티티는 쓰지 않는다: heartbeat · 끊기가
      * 먼저 읽은 값으로 행 전체를 저장하면 그사이 올린 수가 사라져서
      */
     @Column(insertable = false, updatable = false)
@@ -64,18 +64,18 @@ public class StudySession {
     private String closingLine;
     /**
      * 지금 배경 (character_backgrounds.code, NULL이면 메이트 기본, ADR 0032). 답장 때 SQL로 바꾼다
-     * (StudySessionRepository.updateBackground). 엔티티는 쓰지 않는다: messageCount와 같은 이유
+     * (MateConnectionRepository.updateBackground). 엔티티는 쓰지 않는다: messageCount와 같은 이유
      */
     @Column(insertable = false, updatable = false)
     private String backgroundCode;
     /**
      * 연결 중 단계 상승을 알린 마지막 단계 (api.md 21 stageUp, 2026-11-24). NULL이면 아직 안 알림.
-     * heartbeat가 SQL로 올린다 (StudySessionRepository.raiseNotifiedStage, backgroundCode와 같은 이유)
+     * heartbeat가 SQL로 올린다 (MateConnectionRepository.raiseNotifiedStage, backgroundCode와 같은 이유)
      */
     @Column(insertable = false, updatable = false)
     private Integer notifiedStage;
 
-    public StudySession(long userId, long characterId, Instant now) {
+    public MateConnection(long userId, long characterId, Instant now) {
         this.userId = userId;
         this.characterId = characterId;
         this.startedAt = now;

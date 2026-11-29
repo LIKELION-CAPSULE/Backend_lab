@@ -388,7 +388,6 @@ public class LabService {
                 config.relationLevelOrDefault(),
                 config.summary(),
                 config.factsOrEmpty(),
-                config.memoriesOrEmpty(),
                 history,
                 text,
                 config.pinnedOrEmpty(),

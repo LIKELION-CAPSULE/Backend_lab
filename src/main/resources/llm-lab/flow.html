@@ -152,7 +152,7 @@ let LAB_TOKEN = '';
 try { LAB_TOKEN = localStorage.getItem('llmLabToken') || ''; } catch { /* 저장소가 막힘 */ }
 
 const EVENT = {PRESENT: '얼굴 보임', AWAY: '자리 비움', RETURN: '돌아옴', IDLE_TALK: '말 걸기 타이머'};
-const REASON = {CHAT: '대화', SESSION_EVENT: '자리 비움', STREAK: '연속 출석', ADJUST: '손으로 맞춤', EVENT: '이벤트'};
+const REASON = {CHAT: '대화', SESSION_EVENT: '자리 비움', ADJUST: '손으로 맞춤', EVENT: '이벤트'};
 const SIGNAL = {AFFECTION: '애정 표현', COMPLIMENT: '칭찬', THANKS: '고마움', CONFIDE: '고민', SHARE: '근황 공유', CURIOUS: '관심',
   LOW_EFFORT: '단답', COMPLAINT: '불평', TEASE: '놀림', RUDE: '무례', HATE_OR_SEXUAL: '혐오 · 성적', NEUTRAL: '평범'};
 
@@ -261,7 +261,7 @@ async function refreshRelation() {
     $('#pointsBar').style.width = r.points + '%';
     $('#stage').innerHTML = `· ${r.stage}단계 <b>${esc(r.stageName)}</b>`;
     const left = r.nextLevelSeconds - r.totalPresentSeconds;
-    $('#level').innerHTML = `레벨 <b>Lv.${r.level}</b> · 누적 자리 지킴 ${fmt(r.totalPresentSeconds)} (연결 ${fmt(r.totalStudySeconds)})`
+    $('#level').innerHTML = `레벨 <b>Lv.${r.level}</b> · 누적 자리 지킴 ${fmt(r.totalPresentSeconds)} (연결 ${fmt(r.totalConnectedSeconds)})`
       + ` · 다음 레벨까지 ${fmt(left)}`;
     $('#logs').innerHTML = snap.logs.length ? snap.logs.map(l => `<tr>
         <td>${new Date(l.createdAt).toLocaleTimeString()}</td>

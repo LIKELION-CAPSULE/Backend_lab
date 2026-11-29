@@ -1,8 +1,6 @@
 package com.capsule.user.api;
 
 import java.time.Instant;
-import java.time.LocalDate;
-import java.time.LocalTime;
 
 /** user 모듈이 내보내는 DTO 모음. */
 public final class UserTypes {
@@ -35,9 +33,6 @@ public final class UserTypes {
             this(id, nickname, email, avatarId, profileImageUrl, onboardingRequired, null, null, false);
         }
     }
-
-    /** type: EXAM · GOAL · PROMISE. dueDate·dueTime은 한국 날짜·시간 그대로 */
-    public record MemoryInfo(long id, String type, String title, LocalDate dueDate, LocalTime dueTime) {}
 
     /**
      * 진행 중 연결 요약 (내 정보 · 홈의 activeConnection, 이어하기 팝업). 2026-11-23 룸 칸을 빼고 메이트로 (api.md 8 · 11).

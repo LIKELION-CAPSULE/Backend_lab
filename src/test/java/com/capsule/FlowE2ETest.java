@@ -193,7 +193,7 @@ class FlowE2ETest {
         assertThat(((Number) JsonPath.read(body(meNow), "$.data.activeConnection.connectionId")).longValue())
                 .isEqualTo(sessionId);
 
-        // 18~20 끊기 → 멱등 → 연결 기록. 1분 공부한 것으로 보내려면 실제 경과 시간이 1분 이상이어야 해서 시작 시각을 당긴다
+        // 18~20 끊기 → 멱등 → 연결 기록. 1분 연결한 것으로 보내려면 실제 경과 시간이 1분 이상이어야 해서 시작 시각을 당긴다
         jdbc.update("UPDATE connections SET started_at = started_at - interval '2 minutes' WHERE id = ?", sessionId);
         String endBody = "{\"connectedSeconds\":60,\"presentSeconds\":60,\"cameraOnSeconds\":60,\"pipSeconds\":0}";
         MvcResult end = call(post(s + "/end"), token, endBody, 200);
@@ -312,7 +312,7 @@ class FlowE2ETest {
                 403);
         MvcResult login = kakaoSignup(JsonPath.read(body(step), "$.detail.signupToken"));
         String token = JsonPath.read(body(login), "$.data.accessToken");
-        // 카카오 가입은 생년월일을 온보딩에서 받는다 (명세 10). 없으면 공부 시작이 막힌다
+        // 카카오 가입은 생년월일을 온보딩에서 받는다 (명세 10). 없으면 연결 시작이 막힌다
         call(patch("/api/me"), token, "{\"nickname\":\"이어하기\",\"birthDate\":\"2001-04-10\"}", 200);
 
         MvcResult start = call(post("/api/connections"), token, "{\"mateId\":1}", 201);

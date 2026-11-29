@@ -19,24 +19,16 @@ public final class SessionTypes {
     }
 
     /**
-     * 상태 변화 전송으로 저장된 이벤트 (api.md 18).
+     * 상태 기록으로 저장된 이벤트 (api.md 18).
      *
-     * @param type 상태 FOCUS · AWAY · RETURN · BREAK 또는 순간 동작 DROWSY · YAWN · WAVE · HEAD_TURN
-     * @param firstFocusOfSession 이 세션의 첫 FOCUS (반응 trigger GREETING)
-     * @param afterBreak 바로 앞 이벤트가 BREAK인 FOCUS (반응 trigger BREAK_END)
+     * @param type 베타 이벤트 PRESENT · AWAY · RETURN · IDLE_TALK. 옛 행에는 옛 type이 남아 있을 수 있다
      */
-    public record SessionEventInfo(
-            long id,
-            long sessionId,
-            String type,
-            Instant occurredAt,
-            boolean firstFocusOfSession,
-            boolean afterBreak) {}
+    public record SessionEventInfo(long id, long sessionId, String type, Instant occurredAt) {}
 
     /**
-     * 공부 종료 정보. endType: NORMAL · AUTO_CLOSED
+     * 연결 종료 정보. endType: NORMAL · AUTO_AWAY · MINOR_LIMIT · AUTO_CLOSED (api.md 22)
      *
-     * @param targetMinutes 옛 목표 시간. 2026-11-23 목표 시간이 없어져 늘 null (공부 포기 판정 꺼짐)
+     * @param connectedSeconds 연결 시간 (끊을 때 받은 값)
      */
     public record SessionClosing(
             long sessionId,
@@ -44,6 +36,5 @@ public final class SessionTypes {
             long characterId,
             String characterName,
             String endType,
-            int studySeconds,
-            Integer targetMinutes) {}
+            int connectedSeconds) {}
 }

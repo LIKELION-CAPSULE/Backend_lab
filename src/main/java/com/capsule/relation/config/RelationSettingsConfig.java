@@ -30,10 +30,6 @@ public class RelationSettingsConfig {
     /** 공식(AffinityPolicy)이 나누기 · 단계 고르기에서 깨지지 않을 범위 */
     public static void check(RelationProperties v) {
         require(v.chatDailyGainCap() >= 0, "chatDailyGainCap", "0 이상");
-        require(v.awayMinSeconds() >= 0, "awayMinSeconds", "0 이상");
-        require(v.awayPenalty() <= 0, "awayPenalty", "0 이하 (감점)");
-        require(v.awayDailyCap() >= 0, "awayDailyCap", "0 이상");
-        require(v.streakPoints() >= 0, "streakPoints", "0 이상");
         require(v.levelSeconds() > 0, "levelSeconds", "1 이상");
         List<RelationProperties.Stage> stages = v.stages();
         require(stages != null && !stages.isEmpty() && stages.getFirst().min() == 0, "stages", "첫 단계 min은 0");
