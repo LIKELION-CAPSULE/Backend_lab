@@ -117,10 +117,12 @@ class ContentTest {
 
     @Test
     void reactionByEmotionName() {
-        // 19 · 20: LLM이 고른 채린 표정 이름 → 모델 표정 파일 (반응 표, 2026-11-29). '기본'은 표정 파일 없이 기본 얼굴
-        assertThat(reactionQuery.pick(1, "부끄러움", null)).isEqualTo(new Reaction(null, SHY));
+        // 19 · 20: LLM이 고른 채린 표정 이름 → 같은 이름의 모델 표정 파일 (반응 표, 8개 전부, 2026-11-29). '기본'은 표정 파일 없이 기본 얼굴
+        assertThat(reactionQuery.pick(1, "수줍음", null)).isEqualTo(new Reaction(null, SHY));
         assertThat(reactionQuery.pick(1, "웃음", null)).isEqualTo(new Reaction(null, SMILE));
-        assertThat(reactionQuery.pick(1, "짜증", null)).isEqualTo(new Reaction(null, POUT));
+        assertThat(reactionQuery.pick(1, "삐짐", null)).isEqualTo(new Reaction(null, POUT));
+        for (String e : java.util.List.of("행복", "경멸", "하품", "화남", "집중"))
+            assertThat(reactionQuery.pick(1, e, null).expression().name()).isEqualTo(e);
         assertThat(reactionQuery.pick(1, "기본", null)).isEqualTo(Reaction.NONE);
     }
 

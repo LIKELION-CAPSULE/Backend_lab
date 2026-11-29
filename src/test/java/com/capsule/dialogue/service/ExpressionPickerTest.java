@@ -28,10 +28,10 @@ class ExpressionPickerTest {
     @Test
     void choicesAreTheCharactersExpressionsWithTheirGuide() {
         when(decider.decide(anyString(), any(), any()))
-                .thenReturn(Map.of(ExpressionPicker.QUESTION, new Decision("부끄러움", 0.8)));
+                .thenReturn(Map.of(ExpressionPicker.QUESTION, new Decision("수줍음", 0.8)));
 
         assertThat(picker.pick(SceneChatPipelineTest.CHAERIN, "너 예쁘다", "갑자기 그런 말 하지 마.", ctx))
-                .isEqualTo("부끄러움");
+                .isEqualTo("수줍음");
         // 보기 = 표정 목록 그대로(순서 · 설명 포함), 상태 = 사용자 말 + 대사, 마감 없이
         verify(decider)
                 .decide(
@@ -40,7 +40,7 @@ class ExpressionPickerTest {
                             Map<String, String> criteria =
                                     q.get(ExpressionPicker.QUESTION).criteria();
                             return List.copyOf(criteria.keySet()).equals(SceneChatPipelineTest.CHAERIN.expressions())
-                                    && criteria.get("부끄러움").contains("칭찬");
+                                    && criteria.get("수줍음").contains("칭찬");
                         }),
                         argThat(c -> c.deadline() == null));
     }
