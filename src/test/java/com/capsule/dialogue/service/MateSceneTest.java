@@ -141,6 +141,9 @@ class MateSceneTest {
         assertThat(MateScene.narration("표정: 기본\n지문: 하품")).isEqualTo("하품");
         assertThat(MateScene.narration("표정: 기본\n지문: 하품한다.\n말")).isEqualTo("하품한다.");
         assertThat(ReplyStream.partial("표정: 기본\n지문: 하품한다.\n말: 왜")).isEqualTo("왜");
+        // '말:'까지만 왔을 때(대사 전): 아직 대사 없음. 일반 글로 보고 칸 전체를 흘리면 안 된다 (2026-11-29 운영 QA)
+        assertThat(ReplyStream.partial("표정: 기본\n지문: 하품한다.\n말:")).isNull();
+        assertThat(ReplyStream.partial("표정: 기본\n지문: 하품한다.\n말: ")).isNull();
         assertThat(ReplyStream.partial("왔네.")).isEqualTo("왔네.");
         // 다음 턴 프롬프트에는 표정 · 지문 칸까지
         assertThat(PromptVars.turns(List.of(user("a"), new ChatLine(ChatMessage.CHARACTER, "왜", "지문: 하품한다.")), 10)
