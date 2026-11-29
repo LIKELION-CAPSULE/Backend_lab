@@ -67,7 +67,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class LabService {
 
     private static final List<String> TRIGGERS =
-            List.of("GREETING", "AWAY", "RETURN", "BREAK", "BREAK_END", "DROWSY", "YAWN", "WAVE", "HEAD_TURN");
+            List.of("GREETING", "AWAY", "RETURN", "DROWSY", "YAWN", "WAVE", "HEAD_TURN");
 
     private static final ExecutorService THREADS = Executors.newVirtualThreadPerTaskExecutor();
 
@@ -228,7 +228,10 @@ public class LabService {
         for (LabTurn t : turns.findByLabSessionIdOrderById(sessionId)) {
             if (t.getReply() == null) continue;
             history.add(new ChatLine(ChatMessage.USER, t.getUserText()));
-            history.add(new ChatLine(ChatMessage.CHARACTER, t.getReply()));
+            // 서비스처럼 메이트 답의 표정 · 지문 칸도 다음 턴 프롬프트에 (chat_messages.aside와 같은 값)
+            var aside = t.getTrace() == null ? null : LlmJson.tree(t.getTrace()).get(SceneChatPipeline.ASIDE);
+            history.add(new ChatLine(
+                    ChatMessage.CHARACTER, t.getReply(), aside == null || aside.isNull() ? null : aside.asString()));
         }
         LlmContext ctx = LlmContext.lab(LlmContext.LAB, config);
         long t0 = System.nanoTime();
@@ -306,7 +309,7 @@ public class LabService {
                             PromptVars.tail(history, dialogueProps.current().reactionContextLines()),
                             pinned,
                             ctx);
-                    return map("content", l.content(), "emotion", l.emotion());
+                    return map("content", l.content(), "narration", l.narration(), "emotion", l.emotion());
                 };
             }
             // 이번 세션 카드. previousSummary 칸은 '캐릭터가 아는 사실'(줄마다)로 쓴다: 카드에 되풀이하지 않는지 본다
@@ -316,7 +319,7 @@ public class LabService {
                         closingWriter.recap(
                                 c,
                                 nickname,
-                                "오늘 " + (r.studySeconds() == null ? 55 : r.studySeconds() / 60) + "분",
+                                "오늘 " + (r.seconds() == null ? 55 : r.seconds() / 60) + "분",
                                 r.previousSummary() == null
                                         ? List.of()
                                         : r.previousSummary()
@@ -332,7 +335,7 @@ public class LabService {
                         closingWriter.closingLine(
                                 c,
                                 nickname,
-                                r.studySeconds() == null ? 3300 : r.studySeconds(),
+                                r.seconds() == null ? 3300 : r.seconds(),
                                 r.endType() == null ? "NORMAL" : r.endType(),
                                 pinned,
                                 ctx));
@@ -389,9 +392,9 @@ public class LabService {
                 history,
                 text,
                 config.pinnedOrEmpty(),
-                config.onBreakOrDefault(),
-                config.chattyOrDefault(),
-                config.sessionMinutesOrDefault());
+                config.factsOrEmpty().stream().map(ChatInput.Note::profile).toList(),
+                config.episode(),
+                0); // 실험실은 늘 이야기의 첫 대목
     }
 
     public static BigDecimal cost(List<LlmUsage> used) {

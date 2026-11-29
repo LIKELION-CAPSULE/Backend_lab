@@ -41,6 +41,7 @@ public class ChatReplier {
     private final Decider decider;
     private final RuntimeSettings<DialogueProperties> props;
     private final Clock clock;
+    private final CharacterContents contents;
 
     public ChatOutcome reply(ChatPipeline pipeline, ChatInput in, LlmContext ctx) {
         return reply(pipeline, in, ctx, null);
@@ -48,6 +49,9 @@ public class ChatReplier {
 
     /** @param onText 답장 LLM 원문 스트림 (명세 28). null이면 한 번에 */
     public ChatOutcome reply(ChatPipeline pipeline, ChatInput in, LlmContext ctx, Consumer<String> onText) {
+        // 메이트(에피소드가 있는 캐릭터)는 옛 호감도를 안 쓴다: 말의 종류를 고르지 않는다 (I-1, ADR 0039). 결정 모델 호출 하나가 준다
+        if (contents.find(in.character().id()).map(c -> !c.episodes().isEmpty()).orElse(false))
+            return pipeline.reply(in, ctx, onText);
         CompletableFuture<Decision> asked = CompletableFuture.supplyAsync(() -> read(in, question(), ctx), THREADS);
         ChatOutcome outcome;
         try {

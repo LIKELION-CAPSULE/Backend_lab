@@ -17,7 +17,6 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import java.io.IOException;
 import java.time.Duration;
-import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import lombok.RequiredArgsConstructor;
@@ -67,7 +66,7 @@ public class DialogueController {
     @Operation(
             summary = "28. 메시지 전송 (스트리밍)",
             description =
-                    "20과 같은 대화를 SSE로: 답장 글이 생길 때마다 reply {content}, 끝나면 done (20 응답 전체), 스트림 도중 오류는 error (명세: api.md 28)")
+                    "20과 같은 대화를 SSE로: 답장 글이 생길 때마다 reply {content, narration}, 끝나면 done (20 응답 전체), 스트림 도중 오류는 error (명세: api.md 28)")
     @PostMapping("/messages/stream")
     public SseEmitter stream(
             @LoginUser long userId,
@@ -83,9 +82,10 @@ public class DialogueController {
             try {
                 if (accepted.voice()) voice = dialogue.voiceStream(accepted, chunk -> send(emitter, "audio", chunk));
                 VoiceStream speaking = voice;
-                MessageResponse done = dialogue.reply(accepted, text -> {
-                    send(emitter, "reply", Map.of("content", text));
-                    if (speaking != null) speaking.onText(text); // 문장이 끝나는 대로 음성으로
+                MessageResponse done = dialogue.reply(accepted, part -> {
+                    send(emitter, "reply", part);
+                    // 문장이 끝나는 대로 음성으로. 지문은 읽지 않는다
+                    if (speaking != null && !part.content().isEmpty()) speaking.onText(part.content());
                 });
                 send(emitter, "done", done);
                 if (voice != null && done.voice()) {

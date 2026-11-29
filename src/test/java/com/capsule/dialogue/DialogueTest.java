@@ -166,8 +166,9 @@ class DialogueTest {
     // --- 19 이벤트 반응 ---
 
     @Test
-    void firstFocusIsGreetingAndMotionFollowsEmotion() throws Exception {
-        event(10, "FOCUS", true, false);
+    void idleTalkGetsAnIdleLineAndMotionFollowsEmotion() throws Exception {
+        // 말 걸기 (18 IDLE_TALK → 19 IDLE, J-20): 이 테스트는 LLM 반응을 RETURN만 켜서 미리 쓴 IDLE 대사가 나온다
+        event(10, "IDLE_TALK", false, false);
         when(reactionQuery.pick(CHARACTER_ID, "HAPPY", null))
                 .thenReturn(new Reaction(
                         new MotionRef("TapBody", "motions/wave.motion3.json"),
@@ -181,7 +182,7 @@ class DialogueTest {
                 .andExpect(jsonPath("$.data.characters.length()").value(1))
                 .andExpect(jsonPath("$.data.characters[0].characterId").value(CHARACTER_ID))
                 .andExpect(jsonPath("$.data.characters[0].content")
-                        .value(in(List.of("왔구나. 오늘도 같이 해볼까?", "안녕. 오늘도 잘 부탁해."))))
+                        .value(in(List.of("조용하네. 뭐 하고 있어?", "나 심심해. 얘기 좀 하자."))))
                 .andExpect(jsonPath("$.data.characters[0].emotion").value("HAPPY"))
                 .andExpect(jsonPath("$.data.characters[0].motion.group").value("TapBody"))
                 .andExpect(jsonPath("$.data.characters[0].expression.file").value("exp/smile.exp3.json"))
@@ -219,10 +220,10 @@ class DialogueTest {
     @Test
     void motionEventsGetTheirOwnLines() throws Exception {
         String[][] cases = {
-            {"DROWSY", "졸려? 기지개 한 번 켜고 하자.", "눈이 감기는 것 같은데… 괜찮아?", "NEUTRAL"},
+            {"DROWSY", "졸려? 기지개 한 번 켜.", "눈이 감기는 것 같은데… 괜찮아?", "NEUTRAL"},
             {"YAWN", "하품했지? 물 한 모금 마시고 와.", "피곤하구나. 스트레칭 한 번 하자.", "NEUTRAL"},
-            {"WAVE", "나도 안녕! 계속 해 보자.", "응, 나 여기 있어.", "HAPPY"},
-            {"HEAD_TURN", "어디 봐? 여기 집중!", "뭐 있어? 다시 여기 보자.", "NEUTRAL"}
+            {"WAVE", "나도 안녕!", "응, 나 여기 있어.", "HAPPY"},
+            {"HEAD_TURN", "어디 봐?", "뭐 있어?", "NEUTRAL"}
         };
         long eventId = 20;
         for (String[] c : cases) {
@@ -236,21 +237,9 @@ class DialogueTest {
     }
 
     @Test
-    void idleTalkGetsAnIdleLine() throws Exception {
-        // 말 걸기 (18 IDLE_TALK → 19 IDLE, J-20): 이 테스트는 LLM 반응을 RETURN만 켜서 미리 쓴 IDLE 대사가 나온다
-        event(30, "IDLE_TALK", false, false);
-        react(30, "{\"requestId\":\"" + UUID.randomUUID() + "\"}")
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.characters[0].content")
-                        .value(in(List.of("조용하네. 뭐 하고 있어?", "나 심심해. 얘기 좀 하자."))))
-                .andExpect(jsonPath("$.data.characters[0].emotion").value("HAPPY"))
-                .andExpect(jsonPath("$.data.characters[0].fallback").value(false));
-    }
-
-    @Test
     void fixedLineFollowsRelationLevel() throws Exception {
         event(15, "AWAY", false, false);
-        when(relationQuery.view(userId, CHARACTER_ID)).thenReturn(view(3, 80));
+        when(relationQuery.stage(userId, CHARACTER_ID)).thenReturn(3); // 말투 단계는 친밀도 (ADR 0039)
 
         // Lv.3: AWAY의 3 이상 칸. 강도 2도 AWAY_2의 3 이상 칸
         react(15, "{\"requestId\":\"" + UUID.randomUUID() + "\"}")
@@ -262,13 +251,14 @@ class DialogueTest {
     }
 
     @Test
-    void focusAfterBreakIsBreakEndAndIgnoresIntensity() throws Exception {
-        event(12, "FOCUS", false, true);
+    void intensityIsIgnoredExceptForAway() throws Exception {
+        event(12, "IDLE_TALK", false, false);
 
         react(12, "{\"requestId\":\"" + UUID.randomUUID() + "\",\"intensity\":3}")
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.characters[0].content").value(in(List.of("다시 시작해볼까?", "좋아, 이어서 하자."))));
-        verify(reactionQuery).pick(CHARACTER_ID, "NEUTRAL", null);
+                .andExpect(jsonPath("$.data.characters[0].content")
+                        .value(in(List.of("조용하네. 뭐 하고 있어?", "나 심심해. 얘기 좀 하자."))));
+        verify(reactionQuery).pick(CHARACTER_ID, "HAPPY", null);
     }
 
     @Test
@@ -300,7 +290,7 @@ class DialogueTest {
 
         react(13, "{\"requestId\":\"" + UUID.randomUUID() + "\"}")
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.characters[0].content").value(in(List.of("왔네. 이어서 하자.", "돌아왔구나. 다시 해볼까?"))))
+                .andExpect(jsonPath("$.data.characters[0].content").value(in(List.of("왔네.", "돌아왔구나."))))
                 .andExpect(jsonPath("$.data.characters[0].emotion").value(nullValue()))
                 .andExpect(jsonPath("$.data.characters[0].motion").value(nullValue()))
                 .andExpect(jsonPath("$.data.characters[0].fallback").value(true));
@@ -343,7 +333,7 @@ class DialogueTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.requestId").value(requestId.toString()))
                 .andExpect(jsonPath("$.data.characterId").value(CHARACTER_ID))
-                .andExpect(jsonPath("$.data.content").value("「이거 너무 어려워」… 그렇구나. 한 문제만 더 해보자."))
+                .andExpect(jsonPath("$.data.content").value("「이거 너무 어려워」… 그렇구나. 나도 그래."))
                 .andExpect(jsonPath("$.data.emotion").value("NEUTRAL"))
                 .andExpect(jsonPath("$.data.motion").value(nullValue()))
                 .andExpect(jsonPath("$.data.expression").value(nullValue()))
@@ -409,7 +399,7 @@ class DialogueTest {
 
         String body = streamed(requestId, "이거 너무 어려워", MediaType.TEXT_EVENT_STREAM);
         // 대사가 먼저 reply로, 끝에 20번 응답 전체가 done으로 (Fake 공급자는 원문을 한 번에 넘긴다)
-        assertThat(body).contains("event:reply\ndata:{\"content\":\"「이거 너무 어려워」… 그렇구나. 한 문제만 더 해보자.\"}");
+        assertThat(body).contains("event:reply\ndata:{\"content\":\"「이거 너무 어려워」… 그렇구나. 나도 그래.\",\"narration\":null}");
         assertThat(body.indexOf("event:reply")).isLessThan(body.indexOf("event:done"));
         assertThat(body)
                 .contains("event:done\ndata:{\"requestId\":\"" + requestId + "\"")
@@ -482,10 +472,8 @@ class DialogueTest {
                 .thenReturn(change(0, 80));
 
         String body = streamed(requestId, "이거 어려워", MediaType.TEXT_EVENT_STREAM);
-        assertThat(body).contains("event:reply\ndata:{\"content\":\"잠깐만\"}");
-        assertThat(body)
-                .contains("\"content\":\"「이거 어려워」… 그렇구나. 한 문제만 더 해보자.\"")
-                .contains("\"fallback\":false");
+        assertThat(body).contains("event:reply\ndata:{\"content\":\"잠깐만\",\"narration\":null}");
+        assertThat(body).contains("\"content\":\"「이거 어려워」… 그렇구나. 나도 그래.\"").contains("\"fallback\":false");
     }
 
     /** 28을 불러 스트림이 끝날 때까지 받은 본문 */
@@ -650,7 +638,7 @@ class DialogueTest {
 
         send(requestId, "졸려")
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.content").value("「졸려」… 그렇구나. 한 문제만 더 해보자."))
+                .andExpect(jsonPath("$.data.content").value("「졸려」… 그렇구나. 나도 그래."))
                 .andExpect(jsonPath("$.data.affinity.delta").value(0))
                 .andExpect(jsonPath("$.data.affinity.points").value(80));
         verify(llm, times(1)).complete(eq(LlmPurpose.CHAT), any(), any(), any(), any());
@@ -707,7 +695,7 @@ class DialogueTest {
 
         send(requestId, "졸려")
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.content").value("「졸려」… 그렇구나. 한 문제만 더 해보자."));
+                .andExpect(jsonPath("$.data.content").value("「졸려」… 그렇구나. 나도 그래."));
         assertThat(first.get(10, TimeUnit.SECONDS).getResponse().getStatus()).isEqualTo(200);
         assertThat(rows(requestId)).isEqualTo(2);
     }
@@ -785,7 +773,7 @@ class DialogueTest {
         long started = System.nanoTime();
         send(requestId, "졸려")
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.content").value("「졸려」… 그렇구나. 한 문제만 더 해보자."));
+                .andExpect(jsonPath("$.data.content").value("「졸려」… 그렇구나. 나도 그래."));
         assertThat((System.nanoTime() - started) / 1_000_000).isLessThan(3_000); // 8초를 기다리지 않는다
         assertThat(rows(requestId)).isEqualTo(2);
     }
@@ -845,7 +833,7 @@ class DialogueTest {
                 UUID.randomUUID());
         String closingLine = closingHandler.close(closing, draft);
 
-        assertThat(closingLine).isEqualTo("(가짜 완료 대사) 오늘 공부 수고했어."); // LLM이 만든 것 (대체 문구가 아님)
+        assertThat(closingLine).isEqualTo("(가짜 완료 대사) 오늘 수고했어."); // LLM이 만든 것 (대체 문구가 아님)
         List<String> cards = jdbc.queryForList(
                 "SELECT content FROM conversation_recaps WHERE conversation_id = ? ORDER BY id DESC",
                 String.class,

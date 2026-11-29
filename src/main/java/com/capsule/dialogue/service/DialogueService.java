@@ -81,7 +81,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * 상태 반응(api.md 19), 메시지(20), 공부 종료 때 대화 마무리(22, session이 부름).
+ * 상태 반응(api.md 19), 메시지(20), 연결 끊기 때 대화 마무리(22, session이 부름).
  * 여기서는 API 규칙(검증·재전송·저장·마감 대체 대사)만 지키고, LLM이 쓰는 글은 ReactionWriter · ChatPipeline · ClosingWriter가 맡는다.
  * 메시지의 LLM 호출은 DB 트랜잭션 밖에서 한다: 읽기 → LLM → 저장(한 트랜잭션).
  */
@@ -126,6 +126,7 @@ public class DialogueService {
     private final SafetyGuard safety;
     private final BackgroundPicker backgroundPicker;
     private final VoiceStreams voices;
+    private final EpisodeService episodes;
     /** 고급 모드 답장 모델. 비어 있으면 기본 모드와 같은 모델 (api.md 20, 2026-11-23) */
     private final String advancedModel;
 
@@ -158,8 +159,10 @@ public class DialogueService {
             SafetyGuard safety,
             BackgroundPicker backgroundPicker,
             VoiceStreams voices,
+            EpisodeService episodes,
             // TODO(judgment): J-16 고급 모드에 쓸 실제 모델 (운영 설정 capsule.llm.advanced-model). 정해지기 전까지 비워 두면 기본 모델
             @Value("${capsule.llm.advanced-model:}") String advancedModel) {
+        this.episodes = episodes;
         this.sessions = sessions;
         this.messageCounter = messageCounter;
         this.characters = characters;
@@ -215,8 +218,8 @@ public class DialogueService {
             throw new ApiException(CommonErrorCode.INVALID_REQUEST);
         }
 
-        // 호감도는 상태 변화 전송(18)이 반영하고 그 응답으로 돌려준다. 여기서는 관계 단계(호감도 구간)만 읽어 말투를 고른다
-        int stage = relationQuery.view(userId, characterId).stage();
+        // 말투 단계는 친밀도(1~5, I-1 · ADR 0039). 호감도는 상태 변화 전송(18)이 반영하고 그 응답으로 돌려준다
+        int stage = relationQuery.stage(userId, characterId);
         // 상태 변화는 LLM이 대사 + 표정 (ADR 0022 결정 18), 동작 이벤트는 미리 쓴 대사(캐릭터 설정, 순서대로 → 없으면 공통 고정 대사).
         // LLM이 마감(llm-budget)을 넘기거나 실패해도 미리 쓴 대사로
         ReactionLine line = null;
@@ -263,6 +266,7 @@ public class DialogueService {
                 List.of(new ReactionCharacter(
                         characterId,
                         line.content(),
+                        line.narration(),
                         line.emotion(),
                         reaction.motion(),
                         reaction.expression(),
@@ -416,9 +420,9 @@ public class DialogueService {
     /**
      * 20 · 28 뒷부분: 답장을 만들어 저장한다.
      *
-     * @param onReply null이 아니면 스트리밍(명세 28): 지금까지의 대사를 넘긴다. 재전송 · 처리 중 대기는 부르지 않는다
+     * @param onReply null이 아니면 스트리밍(명세 28): 지금까지의 대사 · 지문을 넘긴다. 재전송 · 처리 중 대기는 부르지 않는다
      */
-    public MessageResponse reply(Accepted a, Consumer<String> onReply) {
+    public MessageResponse reply(Accepted a, Consumer<Partial> onReply) {
         if (a.answered() != null) return a.answered();
         if (a.inFlightSince() != null)
             return awaitAnswer(a.session(), a.conversation(), a.request(), a.inFlightSince());
@@ -426,8 +430,18 @@ public class DialogueService {
     }
 
     /**
+     * 오늘 꺼낼 메이트 이야기 대목 (ADR 0040): 이 연결 전에 대화한 날 수가 곧 대목 번호. 오늘 이미 연결한 적이 있으면 null
+     * (하루에 한 대목). 대화 초기화(47) 뒤에는 처음부터
+     */
+    // ponytail: 턴마다 쿼리 한 번, 그날 첫 연결에서 한 마디만 하고 끊으면 그 대목은 못 듣고 넘어간다. 거슬리면 진행 테이블을 둔다
+    private Integer storyBeat(long conversationId, long sessionId) {
+        List<String> days = messages.findEarlierDays(conversationId, sessionId);
+        return days.contains(LocalDate.now(clock.withZone(ClockConfig.KST)).toString()) ? null : days.size();
+    }
+
+    /**
      * 읽기 → LLM(트랜잭션 밖, llm-budget) → 저장(한 트랜잭션: 호감도 · 답장).
-     * 저장 트랜잭션은 연결의 대화 수(countReply)부터 올린다 (2026-11-23): 연결 행을 잠그고, 공부 종료(22)도 연결 행을 먼저 잠근 채
+     * 저장 트랜잭션은 연결의 대화 수(countReply)부터 올린다 (2026-11-23): 연결 행을 잠그고, 연결 끊기(22)도 연결 행을 먼저 잠근 채
      * 커밋까지 간다. 그래서 종료와 겹치면 여기서 종료가 끝나길 기다린 뒤 끝난 연결이라 0행 → 아무것도 남기지 않는다.
      * 종료보다 먼저 잡으면 이 답장까지 커밋된 뒤에 종료가 정산·요약한다. 잠금 순서가 종료(연결 → relation → 대화)와 같아 교착이 없다
      * (호감도 applyChat이 relation 행을 잠그므로 반드시 그 앞에서). 크레딧(사용자 잠금)은 트랜잭션 맨 끝에 잡는다 (2026-11-23).
@@ -437,7 +451,7 @@ public class DialogueService {
             SessionInfo session,
             Conversation conversation,
             MessageRequest request,
-            Consumer<String> onReply,
+            Consumer<Partial> onReply,
             boolean voice) {
         long userId = session.userId();
         long sessionId = session.id();
@@ -452,19 +466,21 @@ public class DialogueService {
         List<ChatLine> history = promptLines(userId, earlier);
         CharacterInfo character = character(characterId);
         ChatMode mode = request.modeOrBasic();
+        // 말투 · 장면 단계는 친밀도(1~5, 함께한 시간). 옛 호감도 단계는 쓰지 않는다 (I-1, ADR 0039)
+        int stage = relationQuery.stage(userId, characterId);
         ChatInput input = new ChatInput(
                 character,
                 nickname(userId),
-                relationQuery.view(userId, characterId).stage(),
+                stage,
                 recaps(conversation.getId()),
                 memoryKeeper.facts(userId, characterId),
                 memoryLines(userId),
                 history,
                 request.content(),
                 Map.of(),
-                sessions.onBreak(sessionId),
-                chatty(earlier),
-                (int) Duration.between(session.startedAt(), Instant.now(clock)).toMinutes());
+                memoryKeeper.notes(userId, characterId),
+                episodes.forConnection(sessionId, userId, characterId, stage), // 연결마다 고정 (다음 접속에서 바뀜)
+                storyBeat(conversation.getId(), sessionId));
         // 안전 (명세 20 '안전'): LLM에 넘기기 전에 판정. 위반이면 LLM을 부르지 않고 정해진 거절 대사
         Optional<String> violation = safety.violation(request.content());
         LlmContext ctx = LlmContext.app(userId, sessionId, deadline())
@@ -487,6 +503,10 @@ public class DialogueService {
                                         input.nickname())
                                 .map(ReactionLine::content)
                                 .orElseGet(() -> fixedLines.replyFallback(characterId)));
+        // 메이트 답의 숨긴 칸(표정 · 지문, ADR 0039). 지문은 화면에도 보인다 (명세 20 narration)
+        String aside = outcome.filter(o -> o.trace() != null)
+                .map(o -> (String) o.trace().get(SceneChatPipeline.ASIDE))
+                .orElse(null);
         // 명세 20: fallback이면 호감도 변화 없음 (0점이어도 applyChatScore를 불러 잠금 순서를 지킨다)
         SignalType signal = outcome.map(ChatOutcome::signal).orElse(null);
         ChatScore score = signal == null
@@ -511,14 +531,15 @@ public class DialogueService {
                 // 진행 중이면 연결의 대화 수 +1 (명세 22 messageCount, 2026-11-23). 끝났으면 0행.
                 // 연결 행 잠금이 relation 잠금(applyChat)보다 먼저여야 종료와 잠금 순서가 같다 (위 Javadoc)
                 if (!messageCounter.countReply(sessionId)) {
-                    status.setRollbackOnly(); // 답하는 사이 공부가 끝났다: 정산·요약이 끝난 세션에 남기지 않는다
+                    status.setRollbackOnly(); // 답하는 사이 연결이 끝났다: 정산·요약이 끝난 세션에 남기지 않는다
                     return null;
                 }
                 AffinityChange affinity =
                         relationCommands.applyChatScore(userId, characterId, sessionId, requestId, score);
                 if (signal != null) messages.markSignal(conversation.getId(), requestId, signal.name());
                 ChatMessage saved = messages.save(ChatMessage.reply(
-                        conversation.getId(), sessionId, requestId, reply, mode.name(), Instant.now(clock)));
+                                conversation.getId(), sessionId, requestId, reply, mode.name(), Instant.now(clock))
+                        .withAside(aside));
                 violation.ifPresent(category -> safety.record(userId, sessionId, requestId, category));
                 background.ifPresent(b -> backgroundPicker.save(sessionId, b)); // 연결 행은 countReply가 이미 잠금
                 // 크레딧은 맨 끝에 (사용자 잠금, 연결 → relation → 대화 → credit 순서라 종료와 교착이 없다).
@@ -562,6 +583,7 @@ public class DialogueService {
                         requestId,
                         characterId,
                         reply,
+                        MateScene.narration(aside),
                         emotion,
                         reaction.motion(),
                         reaction.expression(),
@@ -630,13 +652,17 @@ public class DialogueService {
      * 첫 대사를 llm-budget 안에 못 보내면 대체 대사(20과 같은 시간). 첫 대사를 보낸 뒤에는 끝까지 기다린다:
      * 이미 보인 글을 대체 대사로 바꾸지 않으려고. 끝까지의 상한은 LLM http-timeout이다
      */
-    private Optional<ChatOutcome> streamed(ChatInput input, LlmContext ctx, Consumer<String> onReply) {
+    /** 명세 28 reply 이벤트: 지금까지의 대사(아직 없으면 "")와 지문(메이트 답만, 없으면 null). 지문이 대사보다 먼저 온다 */
+    public record Partial(String content, String narration) {}
+
+    private Optional<ChatOutcome> streamed(ChatInput input, LlmContext ctx, Consumer<Partial> onReply) {
         // 0 = 첫 대사 전, 1 = 흘려 보내는 중, 2 = 대체 대사로 넘어감 (넘어간 뒤 온 글은 보내지 않는다)
         AtomicInteger state = new AtomicInteger();
-        String[] last = {null};
+        Partial[] last = {null};
         Consumer<String> onText = raw -> {
-            String part = ReplyStream.partial(raw);
-            if (part == null || part.isBlank() || part.equals(last[0])) return;
+            String content = ReplyStream.partial(raw);
+            Partial part = new Partial(content == null ? "" : content, MateScene.narration(raw));
+            if ((part.content().isBlank() && part.narration() == null) || part.equals(last[0])) return;
             if (state.compareAndSet(0, 1) || state.get() == 1) {
                 last[0] = part;
                 try {
@@ -701,6 +727,7 @@ public class DialogueService {
                             request.requestId(),
                             session.characterId(),
                             m.getContent(),
+                            MateScene.narration(m.getAside()),
                             null,
                             null,
                             null,
@@ -716,17 +743,17 @@ public class DialogueService {
                 });
     }
 
-    // --- 22 공부 종료 ---
+    // --- 22 연결 끊기 ---
 
-    /** 공부 종료 초안. pendingIds = 카드에 넣은 메시지 (저장할 때 recapped_at 표시) */
+    /** 연결 끊기 초안. pendingIds = 카드에 넣은 메시지 (저장할 때 recapped_at 표시) */
     public record ClosingDraft(List<Long> pendingIds, Optional<String> card, String line)
             implements SessionClosingHandler.Draft {}
 
     /**
-     * 공부 종료 1단계: 트랜잭션 밖에서 이번 세션 대화를 흐름 카드 한 장으로 쓰고 완료 대사를 만든다 (기억 ②). DB에 쓰지 않는다:
+     * 연결 끊기 1단계: 트랜잭션 밖에서 이번 세션 대화를 흐름 카드 한 장으로 쓰고 완료 대사를 만든다 (기억 ②). DB에 쓰지 않는다:
      * LLM을 기다리는 동안 DB 연결을 잡지 않게 (개발 서버 풀 2).
      * 카드에 아직 안 넣은 메시지를 전부 쓴다: 이번 연결 것 + 앞선 종료에서 카드 쓰기가 실패한 것 (2026-11-23부터 지우지 않고 표시).
-     * LLM이 실패하거나 마감을 넘겨도 공부 종료는 성공해야 하므로 고정 문구로 대신한다. 카드와 완료 대사는 같이 보낸다(둘 다 llm-budget 안).
+     * LLM이 실패하거나 마감을 넘겨도 연결 끊기는 성공해야 하므로 고정 문구로 대신한다. 카드와 완료 대사는 같이 보낸다(둘 다 llm-budget 안).
      */
     public ClosingDraft draft(SessionClosing closing) {
         List<ChatMessage> pending = conversations
@@ -751,19 +778,12 @@ public class DialogueService {
                         cardLines,
                         Map.of(),
                         ctx));
-        // 캐릭터 설정에 완료 대사가 있으면 그것 (PM: 말포이는 고정 문장, 관계 단계별), 없으면 LLM.
-        // 목표 시간의 절반도 못 채우고 직접 끝냈으면 공부 포기 대사(GIVE_UP, 없으면 완료 대사)
-        int stage = relationQuery.view(closing.userId(), closing.characterId()).stage();
+        // 캐릭터 설정에 완료 대사가 있으면 그것 (관계 단계별 고정 문장), 없으면 LLM
+        int stage = relationQuery.stage(closing.userId(), closing.characterId()); // 친밀도 단계 (I-1)
         // 세션마다 한 번 나오는 대사라 순번을 세션이 아니라 사용자 단위로 잇는다: 세션 단위면 늘 그 단계의 첫 줄만 나온다
         // ponytail: 순번은 메모리라 서버를 다시 띄우면 첫 줄부터. 연달아 같은 문장만 피하면 돼서 저장하지 않음
         Optional<String> scriptedClosing = characterContents
-                .next(
-                        closing.characterId(),
-                        gaveUp(closing, props.current().giveUpRatio()) ? "GIVE_UP" : "CLOSING",
-                        "CLOSING",
-                        stage,
-                        "user-" + closing.userId(),
-                        nickname)
+                .next(closing.characterId(), "CLOSING", null, stage, "user-" + closing.userId(), nickname)
                 .map(ReactionLine::content);
         CompletableFuture<String> line = scriptedClosing.isPresent()
                 ? CompletableFuture.completedFuture(scriptedClosing.get())
@@ -775,7 +795,7 @@ public class DialogueService {
         return new ClosingDraft(pending.stream().map(ChatMessage::getId).toList(), card, text);
     }
 
-    /** 공부 종료 2단계: 공부 종료 트랜잭션 안에서 초안을 저장하고 완료 대사를 돌려준다. draft가 null이면 여기서 만든다 (자동 마감 배치) */
+    /** 연결 끊기 2단계: 연결 끊기 트랜잭션 안에서 초안을 저장하고 완료 대사를 돌려준다. draft가 null이면 여기서 만든다 (자동 마감 배치) */
     @Transactional
     public String close(SessionClosing closing, ClosingDraft draft) {
         ClosingDraft d = draft != null ? draft : draft(closing);
@@ -798,14 +818,10 @@ public class DialogueService {
 
     /**
      * 베타 이벤트(2026-11-23): IDLE_TALK(말 걸기 타이머)는 IDLE, 나머지(PRESENT · AWAY · RETURN)는 그대로.
-     * 옛 FOCUS 기록은 세션 첫 FOCUS면 GREETING, 아니면 BREAK_END. IDLE 대사 콘텐츠는 아직 없음 (확정 필요)
+     * IDLE 대사 콘텐츠는 아직 없음 (확정 필요)
      */
     private static String triggerOf(SessionEventInfo event) {
-        return switch (event.type()) {
-            case "IDLE_TALK" -> "IDLE";
-            case "FOCUS" -> event.firstFocusOfSession() ? "GREETING" : "BREAK_END";
-            default -> event.type();
-        };
+        return event.type().equals("IDLE_TALK") ? "IDLE" : event.type();
     }
 
     private SessionInfo openSession(long userId, long sessionId) {
@@ -869,16 +885,6 @@ public class DialogueService {
         return type + ": " + m.title() + due;
     }
 
-    /** 직접 끝냈는데 목표 시간의 ratio(give-up-ratio)도 못 채웠으면 공부 포기 (자동 종료는 포기로 보지 않는다) */
-    // TODO(judgment): J-15 '공부 포기'의 기준 (승희 2026-11-05 임시: 직접 끝냈는데 목표 시간의 절반 미만)
-    public static boolean gaveUp(SessionClosing closing, double ratio) {
-        Integer target = closing.targetMinutes();
-        return "NORMAL".equals(closing.endType())
-                && target != null
-                && target > 0
-                && closing.studySeconds() < target * 60 * ratio;
-    }
-
     /**
      * LLM 입력(답장 이전 대화 · 상태 반응 최근 대화 · 흐름 카드)에 넣을 줄. 신고로 가린 답장(41)과
      * 안전 위반 턴(사용자 말 · 거절 대사, 20 '안전')은 뺀다 (2026-11-23)
@@ -893,21 +899,8 @@ public class DialogueService {
 
     private static List<ChatLine> lines(List<ChatMessage> chat) {
         return chat.stream()
-                .map(m -> new ChatLine(m.getSender(), m.getContent()))
+                .map(m -> new ChatLine(m.getSender(), m.getContent(), m.getAside()))
                 .toList();
-    }
-
-    /**
-     * 최근 chatty-window(10분)에 사용자 말이 이번 말까지 chatty-messages(8번) 이상이면 수다가 길어진 것. 공부 중일 때만 쓰인다(파이프라인이 거름).
-     * ponytail: 쉬는 시간에 한 말도 센다. 쉬는 시간 직후 첫 말에 한 번 더 돌려보낼 수 있다. 문제가 되면 마지막 상태 이벤트 뒤의 말만 센다
-     */
-    // TODO(judgment): J-14 '수다가 길어졌다'의 기준 (승희 2026-11-05 임시: 최근 10분에 사용자 말 8번, 이번 말 포함)
-    private boolean chatty(List<ChatMessage> earlier) {
-        Instant since = Instant.now(clock).minus(props.current().chattyWindow());
-        long recent = earlier.stream()
-                .filter(m -> USER.equals(m.getSender()) && m.getCreatedAt().isAfter(since))
-                .count();
-        return recent + 1 >= props.current().chattyMessages();
     }
 
     private Optional<ChatMessage> question(Conversation conversation, MessageRequest request) {

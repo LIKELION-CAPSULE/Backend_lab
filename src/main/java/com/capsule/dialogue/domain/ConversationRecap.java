@@ -11,7 +11,7 @@ import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
-/** 지난 세션 하나의 흐름 카드 (공부 종료 때 한 번 쓰고 고치지 않음. 최근 몇 장만 남김) */
+/** 지난 세션 하나의 흐름 카드 (연결을 끊을 때 한 번 쓰고 고치지 않음. 최근 몇 장만 남김) */
 @Entity
 @Table(name = "conversation_recaps")
 @Getter

@@ -98,18 +98,18 @@ class ContentTest {
 
     @Test
     void character() {
-        CharacterInfo malfoy = characterQuery.find(1).orElseThrow();
-        assertThat(malfoy.roomId()).isZero(); // 룸이 없어짐 (2026-11-23)
-        assertThat(malfoy.profileImageUrl())
-                .isEqualTo("https://cdn.capsule.invalid/images/malfoy-ts/malfoy-ts-study-v1.webp");
-        assertThat(malfoy.personality()).containsExactly("츤데레", "슬리데린 5학년", "라이벌"); // = 해시태그
-        assertThat(malfoy.model())
+        CharacterInfo chaerin = characterQuery.find(1).orElseThrow();
+        assertThat(chaerin.name()).isEqualTo("채린"); // = characters/chaerin/profile.yml characterName (2026-11-29)
+        assertThat(chaerin.roomId()).isZero(); // 룸이 없어짐 (2026-11-23)
+        assertThat(chaerin.profileImageUrl()).isNull(); // 이미지는 에셋을 받은 뒤
+        assertThat(chaerin.personality()).containsExactly("쌀쌀맞음", "자존심", "속은 다정함"); // = 해시태그
+        assertThat(chaerin.model())
                 .isEqualTo(new ModelInfo("https://cdn.capsule.invalid/chaerin/v3/chaerin.model3.json", 1.0, 0, 12));
     }
 
     @Test
     void reactionExactMatch() {
-        // 말포이 모델은 모션 파일이 없어 표정만 (api.md 19)
+        // 채린 모델은 모션 파일이 없어 표정만 (api.md 19)
         assertThat(reactionQuery.pick(1, "GREETING", null)).isEqualTo(new Reaction(null, SMILE));
         assertThat(reactionQuery.pick(1, "AWAY", 2)).isEqualTo(new Reaction(null, POUT));
         assertThat(reactionQuery.pick(1, "AWAY", 3)).isEqualTo(new Reaction(null, POUT));
@@ -117,10 +117,11 @@ class ContentTest {
 
     @Test
     void reactionByEmotionName() {
-        // 19 · 20: LLM이 고른 감정 이름으로 같은 이름의 표정 (#9)
-        assertThat(reactionQuery.pick(1, "수줍음", null)).isEqualTo(new Reaction(null, SHY));
+        // 19 · 20: LLM이 고른 채린 표정 이름 → 모델 표정 파일 (반응 표, 2026-11-29). '기본'은 표정 파일 없이 기본 얼굴
+        assertThat(reactionQuery.pick(1, "부끄러움", null)).isEqualTo(new Reaction(null, SHY));
         assertThat(reactionQuery.pick(1, "웃음", null)).isEqualTo(new Reaction(null, SMILE));
-        assertThat(reactionQuery.pick(1, "찡그림", null)).isEqualTo(Reaction.NONE); // 에셋 없는 표정
+        assertThat(reactionQuery.pick(1, "짜증", null)).isEqualTo(new Reaction(null, POUT));
+        assertThat(reactionQuery.pick(1, "기본", null)).isEqualTo(Reaction.NONE);
     }
 
     @Test

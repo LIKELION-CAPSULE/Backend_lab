@@ -103,6 +103,7 @@ public class ChatRoomService {
                 m.getRequestId(),
                 sender,
                 m.getContent(),
+                MateScene.narration(m.getAside()),
                 m.getInputType(),
                 m.getRating(),
                 m.getCreatedAt(),

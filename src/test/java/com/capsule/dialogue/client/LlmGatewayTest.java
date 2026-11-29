@@ -83,7 +83,12 @@ class LlmGatewayTest {
                         new LlmProperties.Route("smart", 100, null, "jev")),
                 Map.of(),
                 new LlmProperties.Lab(false, "", 1));
-        return new LlmGateway(List.of(providers), RuntimeSettings.fixed(props), usages, Clock.systemUTC());
+        return new LlmGateway(
+                List.of(providers),
+                RuntimeSettings.fixed(props),
+                usages,
+                Clock.systemUTC(),
+                new LangfuseExporter("", "", "", false, "test")); // 키 없음 = 안 보냄
     }
 
     Llm.Result call(LlmGateway g, LlmContext ctx) {
@@ -150,8 +155,8 @@ class LlmGatewayTest {
     void labPinsProviderAndModelWithoutFallbackAndKeepsContent() {
         Scripted anthropic = new Scripted("anthropic", LlmCallException.http("anthropic", 400, "bad"));
         Scripted openai = new Scripted("openai", OK);
-        LabConfig pinned = new LabConfig(
-                null, null, null, null, "anthropic", "claude-pinned", 0.2, 50, null, null, null, null, null);
+        LabConfig pinned =
+                new LabConfig(null, null, null, null, "anthropic", "claude-pinned", 0.2, 50, null, null, null);
 
         assertThatThrownBy(
                         () -> call(gateway("openai", false, anthropic, openai), LlmContext.lab(LlmContext.LAB, pinned)))

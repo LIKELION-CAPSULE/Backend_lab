@@ -8,6 +8,7 @@ import java.util.Map;
  *
  * @param nickname · relationLevel · summary · memories · facts 실제 API에서 DB가 채우는 값(닉네임·관계 단계·지난 세션 흐름·일정·
  *     캐릭터가 아는 사실)을 대신한다
+ * @param episode 지금 장면으로 둘 에피소드 코드 (없으면 첫 에피소드). 품질 테스트가 에피소드마다 돌릴 때
  * @param pinnedPrompts 프롬프트 키 → 고정할 prompt_versions.id. ACTIVE가 아닌 DRAFT를 켜기 전에 시험할 때
  */
 public record LabConfig(
@@ -21,24 +22,10 @@ public record LabConfig(
         Integer maxTokens,
         Map<String, Long> pinnedPrompts,
         List<String> facts,
-        Boolean onBreak,
-        Boolean chatty,
-        Integer sessionMinutes) {
+        String episode) {
 
     public static final LabConfig EMPTY =
-            new LabConfig(null, null, null, null, null, null, null, null, null, null, null, null, null);
-
-    public int sessionMinutesOrDefault() {
-        return sessionMinutes == null ? 0 : sessionMinutes;
-    }
-
-    public boolean onBreakOrDefault() {
-        return Boolean.TRUE.equals(onBreak);
-    }
-
-    public boolean chattyOrDefault() {
-        return Boolean.TRUE.equals(chatty);
-    }
+            new LabConfig(null, null, null, null, null, null, null, null, null, null, null);
 
     public List<String> factsOrEmpty() {
         return facts == null ? List.of() : facts;

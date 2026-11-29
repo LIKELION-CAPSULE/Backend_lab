@@ -13,7 +13,7 @@ import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
-/** 공부 종료(명세 22)에서 LLM이 쓰는 글: 이번 세션 흐름 카드, 완료 대사. 시간 제한(llm-budget)은 부르는 쪽이 지킨다 */
+/** 연결 끊기(명세 22)에서 LLM이 쓰는 글: 이번 세션 흐름 카드, 완료 대사. 시간 제한(llm-budget)은 부르는 쪽이 지킨다 */
 @Component
 @RequiredArgsConstructor
 public class ClosingWriter {
@@ -57,11 +57,11 @@ public class ClosingWriter {
         return header + ", " + body;
     }
 
-    // TODO(judgment): J-09 완료 대사에 넣을 정보(목표 달성·레벨업 등). 지금은 공부 시간과 끝낸 방법만
+    // TODO(judgment): J-09 완료 대사에 넣을 정보(목표 달성·레벨업 등). 지금은 함께한 시간과 끝낸 방법만
     public String closingLine(
             CharacterInfo character,
             String nickname,
-            int studySeconds,
+            int seconds,
             String endType,
             Map<String, Long> pinned,
             LlmContext ctx) {
@@ -70,7 +70,7 @@ public class ClosingWriter {
         vars.put("nickname", nickname);
         vars.put(
                 "result",
-                "공부 시간: " + studySeconds / 60 + "분\n끝낸 방법: "
+                "함께한 시간: " + seconds / 60 + "분\n끝낸 방법: "
                         + ("AUTO_CLOSED".equals(endType) ? "오래 켜 둬서 자동으로 끝남" : "직접 끝냄"));
         Llm.Result r = llm.complete(
                 LlmPurpose.CLOSING,

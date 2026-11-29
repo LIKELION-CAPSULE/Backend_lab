@@ -24,10 +24,8 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * @param llmBudget 명세 19·20·22: 이 안에 LLM이 못 만들면 고정 대사. 실험실은 넘었는지 표시만
  * @param inFlightWait · inFlightPoll 같은 requestId가 처리 중이면 기다리는 한도와 확인 간격 (명세 20)
  * @param messageLimit · messageLimitWindow 사용자 한 명이 window 안에 보낼 수 있는 메시지 수 (명세 20, 넘으면 429)
- * @param chattyMessages · chattyWindow 최근 window 안 사용자 말이 이번 말까지 이만큼이면 수다가 길어진 것 (J-14)
- * @param giveUpRatio 직접 끝냈는데 목표 시간의 이 비율 미만이면 공부 포기 (J-15)
  * @param awayIntensityMax 상태 반응 AWAY intensity의 최대 (명세 19)
- * @param replyMinSentences · replyMaxSentences 채팅 답장 길이 'N~M문장 안팎' (명세 20, 공부 중 · 쉬는 시간 같음). 상황 카드 '지금:' 줄에 들어간다
+ * @param replyMinSentences · replyMaxSentences 채팅 답장 길이 'N~M문장 안팎' (명세 20). 옛 구조의 상황 카드 '지금:' 줄에 들어간다
  * @param historyLines 답장 LLM에 넘길 이번 세션 대화 수 (J-05)
  * @param signalContextLines 결정 모델(말의 종류 · 기억 정리)에 같이 보여 줄 앞 대화 수 (J-05)
  * @param factPickWait 아는 사실 고르기를 기다리는 한도. 답장이 llmBudget 안에 나가야 해서 짧게 (J-05)
@@ -54,9 +52,6 @@ public record DialogueProperties(
         Duration inFlightPoll,
         int messageLimit,
         Duration messageLimitWindow,
-        int chattyMessages,
-        Duration chattyWindow,
-        double giveUpRatio,
         int awayIntensityMax,
         int replyMinSentences,
         int replyMaxSentences,

@@ -56,7 +56,10 @@ public final class PromptVars {
         for (ChatLine l : tail(history, limit)) {
             boolean user = ChatMessage.USER.equals(l.sender());
             if (turns.isEmpty() && !user) continue;
-            turns.add(new Llm.ChatTurn(user ? "user" : "assistant", l.content()));
+            // 메이트 답장은 답한 형식 그대로(속 · 행동 · 표정 · 말): 앞 턴의 속마음 · 동작을 이어 가고 형식도 지킨다 (ADR 0039)
+            String text =
+                    user || l.aside() == null ? l.content() : l.aside() + "\n" + MateScene.SPOKEN + " " + l.content();
+            turns.add(new Llm.ChatTurn(user ? "user" : "assistant", text));
         }
         return turns;
     }

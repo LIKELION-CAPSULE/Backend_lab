@@ -198,9 +198,8 @@ class FlowE2ETest {
                 .isEqualTo(3540);
         assertThat((Boolean) JsonPath.read(body(end), "$.data.relation.stageUp"))
                 .isFalse();
-        // 목표 시간이 없어져(2026-11-23) 공부 포기 대사는 안 나오고 완료 대사: 관계 단계 2 묶음의 첫 줄 (이 사용자의 첫 종료)
-        assertThat((String) JsonPath.read(body(end), "$.data.closingLine"))
-                .isEqualTo("오늘은 봐줄게 꽤 했으니까, 내일도 와 내가 이기는 거 구경해야지");
+        // 완료 대사: 채린(캐릭터 1) 친밀도 1단계 묶음의 첫 줄 (이 사용자의 첫 종료). 말투 단계는 친밀도 (ADR 0039)
+        assertThat((String) JsonPath.read(body(end), "$.data.closingLine")).isEqualTo("내일도 늦으면 딸기우유 쏘는 거다. …조심히 가.");
         // 대화방 (2026-11-23 6단계): 답장 한 번 = 대화 1, 재전송은 안 셈
         assertThat((Integer) JsonPath.read(body(end), "$.data.messageCount")).isEqualTo(1);
         MvcResult endAgain = call(post(s + "/end"), token, endBody, 200);
@@ -241,7 +240,7 @@ class FlowE2ETest {
                 "{\"connectedSeconds\":0,\"presentSeconds\":0,\"cameraOnSeconds\":0,\"pipSeconds\":0}",
                 200);
         assertThat((String) JsonPath.read(body(end2), "$.data.closingLine"))
-                .isEqualTo("오늘 기록 나쁘지 않네, 근데 내 에세이가 한 줄 더 길어 이건 꼭 적어 둬");
+                .isEqualTo("내일도 늦으면 딸기우유 쏘는 거다. …조심히 가."); // 채린 친밀도 1단계 CLOSING은 한 줄이라 다시 그 줄
 
         // 21~22 갱신 (만료된 액세스 토큰이 헤더에 붙어 있어도 됨, 옛 리프레시는 401) → 로그아웃
         MvcResult refreshed = mvc.perform(post("/api/auth/refresh")

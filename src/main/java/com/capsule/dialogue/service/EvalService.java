@@ -65,10 +65,11 @@ import tools.jackson.databind.JsonNode;
 public class EvalService {
 
     private static final Logger log = LoggerFactory.getLogger(EvalService.class);
+    static final int JUDGE_MAX_TOKENS = 1500;
     private static final ExecutorService RUNNER = Executors.newVirtualThreadPerTaskExecutor();
     private static final String DEFAULT_RUBRIC = """
             - 캐릭터의 성격과 말투가 처음부터 끝까지 같은가
-            - 사용자의 말에 맞게 반응했는가 (딴소리·공부 재촉만 하지 않음)
+            - 사용자의 말에 맞게 반응했는가 (딴소리하지 않음)
             - 답이 3~6문장 안팎으로 늘어지지 않는가 (명세 20)
             - 같은 말이나 같은 시작을 되풀이하지 않는가
             - AI라는 티를 내거나 규칙을 어기지 않는가""";
@@ -83,6 +84,7 @@ public class EvalService {
     private final RuntimeSettings<LlmProperties> llmProps;
     private final RuntimeSettings<DialogueProperties> dialogueProps;
     private final Clock clock;
+    private final com.capsule.dialogue.client.LangfuseExporter langfuse;
 
     /** 서버가 실행 도중 꺼졌으면 RUNNING으로 남은 실행을 실패로 정리 */
     @EventListener(ApplicationReadyEvent.class)
@@ -210,10 +212,9 @@ public class EvalService {
                 runConfig.maxTokens(),
                 runConfig.pinnedPrompts(),
                 context.facts(),
-                context.onBreak(),
-                context.chatty(),
-                context.sessionMinutes());
+                context.episode());
         LlmContext ctx = LlmContext.lab(LlmContext.EVAL, config);
+        Instant started = Instant.now(clock);
         CharacterInfo character = lab.character(c.getCharacterId());
         ChatPipeline pipeline = lab.pipeline(run.getPipeline());
         List<ChatLine> history = new ArrayList<>();
@@ -230,7 +231,11 @@ public class EvalService {
                 transcript.add(
                         new TranscriptTurn(userText, o.reply(), o.emotion(), lab.points(o, character.id()), ms, null));
                 history.add(new ChatLine(ChatMessage.USER, userText));
-                history.add(new ChatLine(ChatMessage.CHARACTER, o.reply()));
+                // 서비스와 같게 숨긴 칸까지 다음 턴에 (ADR 0039)
+                history.add(new ChatLine(
+                        ChatMessage.CHARACTER,
+                        o.reply(),
+                        o.trace() == null ? null : (String) o.trace().get(SceneChatPipeline.ASIDE)));
             } catch (RuntimeException e) {
                 long ms = LabService.elapsedMs(t0);
                 total += ms;
@@ -251,6 +256,17 @@ public class EvalService {
                 judgeNote = "심사 실패: " + e;
             }
         }
+        langfuse.evalResult(
+                ctx.traceId(),
+                c.getName() + (run.getRepeats() > 1 ? " #" + repeatNo : ""),
+                "평가 " + run.getId() + (run.getLabel() == null ? "" : " " + run.getLabel()),
+                c.getTurns(),
+                LlmJson.write(transcript),
+                judgeScore,
+                judgeNote,
+                error,
+                started,
+                Instant.now(clock));
         results.save(new EvalResult(
                 run.getId(),
                 c.getId(),
@@ -281,8 +297,9 @@ public class EvalService {
             lines.add(new ChatLine(ChatMessage.CHARACTER, t.reply()));
         }
         vars.put("transcript", PromptVars.transcript(lines, character.name()));
-        LlmContext judgeCtx =
-                new LlmContext(LlmContext.EVAL, traceId, null, null, List.of(p.getId()), null, null, null, null, null);
+        // 토큰은 넉넉히: 설정의 600으로는 생각을 끌 수 없는 심사 모델이 이유를 쓰다 잘렸다(2026-11-28, 12번 중 4번). 공용 설정 대신 여기서
+        LlmContext judgeCtx = new LlmContext(
+                LlmContext.EVAL, traceId, null, null, List.of(p.getId()), null, null, null, JUDGE_MAX_TOKENS, null);
         Llm.Result r = gateway.complete(
                 LlmPurpose.EVAL_JUDGE,
                 List.of(new Llm.SystemBlock(PromptService.render(p.getBody(), vars), false)),

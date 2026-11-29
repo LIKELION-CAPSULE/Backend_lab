@@ -19,6 +19,9 @@ public final class ReplyStream {
             t = t.substring(brace);
         }
         if (t.isEmpty() || t.equals("{")) return null; // JSON인지 아직 모른다
+        // 메이트 형식(속 · 행동 · 표정 · 말, ADR 0039): '말:' 뒤만 흘려 보낸다. 숨긴 칸은 화면에 나가지 않는다
+        String mate = MateScene.partialSpoken(t);
+        if (mate != null) return mate.isEmpty() ? null : mate;
         if (!t.startsWith("{\"")) {
             // 글만 쓰는 답(기본 형식)은 그 글. 옛 습관으로 뒤에 JSON({"reply" · {"emotion")을 붙이기 시작하면 그 앞까지
             int tail = t.indexOf("{\"");

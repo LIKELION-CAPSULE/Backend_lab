@@ -34,13 +34,19 @@ public class LlmGateway {
     private final RuntimeSettings<LlmProperties> props;
     private final LlmUsageRepository usages;
     private final Clock clock;
+    private final LangfuseExporter langfuse;
 
     public LlmGateway(
-            List<LlmProvider> providers, RuntimeSettings<LlmProperties> props, LlmUsageRepository usages, Clock clock) {
+            List<LlmProvider> providers,
+            RuntimeSettings<LlmProperties> props,
+            LlmUsageRepository usages,
+            Clock clock,
+            LangfuseExporter langfuse) {
         this.providers = providers.stream().collect(Collectors.toMap(LlmProvider::name, Function.identity()));
         this.props = props;
         this.usages = usages;
         this.clock = clock;
+        this.langfuse = langfuse;
         provider(props.defaults().provider()); // 설정 오타는 앱 시작 때 잡는다
     }
 
@@ -145,10 +151,30 @@ public class LlmGateway {
     }
 
     private void record(LlmContext ctx, ProviderRequest req, String provider, Llm.Result r, String error, long t0) {
+        Llm.Usage u = r != null ? r.usage() : Llm.Usage.ZERO;
+        Llm.Price price = props.current().price(req.model());
+        double cost = price == null ? 0 : price.cost(u);
+        boolean content = props.current().logContent() || !LlmContext.APP.equals(ctx.source());
+        int ms = (int) (r != null ? r.totalMs() : LlmHttp.msSince(t0));
         try {
-            Llm.Usage u = r != null ? r.usage() : Llm.Usage.ZERO;
-            Llm.Price price = props.current().price(req.model());
-            boolean content = props.current().logContent() || !LlmContext.APP.equals(ctx.source());
+            Instant end = Instant.now(clock);
+            langfuse.generation(
+                    ctx,
+                    req.purpose().name(),
+                    provider,
+                    req.model(),
+                    content ? LlmJson.write(req) : null,
+                    content && r != null ? r.text() : null,
+                    u,
+                    cost,
+                    end.minusMillis(ms),
+                    end,
+                    r != null ? r.ttftMs() : null,
+                    error);
+        } catch (RuntimeException e) {
+            log.warn("Langfuse 기록 실패 (호출 결과는 그대로 씀)", e);
+        }
+        try {
             usages.save(new LlmUsage(
                     ctx.userId(),
                     ctx.sessionId(),
@@ -163,8 +189,8 @@ public class LlmGateway {
                     u.output(),
                     u.cacheRead(),
                     u.cacheWrite(),
-                    BigDecimal.valueOf(price == null ? 0 : price.cost(u)).setScale(6, RoundingMode.HALF_UP),
-                    (int) (r != null ? r.totalMs() : LlmHttp.msSince(t0)),
+                    BigDecimal.valueOf(cost).setScale(6, RoundingMode.HALF_UP),
+                    ms,
                     r != null && r.ttftMs() != null ? r.ttftMs().intValue() : null,
                     ctx.promptVersionIds(),
                     content ? LlmJson.write(req) : null,

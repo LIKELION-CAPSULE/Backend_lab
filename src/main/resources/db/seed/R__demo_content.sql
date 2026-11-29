@@ -1,14 +1,11 @@
 -- 로컬·테스트 전용 예시 시드 (skeleton-plan A6). local/test 프로필에서만 Flyway가 읽는다. 배포 DB에는 들어가지 않음
 -- 반복 마이그레이션(R__): 내용이 바뀌면 다시 실행되므로 다시 실행해도 안전하게 쓴다
--- 값은 api.md 예시(메이트 1 · 준비 중 메이트 1 · 아바타). 캐릭터 1은 첫 캐릭터 말포이(PM 2026-11-04, 모델 주소는 그대로).
---   화면 문구(성격 · 소개)는 말포이 설정(characters/malfoy/profile.yml의 세계 · 바이블)에 맞춤
--- 캐릭터 1 이미지는 말포이 TS 에셋 전달본(backend-asset-handoff-malfoy-ts-2026-11-05)의 web/ 파일.
---   Supabase 버킷 live2d-model의 images/malfoy-ts/ 아래에 파일 이름 그대로 올린다. 배포 DB는 정식 마이그레이션으로 따로 넣을 것
---   캐릭터 사진 = study (룸 포스터 · 배너 · 배경은 2026-11-23 스터디룸 삭제로 뺌)
+-- 값은 api.md 예시(메이트 1 · 준비 중 메이트 1 · 아바타). 캐릭터 1 = 채린, 캐릭터 2 = 서도현 (2026-11-29, 아래 characters).
+--   배포 DB는 정식 마이그레이션 · 관리용 API로 따로 넣을 것
 -- 이미지 칸은 CDN 상대 경로로 넣는다. 서버가 CAPSULE_CDN_BASE_URL을 붙여 내려줌 (schema.sql 이미지 칸 규칙, #105)
 -- 캐릭터 1 Live2D(모델 1)는 실제 에셋 (2026-11-05, Supabase 버킷 live2d-model의 chaerin/v3/, #9. v1 · v2는 이전 판).
 --   CAPSULE_CDN_BASE_URL=https://<project-ref>.supabase.co/storage/v1/object/public/live2d-model 이면 그대로 열린다
---   모션 파일은 없음 (api.md 19: 말포이 동작은 기본 동작뿐, motion은 보통 null). 반응은 표정만
+--   모션 파일은 없음 (api.md 19: 동작은 기본 동작뿐, motion은 보통 null). 반응은 표정만
 
 -- 옛 가짜 모션 · 반응 행을 지우고 다시 넣는다 (반복 마이그레이션이라 이미 들어간 DB에도 맞춰지게)
 DELETE FROM live2d_reaction_maps WHERE model_id = 1;
@@ -27,7 +24,7 @@ VALUES (1, 'chaerin/v3/', 'chaerin.model3.json', 1.00, 0, 12, 'CUBISM'), -- v3 (
 ON CONFLICT (id) DO UPDATE SET storage_prefix = EXCLUDED.storage_prefix, model_json_path = EXCLUDED.model_json_path,
     scale = EXCLUDED.scale, offset_x = EXCLUDED.offset_x, offset_y = EXCLUDED.offset_y, format = EXCLUDED.format;
 
--- 표정 8개: 이름 = 감정 이름 (api.md 19 말포이 표정 목록, 디자이너 파일 expression1~8 순서)
+-- 모델 표정 파일 8개 (디자이너 파일 expression1~8 순서). 이름은 파일 이름표, 채린이 고르는 표정은 아래 반응 표에서 이어 준다
 INSERT INTO live2d_expressions (id, model_id, name, file_path) OVERRIDING SYSTEM VALUE
 VALUES (1, 1, '삐짐', 'exp/expression1.exp3.json'),
        (2, 1, '행복', 'exp/expression2.exp3.json'),
@@ -39,29 +36,19 @@ VALUES (1, 1, '삐짐', 'exp/expression1.exp3.json'),
        (8, 1, '집중', 'exp/expression8.exp3.json')
 ON CONFLICT (id) DO UPDATE SET model_id = EXCLUDED.model_id, name = EXCLUDED.name, file_path = EXCLUDED.file_path;
 
--- trigger: 18 응답의 '알아채는' 동작(상태 · 동작 이벤트) + 19 · 20의 감정 이름 (schema.sql live2d_reaction_maps)
--- 이벤트별 표정은 예시값 (실제 연출은 정식 시드 #19에서)
+-- trigger: 18 응답의 '알아채는' 상태 이벤트(베타 4종 중 표정이 있는 것) + 19 · 20의 감정 이름 (schema.sql live2d_reaction_maps)
+-- 이벤트별 표정은 예시값. 쉬는 시간 · 동작 이벤트(BREAK · DROWSY 등)는 베타에서 없어져 뺐다 (2026-11-29)
 INSERT INTO live2d_reaction_maps (id, model_id, trigger_type, intensity, motion_id, expression_id) OVERRIDING SYSTEM VALUE
 VALUES (1, 1, 'GREETING', NULL, NULL, 6),
        (2, 1, 'AWAY', 1, NULL, 3),
        (3, 1, 'AWAY', 2, NULL, 1),
        (4, 1, 'AWAY', 3, NULL, 1),
        (5, 1, 'RETURN', NULL, NULL, 6),
-       (6, 1, 'BREAK', NULL, NULL, 2),
-       (7, 1, 'BREAK_END', NULL, NULL, 8),
-       (8, 1, 'DROWSY', NULL, NULL, 4),
-       (9, 1, 'YAWN', NULL, NULL, 4),
-       (10, 1, 'WAVE', NULL, NULL, 6),
-       (11, 1, 'HEAD_TURN', NULL, NULL, 3),
-       -- 감정 이름 → 같은 이름의 표정 (19 · 20, #9)
-       (12, 1, '삐짐', NULL, NULL, 1),
-       (13, 1, '행복', NULL, NULL, 2),
-       (14, 1, '경멸', NULL, NULL, 3),
-       (15, 1, '하품', NULL, NULL, 4),
-       (16, 1, '화남', NULL, NULL, 5),
-       (17, 1, '웃음', NULL, NULL, 6),
-       (18, 1, '수줍음', NULL, NULL, 7),
-       (19, 1, '집중', NULL, NULL, 8)
+       -- 채린 표정 4개(characters/chaerin/profile.yml expressions) → 모델 표정 파일. '기본'은 행이 없다 = 표정 파일 없이 기본 얼굴
+       -- 확정 필요: 짜증을 삐짐(1)과 화남(5) 중 무엇으로 (지금은 '투닥거림' 설명에 가까운 삐짐)
+       (6, 1, '웃음', NULL, NULL, 6),
+       (7, 1, '짜증', NULL, NULL, 1),
+       (8, 1, '부끄러움', NULL, NULL, 7)
 ON CONFLICT (id) DO UPDATE SET model_id = EXCLUDED.model_id, trigger_type = EXCLUDED.trigger_type,
     intensity = EXCLUDED.intensity, motion_id = EXCLUDED.motion_id, expression_id = EXCLUDED.expression_id;
 
@@ -73,28 +60,29 @@ VALUES (1, 2, '기본 아바타',
 ON CONFLICT (id) DO UPDATE SET model_id = EXCLUDED.model_id, name = EXCLUDED.name,
     thumbnail_url = EXCLUDED.thumbnail_url, sort_order = EXCLUDED.sort_order;
 
--- 스터디룸 · 배경은 2026-11-23에 지움 (메이트 = 캐릭터). 캐릭터 1은 아직 말포이(대화 설정 characters/malfoy/profile.yml).
---   채린으로 바꾸는 건 채린 설정 · 화면 문구 · 이미지를 받은 뒤 (확정 필요)
+-- 메이트 = 캐릭터 (2026-11-23 스터디룸 삭제). 2026-11-29: 캐릭터 1 말포이 → 채린, 캐릭터 2 서진 → 서도현.
+--   이름은 대화 설정 characters/<code>/profile.yml의 characterName과 같아야 그 설정(에피소드 · 말투)이 붙는다
+--   한 줄 소개 · 해시태그는 PM 캐릭터 시트(bible · 성격 제목)에서 그대로. 확정 필요: 화면용 문구 · 이미지 (에셋은 받은 뒤)
 -- home_image_url = 옛 홈 카드 전신 그림. 메이트 카드는 card_image_url
--- 메이트 화면 칸 (api.md 31): 한 줄 소개 · 해시태그는 옛 소개 · 성격 태그 값. 단계 이름은 PRD 8장 친밀도 표(채린 기준)
+-- 단계 이름은 PRD 8장 친밀도 표(채린 기준)
 INSERT INTO characters (id, model_id, name, intro, profile_image_url, home_image_url, sort_order,
                         one_liner, hashtags, age_rating, stage_names)
     OVERRIDING SYSTEM VALUE
-VALUES (1, 1, '말포이', '지기 싫어서 일부러 내 옆자리에 앉는 슬리데린 라이벌',
-        'images/malfoy-ts/malfoy-ts-study-v1.webp', NULL, 1,
-        '지기 싫어서 일부러 내 옆자리에 앉는 슬리데린 라이벌', '{츤데레, 슬리데린 5학년, 라이벌}', 'ALL',
+VALUES (1, 1, '채린', NULL, NULL, NULL, 1,
+        '담임이 정해 준 방과 후 짝꿍', '{쌀쌀맞음, 자존심, 속은 다정함}', 'ALL',
         '{처음 만남, 아는 사이, 친구, 친한 친구, 단짝}')
 ON CONFLICT (id) DO UPDATE SET model_id = EXCLUDED.model_id, name = EXCLUDED.name, intro = EXCLUDED.intro,
     profile_image_url = EXCLUDED.profile_image_url, home_image_url = EXCLUDED.home_image_url,
     sort_order = EXCLUDED.sort_order, one_liner = EXCLUDED.one_liner, hashtags = EXCLUDED.hashtags,
     age_rating = EXCLUDED.age_rating, stage_names = EXCLUDED.stage_names;
 
--- 남학생 메이트 서진 (PRD 10장 자리, 2026-11-24). 모델은 Aliving2D로 만들어 관리용 API로 붙인다(ADR 0033)
---   여기서는 이름 · 순서만 맞춘다: 다시 돌아도 붙은 모델 · 준비 중 여부를 덮지 않게 (공용 개발 DB는 모델이 붙어 있음)
---   모델이 없는 DB(로컬 · 테스트)에서는 준비 중 카드
-INSERT INTO characters (id, model_id, name, sort_order, coming_soon) OVERRIDING SYSTEM VALUE
-VALUES (2, NULL, '서진', 2, true)
-ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, sort_order = EXCLUDED.sort_order;
+-- 남학생 메이트 서도현 (PRD 10장 자리, 옛 이름 서진). 모델은 Aliving2D로 만들어 관리용 API로 붙인다(ADR 0033)
+--   여기서는 이름 · 순서 · 화면 문구만 맞춘다: 다시 돌아도 붙은 모델 · 준비 중 여부를 덮지 않게 (공용 개발 DB는 모델이 붙어 있음)
+--   모델이 없는 DB(로컬 · 테스트)에서는 준비 중 카드. 확정 필요: 서도현의 단계 이름 (없으면 "단계 N")
+INSERT INTO characters (id, model_id, name, sort_order, coming_soon, one_liner, hashtags) OVERRIDING SYSTEM VALUE
+VALUES (2, NULL, '서도현', 2, true, '어릴 때부터 같은 동네에서 자란 남사친', '{무뚝뚝함, 세심함, 은근히 장난스러움}')
+ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, sort_order = EXCLUDED.sort_order,
+    one_liner = EXCLUDED.one_liner, hashtags = EXCLUDED.hashtags;
 
 -- id를 직접 넣었으므로 시퀀스를 맞춘다 (안 하면 다음 INSERT가 id 1부터 시작해 충돌)
 SELECT setval(pg_get_serial_sequence('live2d_models', 'id'), (SELECT max(id) FROM live2d_models));

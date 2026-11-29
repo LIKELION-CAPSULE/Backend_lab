@@ -78,12 +78,10 @@ public class DialogueSettingsConfig {
         require(v.chatScores() != null, "chatScores", "표 (비우려면 {})");
         ratio(v.signalMinConfidence(), "signalMinConfidence");
         ratio(v.severeMinConfidence(), "severeMinConfidence");
-        ratio(v.giveUpRatio(), "giveUpRatio");
         atLeast(v.chatRepeatWindow(), 1, "chatRepeatWindow");
         atLeast(v.memoryMax(), 1, "memoryMax");
         atLeast(v.recapMax(), 1, "recapMax");
         atLeast(v.messageLimit(), 1, "messageLimit");
-        atLeast(v.chattyMessages(), 1, "chattyMessages");
         atLeast(v.awayIntensityMax(), 1, "awayIntensityMax");
         atLeast(v.historyLines(), 1, "historyLines");
         atLeast(v.chatRepeatLimit(), 0, "chatRepeatLimit");
@@ -93,7 +91,6 @@ public class DialogueSettingsConfig {
         positive(v.inFlightWait(), "inFlightWait");
         positive(v.inFlightPoll(), "inFlightPoll");
         positive(v.messageLimitWindow(), "messageLimitWindow");
-        positive(v.chattyWindow(), "chattyWindow");
         positive(v.factPickWait(), "factPickWait");
         // 재전송 대기는 답장(llm-budget) + 저장보다 길어야 하고, 사실 고르기는 답장 안에서 끝나야 한다
         require(v.inFlightWait().compareTo(v.llmBudget()) > 0, "inFlightWait", "llm-budget보다 길게");
