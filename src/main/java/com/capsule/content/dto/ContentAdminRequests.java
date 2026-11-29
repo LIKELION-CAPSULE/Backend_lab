@@ -90,4 +90,18 @@ public final class ContentAdminRequests {
     public record MateVoice(long mateId, String voice, String model, String instructions, String samplePath) {}
 
     public record MateImages(long mateId, String illustrationPath, String cardImagePath, String voiceSamplePath) {}
+
+    /**
+     * 메이트 배경 목록 (ADR 0032 · 0041). 통째로 바꾼다: 보내지 않은 배경은 지운다. 순서 = 표시 순서
+     *
+     * @param code 영문 이름 (예: classroom_sunset). 에피소드 profile.yml의 background가 가리킨다
+     * @param imagePath 버킷 안 이미지 경로 (예: chaerin/bg/v1/ep01.webp)
+     * @param guide 언제 이 배경인지 (결정 모델 보기 설명). 에피소드 배경이면 비워도 된다
+     * @param isDefault 연결 시작 배경. 하나만 (없으면 첫 번째)
+     */
+    public record Background(String code, String name, String imagePath, String guide, Boolean isDefault) {}
+
+    public record SetBackgrounds(List<Background> backgrounds) {}
+
+    public record BackgroundsSaved(long mateId, List<String> codes) {}
 }

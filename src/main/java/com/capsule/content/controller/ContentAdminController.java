@@ -2,6 +2,7 @@ package com.capsule.content.controller;
 
 import com.capsule.common.response.ApiResponse;
 import com.capsule.content.dto.ContentAdminRequests.AvatarSaved;
+import com.capsule.content.dto.ContentAdminRequests.BackgroundsSaved;
 import com.capsule.content.dto.ContentAdminRequests.CreateAvatar;
 import com.capsule.content.dto.ContentAdminRequests.CreateMate;
 import com.capsule.content.dto.ContentAdminRequests.MateImages;
@@ -9,6 +10,7 @@ import com.capsule.content.dto.ContentAdminRequests.MateSaved;
 import com.capsule.content.dto.ContentAdminRequests.MateVoice;
 import com.capsule.content.dto.ContentAdminRequests.ModelRegistered;
 import com.capsule.content.dto.ContentAdminRequests.RegisterModel;
+import com.capsule.content.dto.ContentAdminRequests.SetBackgrounds;
 import com.capsule.content.dto.ContentAdminRequests.SetMateImages;
 import com.capsule.content.dto.ContentAdminRequests.SetMateVoice;
 import com.capsule.content.dto.ContentAdminRequests.SetModel;
@@ -81,6 +83,12 @@ public class ContentAdminController {
     @PutMapping("/internal/content/mates/{mateId}/voice")
     public ApiResponse<MateVoice> setMateVoice(@PathVariable long mateId, @RequestBody SetMateVoice body) {
         return ApiResponse.ok(admin.setMateVoice(mateId, body));
+    }
+
+    /** 메이트 배경 목록 (ADR 0041). 통째로 바꾼다 (보내지 않은 배경은 지움) */
+    @PutMapping("/internal/content/mates/{mateId}/backgrounds")
+    public ApiResponse<BackgroundsSaved> setBackgrounds(@PathVariable long mateId, @RequestBody SetBackgrounds body) {
+        return ApiResponse.ok(admin.setBackgrounds(mateId, body));
     }
 
     @PutMapping("/internal/content/mates/{mateId}/model")

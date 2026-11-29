@@ -23,6 +23,7 @@ import com.capsule.credit.api.CreditQuery;
 import com.capsule.relation.api.RelationCommands;
 import com.capsule.relation.api.RelationQuery;
 import com.capsule.relation.api.RelationTypes.IntimacySettlement;
+import com.capsule.session.api.ConnectionOpeningHandler;
 import com.capsule.session.api.SessionClosingHandler;
 import com.capsule.session.api.SessionTypes.SessionClosing;
 import com.capsule.session.config.SessionProperties;
@@ -100,6 +101,7 @@ public class SessionService {
     private final RelationQuery relationQuery;
     private final RelationCommands relationCommands;
     private final SessionClosingHandler closingHandler;
+    private final ConnectionOpeningHandler openingHandler;
     private final ActiveSessionLookup activeSessions;
     private final ReferralRewards referralRewards;
     private final BetaFeedbackQuery betaFeedback;
@@ -173,6 +175,9 @@ public class SessionService {
         StudySession s = sessions.save(new StudySession(userId, character.id(), now()));
         boolean firstMeet = !sessions.metBefore(userId, character.id(), s.getId()); // 취소한 연결은 만난 걸로 안 셈
         relationCommands.meet(userId, character.id());
+        // 장면(에피소드)을 여기서 정한다: 장면에 배경이 붙어 있으면 그 배경으로 시작 (ADR 0041)
+        String opening = openingHandler.open(s.getId(), userId, character.id());
+        if (opening != null) sessions.updateBackground(s.getId(), opening);
         AvatarInfo avatar = avatar(user);
         return new StartResponse(
                 s.getId(),
@@ -188,7 +193,7 @@ public class SessionService {
                 stageNow(mate, relationQuery.stage(userId, character.id())),
                 credits.current(userId),
                 backgroundViews(character.id()),
-                currentBackground(character.id(), null));
+                currentBackground(character.id(), opening));
     }
 
     // ---- 배경 (2026-11-23, ADR 0032)

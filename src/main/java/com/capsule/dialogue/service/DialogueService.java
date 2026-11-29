@@ -22,6 +22,7 @@ import com.capsule.dialogue.domain.ChatMessage;
 import com.capsule.dialogue.domain.Conversation;
 import com.capsule.dialogue.domain.ConversationRecap;
 import com.capsule.dialogue.domain.DialogueErrorCode;
+import com.capsule.dialogue.dto.CharacterContent;
 import com.capsule.dialogue.dto.ChatInput;
 import com.capsule.dialogue.dto.ChatLine;
 import com.capsule.dialogue.dto.ChatMode;
@@ -519,8 +520,13 @@ public class DialogueService {
                                 .map(m -> SignalType.valueOf(m.getSignal()))
                                 .toList());
 
-        // 배경 (명세 20 '배경', ADR 0032): LLM 답장일 때만 결정 모델이 고른다 (fallback · 안전 경고 턴은 그대로). 트랜잭션 밖에서
-        Optional<BackgroundInfo> background = outcome.isPresent()
+        // 배경 (명세 20 '배경', ADR 0032): LLM 답장일 때만 결정 모델이 고른다 (fallback · 안전 경고 턴은 그대로). 트랜잭션 밖에서.
+        // 에피소드가 배경을 정하는 메이트는 장면과 같이 연결 내내 고정 (ADR 0041)
+        boolean sceneBackground = characterContents
+                .find(characterId)
+                .map(CharacterContent::episodeBackgrounds)
+                .orElse(false);
+        Optional<BackgroundInfo> background = outcome.isPresent() && !sceneBackground
                 ? backgroundPicker.pick(sessionId, characterId, character.name(), request.content(), reply, ctx)
                 : Optional.empty();
 

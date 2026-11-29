@@ -141,6 +141,7 @@ public record CharacterContent(
      * @param lore 이 장면에서만 걸리는 로어북 카드
      * @param talks 이 장면에서 메이트가 먼저 꺼내는 얘기
      * @param dialogues 이 장면의 대화 예시 (여러 턴을 글 한 덩어리로). 턴마다 하나를 뽑아 보여 준다
+     * @param background 이 장면의 화면 배경 (content 배경 code). 있으면 이 배경으로 시작하고 답장으로 바꾸지 않는다 (ADR 0041)
      */
     public record Episode(
             String code,
@@ -151,7 +152,8 @@ public record CharacterContent(
             String tone,
             List<Lore> lore,
             List<Talk> talks,
-            List<String> dialogues) {
+            List<String> dialogues,
+            String background) {
         public Episode {
             samples = samples == null ? List.of() : List.copyOf(samples);
             lore = lore == null ? List.of() : List.copyOf(lore);
@@ -160,7 +162,7 @@ public record CharacterContent(
         }
 
         public Episode(String code, String title, String prompt) {
-            this(code, title, prompt, null, null, null, null, null, null);
+            this(code, title, prompt, null, null, null, null, null, null, null);
         }
 
         public int unlockAt() {
@@ -197,6 +199,20 @@ public record CharacterContent(
         return open.getLast().code();
     }
 
+    /** 그 에피소드의 화면 배경 code (ADR 0041). 없는 코드거나 배경이 안 붙었으면 null */
+    public String backgroundOf(String episodeCode) {
+        return episodes.stream()
+                .filter(e -> e.code().equals(episodeCode))
+                .map(Episode::background)
+                .findFirst()
+                .orElse(null);
+    }
+
+    /** 에피소드가 배경을 정하는 메이트인지: 그러면 답장으로 배경을 바꾸지 않는다 (ADR 0041) */
+    public boolean episodeBackgrounds() {
+        return episodes.stream().anyMatch(e -> e.background() != null);
+    }
+
     /** 그 에피소드를 지금 장면으로 둔 사본. 코드가 null이거나 없는 값이면 그대로 */
     public CharacterContent at(String episodeCode) {
         List<Episode> order = new java.util.ArrayList<>(episodes);
@@ -207,6 +223,11 @@ public record CharacterContent(
     public static final String MINOR = "MINOR";
     public static final String NO_OPENING = "NO_OPENING";
     public static final String ONCE_PER_SESSION = "ONCE_PER_SESSION";
+
+    /** 에피소드만 바꾼 사본 */
+    public CharacterContent withEpisodes(List<Episode> e) {
+        return copy(version, e);
+    }
 
     /** 버전만 바꾼 사본 */
     public CharacterContent withVersion(int v) {
