@@ -247,7 +247,7 @@ CREATE TABLE mate_alerts (
 );
 
 -- 크레딧 지급 건 (2026-11-23, ADR 0031). 잔액 = 소멸 전 지급 건의 remaining 합. 탈퇴해도 남김
---   ATTENDANCE: 하루 1,500 (granted_on = 오전 5시 기준 그날), expires_at = 다음 오전 5시
+--   ATTENDANCE: 하루 1,500 (granted_on = 오전 5시 기준 그날), expires_at = 다음 오전 5시. 홈 버튼(api.md 53)으로 받고, 행 수 = 출석한 날 수(52, 14에서 멈춤)
 --   INVITE: 친구 초대 보상 1,000, 사라지지 않음 (source = 초대 id, 같은 보상은 한 번만)
 CREATE TABLE credit_grants (
     id          bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,

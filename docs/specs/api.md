@@ -558,6 +558,8 @@
 > 2026-11-23 (12/1 베타): `birthDate` · `isMinor` · `honorific` · `aboutMe` · `referralCode` 추가, `onboardingRequired`에 생년월일 조건 추가
 
 > 2026-11-23 (12/1 베타 7단계): `credits` 추가. 이 조회에서 그날 출석 크레딧이 지급된다 (33 '크레딧 규칙')
+>
+> 2026-11-29: 이 조회에서는 출석분을 주지 않는다. 출석은 53 버튼으로 (33 '크레딧 규칙')
 
 > 2026-11-23 (12/1 베타 3단계): `activeSession` → `activeConnection` (`roomId` · `roomName` 삭제, `characterName` → `mateName`, `mateId` 추가)
 
@@ -1436,7 +1438,7 @@ json
 - 하지 않는 것: 친밀도 정산(위 3, 단계 · 해금 · 단계 상승 알림 없음), 흐름 카드 · 완료 대사(4 · 5, `closingLine` null), 초대 보상(7)
 - **기록에서 빠짐**: 11 홈 오늘 시간 · 마지막 메이트, 16 첫 만남 판정, 37 내 메이트(연결 수 · 시간 · 처음 만난 날 · 마지막 연결 · `recent`), 38 내 기록(연결 수 · 연결한 날 · 기간 시간 · `recent`)
 - 응답: 23과 같은 모양. `relation`은 지금 단계 · 인정 0초, `closingLine` null. 23으로 다시 조회해도 같음
-- 연결 시작(16)에는 LLM 호출이 없고(인사 `greeting.line`은 null) 크레딧도 깎지 않는다(그날 출석분 지급만). 그래서 취소해도 되돌릴 것이 없다. 취소 전에 보낸 메시지(20 · 28)가 있으면 그 대화 · 크레딧은 그대로 (보통 없음)
+- 연결 시작(16)에는 LLM 호출이 없고(인사 `greeting.line`은 null) 크레딧도 깎지 않는다. 그래서 취소해도 되돌릴 것이 없다. 취소 전에 보낸 메시지(20 · 28)가 있으면 그 대화 · 크레딧은 그대로 (보통 없음)
 
 ---
 
@@ -1928,7 +1930,9 @@ data: {"chunks":2,"complete":true}
 #### 크레딧 규칙 (PRD · 노션 '기능 추가')
 
 - 두 종류: **출석분**(하루 1,500, 다음 오전 5시에 남은 만큼 사라짐) · **초대분**(친구 초대 보상 1,000, 사라지지 않음)
-- 출석 지급과 지난 출석분 소멸은 배치 없이, 그날 그 사용자의 크레딧을 처음 읽거나 쓸 때 처리한다 (8 내 정보 · 16 연결 시작 · 33 · 34 · 차감). 하루 = 오전 5시 KST
+- 출석분은 홈 버튼(53)을 눌러야 받는다 (출석 규칙은 52). 지난 출석분 소멸은 배치 없이, 그 사용자의 크레딧을 읽거나 쓸 때 처리한다 (8 내 정보 · 16 연결 시작 · 33 · 34 · 53 · 차감). 하루 = 오전 5시 KST
+
+> 2026-11-29: 크레딧을 그날 처음 읽을 때 자동으로 주던 출석분을 53 버튼으로 옮김 (자동 지급 없음. 둘 다 있으면 하루 두 번 받을 수 있어서)
 - 쓸 때는 출석분부터 (사라지는 것 먼저)
 - 차감: 보이스 대화 20 · 고급 모드 30 · 둘 다 50. 내역 문구는 `고급 모드 · 채린` · `보이스 대화 · 채린` · `고급 모드 · 보이스 대화 · 채린` (화면 SCR-30과 같게, 2026-11-24 (화면 대조)). 답장이 성공한 뒤에만, 같은 요청(`requestId`)은 한 번만. 모자라면 차감하지 않고 그 기능만 멈춤(기본 채팅은 계속). 고급 모드는 20 · 28의 `mode: ADVANCED` (2026-11-23), 보이스는 28의 `tts: true` (2026-11-24, 28 '음성')와 19의 `tts: true` (말 걸기 등 반응 대사 음성, 2026-11-25, 19 '음성'). 둘 다면 한 줄("고급 모드 · 보이스 대화 · 채린" 50)로
 - 탈퇴해도 크레딧 행은 남김 (지표)
@@ -1951,7 +1955,7 @@ data: {"chunks":2,"complete":true}
 | inviteBalance | Integer | 초대분 남은 양 |
 | low | Boolean | `todayRemaining` < 100 (SCR-34) |
 | exhausted | Boolean | `todayRemaining` = 0 (SCR-33) |
-| attendanceGrantedNow | Boolean | 이 요청에서 오늘 출석분을 방금 지급했으면 true (SCR-39 출석 토스트, 하루 한 번만 true. 2026-11-23) |
+| attendanceGrantedNow | Boolean | 이 요청에서 오늘 출석분을 방금 지급했으면 true (SCR-39 출석 토스트, 하루 한 번만 true. 2026-11-23). 2026-11-29부터 53 응답에서만 true |
 
 | 이름 | 타입 | 설명 |
 | --- | --- | --- |
@@ -2310,7 +2314,7 @@ data: {"chunks":2,"complete":true}
 | type | 언제 | title 예 | link |
 | --- | --- | --- | --- |
 | `STAGE_UP` | 연결을 끝내 친밀도 단계가 올랐을 때 (22) | 채린과 "친구"가 됐어요 · 새 표정 | `/mates/me` |
-| `ATTENDANCE` | 그날 출석 크레딧을 받았을 때 | 오늘 출석 크레딧 1,500 | `/credits` |
+| `ATTENDANCE` | 그날 출석 크레딧을 받았을 때 (53) | 오늘 출석 크레딧 1,500 | `/credits` |
 | `REFERRAL_REWARD` | 초대 보상을 받았을 때 (받은 사람 · 초대한 사람) | 민지님 첫 연결 · 크레딧 1,000 | `/credits/invite` |
 
 ```json
@@ -2495,3 +2499,62 @@ data: {"chunks":2,"complete":true}
 
 - 모델 · 엔진 파일은 Supabase Storage 공개 버킷(ADR 0024)에 버전이 들어간 고정 경로로 둔다(`<이름>/v<번호>/`, `aliving2d/v<번호>/`). 파일의 긴 캐시(`max-age=31536000, immutable`)는 올릴 때 붙인다. 버킷은 CORS `*`
 - 엔진 스크립트 출처는 Supabase Storage(`CAPSULE_CDN_BASE_URL`)라 웹 · API 서버와 다른 출처 → 프론트 허용 목록에 이 출처를 더해야 함
+
+## 52. GET /api/attendance — 출석 상태
+- 분류: 크레딧
+- 설명: 홈 출석 칸(1~14일차)과 「출석하고 크레딧 받기」 버튼 상태
+- 와이어프레임: 홈 출석 칸
+
+> 2026-11-29: 추가 (프론트 요청 11/29 '버튼으로 받는 출석'). 출석은 53 버튼으로만 받는다 (33 '크레딧 규칙')
+
+#### 출석 규칙 (확정)
+
+- 칸은 베타 기간(12/1~14)에 맞춰 14칸 한 줄. 하루 1,500, 7일차 · 14일차도 같은 금액 (보상 연출은 화면에서만)
+- 누적: 하루를 빠져도 처음부터 다시 하지 않고, 출석한 날 수만큼 칸이 찬다
+- 하루 = 오전 5시 KST (기록 · 친밀도와 같은 기준)
+- 14칸을 다 채우면 칸은 14에서 멈추고 더 지급하지 않는다
+
+- 테이블: `credit_grants` (`kind = ATTENDANCE` 행 수 = 출석한 날 수) · 인증: 필요
+
+#### 🛬 Response
+
+| 이름 | 타입 | 설명 |
+| --- | --- | --- |
+| checkedToday | Boolean | 오늘(오전 5시 기준) 받았는지 |
+| cycleDay | Integer | 지금까지 채운 칸 수 (0~14). 0이면 아직 첫 출석 전 |
+| totalDays | Integer | 누적 출석일. 지금은 `cycleDay`와 같음 (나중에 주기를 다시 돌릴 때를 위해 따로 둠) |
+| cycleLength | Integer | 칸 수 14 (서버 값) |
+| rewardPerDay | Integer | 하루 지급량 1500 |
+
+```json
+{ "checkedToday": false, "cycleDay": 3, "totalDays": 3, "cycleLength": 14, "rewardPerDay": 1500 }
+```
+
+> ✅ **200 OK**
+
+## 53. POST /api/attendance/check-in — 오늘 출석하기
+- 분류: 크레딧
+- 설명: 「출석하고 크레딧 받기」 버튼. 오늘 출석분 1,500을 지급한다 (다음 오전 5시에 남은 만큼 사라짐, 33)
+
+> 2026-11-29: 추가 (52와 같이)
+
+- 테이블: `credit_grants` · `credit_ledger` · `notifications` (43 `ATTENDANCE`) · 인증: 필요
+- 연타나 두 탭에서 같은 날 두 번 와도 한 번만 지급한다 (사용자마다 한 줄로 처리 + `credit_grants (user_id, granted_on)` 유니크). 나중 요청은 409 ALREADY_CHECKED_IN
+
+#### 🛫 Request
+
+본문 없음
+
+#### 🛬 Response
+
+| 이름 | 타입 | 설명 |
+| --- | --- | --- |
+| granted | Integer | 이번에 지급한 양 (1500) |
+| cycleDay | Integer | 지급 뒤 채운 칸 수 (52의 `cycleDay`) |
+| credits | Object | 지급 뒤 크레딧 요약 (33 응답과 같은 모양, `attendanceGrantedNow: true`) |
+
+```json
+{ "granted": 1500, "cycleDay": 4, "credits": { "todayRemaining": 2500, "attendanceRemaining": 1500, "attendanceExpiresAt": "2026-12-04T20:00:00Z", "inviteBalance": 1000, "low": false, "exhausted": false, "attendanceGrantedNow": true, "todayUsed": 0, "invitedFriends": 1 } }
+```
+
+> ✅ **201 Created** · ❌ **409** ALREADY_CHECKED_IN (오늘 이미 받음) · ATTENDANCE_COMPLETED (14칸을 다 채움)
