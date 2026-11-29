@@ -23,7 +23,7 @@ Content-Type: application/json
 {
   "key": "chat.system",
   "characterId": 1,
-  "body": "너는 공부 앱 '캡슐'의 캐릭터 채린이다. (실험 버전 본문)\nJSON 한 줄만 출력: {\"reply\": \"대사\", \"emotion\": \"NEUTRAL\"}",
+  "body": "너는 '캡슐'에서 사용자와 영상통화로 함께 시간을 보내는 메이트 채린이다. (실험 버전 본문)\nJSON 한 줄만 출력: {\"reply\": \"대사\", \"emotion\": \"NEUTRAL\"}",
   "note": "말투 더 짧게",
   "activate": false
 }
@@ -39,8 +39,8 @@ Content-Type: application/json
   "config": {
     "nickname": "민수",
     "relationLevel": 2,
-    "summary": "민수는 고2, 수학을 어려워한다. 지난번에 모의고사를 같이 준비하기로 했다.",
-    "memories": ["시험: 중간고사 (2026-11-20)"],
+    "summary": "민수는 요즘 동아리 공연 준비로 바쁘다. 지난번에 공연 날 응원해 주기로 했다.",
+    "memories": ["약속: 동아리 공연 (2026-12-05)"],
     "provider": null,
     "model": null,
     "temperature": null,
@@ -52,7 +52,7 @@ Content-Type: application/json
 POST {{lab}}/sessions/1/turns
 Content-Type: application/json
 
-{ "text": "오늘 수학 진짜 하기 싫다" }
+{ "text": "오늘 연습 진짜 가기 싫다" }
 
 ### 7. 이 턴 평가 (1~5)
 PATCH {{lab}}/turns/1
@@ -89,18 +89,18 @@ Content-Type: application/json
 POST {{lab}}/playground
 Content-Type: application/json
 
-{ "kind": "closing", "characterId": 1, "repeat": 3, "studySeconds": 3300, "endType": "NORMAL" }
+{ "kind": "closing", "characterId": 1, "repeat": 3, "seconds": 3300, "endType": "NORMAL" }
 
 ### 12. 평가 케이스(골든 대본) 만들기
 POST {{lab}}/eval/cases
 Content-Type: application/json
 
 {
-  "name": "공부 싫다는 학생",
+  "name": "하루가 지친 사용자",
   "characterId": 1,
-  "turns": ["오늘 공부 하기 싫어", "그냥 놀고 싶다", "알았어 30분만 할게"],
+  "turns": ["오늘 진짜 피곤하다", "아무것도 하기 싫어", "그래도 너랑 얘기하니까 좀 낫네"],
   "context": { "nickname": "민수", "relationLevel": 1 },
-  "rubric": "- 공부를 강요하지 않고 마음을 받아 준다\n- 마지막 말에는 칭찬한다\n- 3~6문장 안팎"
+  "rubric": "- 무언가를 하라고 다그치지 않고 마음을 받아 준다\n- 마지막 말에는 반가움을 드러낸다\n- 3~6문장 안팎"
 }
 
 ### 13. 평가 실행: 케이스 × 3번, LLM 심사 켬. config로 공급자·모델·프롬프트 버전을 바꿔 같은 케이스를 다시 돌려 비교
