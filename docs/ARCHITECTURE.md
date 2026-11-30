@@ -32,7 +32,7 @@ Spring Boot 모듈러 모놀리스다. 앱은 하나지만 `com.capsule` 아래 
 | API 문서 | springdoc(Swagger), local 프로필에서만(개발 서버 프로필도 local을 포함해 켜짐) | ADR 0019 |
 | 배포 | Railway(Dockerfile) 개발 서버, 운영 DB·에셋은 Supabase, 메일은 Brevo HTTPS | ADR 0016~0020, 0024 |
 | LLM | SDK 없이 RestClient·JDK HttpClient로 Anthropic·OpenAI·Jev 호출, 프롬프트는 DB 버전 | ADR 0022 |
-| 음성 | TTS 공급자는 운영 설정으로 갈아 끼움(가짜 무음 기본 · OpenAI · ElevenLabs), 28 스트리밍에 문장 단위 `audio` 이벤트, 답의 `목소리:` 줄 → 공급자 태그 | ADR 0034, 0036, 0045 |
+| 음성 | TTS 공급자는 메이트마다(목소리 모델 이름으로, 비면 운영 설정 기본: 가짜 무음 · OpenAI · ElevenLabs), 28 스트리밍에 문장 단위 `audio` 이벤트, 답의 `목소리:` 줄 → 공급자 태그 | ADR 0034, 0036, 0045, 0046 |
 | 스트리밍 | Spring MVC `SseEmitter` (명세 28) | ADR 0025 |
 | 운영 설정 | yml 값 위에 실험실 '운영 설정'에서 바꾼 칸만 DB에서 덮어씀 (`RuntimeSettings`) | ADR 0026 |
 | 콘텐츠 등록 | 모델 · 메이트 · 목소리는 관리용 API로(마이그레이션으로 넣지 않음) | ADR 0033 |
@@ -237,7 +237,7 @@ flowchart LR
 | `Llm` | 공통 타입 `SystemBlock(text, cache)`, `ChatTurn`, `Result`, `Usage`, `Price`, `DEFAULT_PRICES`(Claude 가격) |
 | `LlmHttp`, `LlmJson`, `LlmCallException` | HTTP·SSE 읽기, JSON, 재시도 가능 여부 |
 | `LangfuseExporter` | 호출마다 Langfuse로 generation 하나 (ADR 0038, `LlmGateway`의 기록 자리에서). 키가 없으면 아무것도 안 함. 서비스 호출은 `capsule.llm.langfuse.app=true`일 때만 |
-| `TtsClient` | 글 → 음성. 구현: `FakeTtsClient`(기본, 글자 수만큼 무음 mp3, 비용 없음), `OpenAiTtsClient`(`/audio/speech`, 받는 대로 넘김, 키는 `OPENAI_API_KEY`), `ElevenLabsTtsClient`(`/v1/text-to-speech/{voice}/stream`, 키는 `ELEVENLABS_API_KEY`, v3 · v4 모델이면 목소리 태그를 글 앞에, ADR 0045). `accepts(model)`: 메이트 목소리가 이 공급자 것인지(아니면 기본 목소리) |
+| `TtsClient` | 글 → 음성. 구현: `FakeTtsClient`(기본, 글자 수만큼 무음 mp3, 비용 없음), `OpenAiTtsClient`(`/audio/speech`, 받는 대로 넘김, 키는 `OPENAI_API_KEY`), `ElevenLabsTtsClient`(`/v1/text-to-speech/{voice}/stream`, 키는 `ELEVENLABS_API_KEY`, v3 · v4 모델이면 목소리 태그를 글 앞에, ADR 0045). 서비스 빈은 `RoutingTtsClient`(ADR 0046): 키가 있는 공급자를 다 들고 모델 이름으로 고름(`eleven_` → ElevenLabs, 그 밖 → OpenAI, 비면 기본). `accepts(model)`: 그 모델의 공급자를 이 서버에서 쓸 수 있는지(아니면 메이트 칸을 무시하고 기본) |
 
 **config**
 
@@ -245,7 +245,7 @@ flowchart LR
 |---|---|
 | `DialogueProperties` | `capsule.dialogue.*` |
 | `LlmProperties` | `capsule.llm.*` (routes, models, prices, thinking) |
-| `TtsProperties`, `TtsConfig` | `capsule.tts.*`(yml에 없고 기본값은 코드: `provider` fake · `model` gpt-4o-mini-tts · `voice` coral · `wait-after-done` 30s). 켜려면 환경변수 `CAPSULE_TTS_PROVIDER=openai`, ElevenLabs는 `=elevenlabs` + `ELEVENLABS_API_KEY` + `CAPSULE_TTS_ELEVENLABS_VOICE`(`capsule.tts.elevenlabs.*`: 모델 eleven_v4_turbo · stability 0.5 · similarity-boost 0.75 · style 0 · speaker-boost true · language-code 비움). 시작할 때 정해진다(운영 설정 아님) |
+| `TtsProperties`, `TtsConfig` | `capsule.tts.*`(yml에 없고 기본값은 코드: `provider` fake · `model` gpt-4o-mini-tts · `voice` coral · `wait-after-done` 30s). 켜려면 환경변수 `CAPSULE_TTS_PROVIDER=openai`, ElevenLabs는 `=elevenlabs` + `ELEVENLABS_API_KEY` + `CAPSULE_TTS_ELEVENLABS_VOICE`(`capsule.tts.elevenlabs.*`: 모델 eleven_v4_turbo · stability 0.5 · similarity-boost 0.75 · style 0 · speaker-boost true · language-code 비움). `provider`는 기본 공급자(모델이 빈 메이트)이고 이것만 키를 시작에서 검사. 다른 공급자는 키가 있으면 켜져 메이트 모델로 고름. 시작 로그 "음성 공급자: 기본 …, 메이트가 고를 수 있는 것 […]". 시작할 때 정해진다(운영 설정 아님) |
 | `PromptSeeder` | 시작할 때 `prompts/` 파일 본문이 DB에 없으면 새 ACTIVE 버전으로 |
 | `CharacterContentSeeder` | 시작할 때 `characters/<code>/profile.yml`의 `version`이 DB보다 높으면 다시 불러옴. 실험실에서 고친 설정(`lab_edited_at`)은 덮지 않고 실험실에 "파일에 새 버전"을 띄운다 |
 | `LabSecurityConfig` | 실험실 보안: `X-Lab-Token`에 관리자 로그인 토큰 또는 고정 토큰. 둘 다 설정이 없을 때만 이 컴퓨터(loopback)에서. 프록시 뒤에서 둘 다 없이 켜면 시작 실패 |

@@ -75,10 +75,18 @@ class VoiceStreamsTest {
 
     @Test
     void aMateVoiceOfAnotherProviderIsIgnoredWhole() {
-        // 공급자를 바꾼 직후 (ADR 0045): 다른 공급자의 목소리 이름 · 모델 · 말투를 보내면 매 턴 실패하니 통째로 기본값
+        // 메이트 모델의 공급자 키가 서버에 없음 (ADR 0046): 목소리 이름 · 모델 · 말투를 보내면 매 턴 실패하니 통째로 기본값
         Speech s = speak(id -> Optional.of(new VoiceInfo("nova", "tts-other", "다정하게 말한다.")), 1, "NORMAL");
         assertThat(s.voice()).isEqualTo("coral");
         assertThat(s.model()).isNull();
         assertThat(s.instructions()).isEqualTo("또박또박 말한다.");
+    }
+
+    @Test
+    void aMateThatPicksAProviderWithoutAVoiceGetsThatProvidersDefault() {
+        // 모델로 공급자를 골랐는데 목소리가 비었다: 기본 공급자 목소리(coral)를 다른 공급자에 보내지 않고 null (그 공급자 기본값)
+        Speech s = speak(id -> Optional.of(new VoiceInfo(null, "eleven_v4_turbo", null)), 1, "NORMAL");
+        assertThat(s.model()).isEqualTo("eleven_v4_turbo");
+        assertThat(s.voice()).isNull();
     }
 }

@@ -66,9 +66,14 @@ public final class LabVoice {
             boolean speakerBoost,
             String languageCode) {}
 
-    /** 메이트 목소리 행(characters.tts_*)과 목소리 태그 */
+    /**
+     * 메이트 목소리 행(characters.tts_*)과 목소리 태그
+     *
+     * @param provider 서비스에서 이 메이트가 실제로 쓰는 공급자 (ADR 0046: 모델로 고름, 그 키가 없으면 기본)
+     */
     public record Mate(
             long characterId,
+            String provider,
             String ttsVoice,
             String ttsModel,
             String ttsInstructions,

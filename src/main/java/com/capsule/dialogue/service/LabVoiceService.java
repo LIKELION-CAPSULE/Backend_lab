@@ -5,6 +5,7 @@ import com.capsule.content.api.VoiceQuery;
 import com.capsule.dialogue.client.ElevenLabsTtsClient;
 import com.capsule.dialogue.client.FakeTtsClient;
 import com.capsule.dialogue.client.OpenAiTtsClient;
+import com.capsule.dialogue.client.RoutingTtsClient;
 import com.capsule.dialogue.client.TtsClient;
 import com.capsule.dialogue.client.TtsClient.Speech;
 import com.capsule.dialogue.config.LlmProperties;
@@ -31,6 +32,8 @@ public class LabVoiceService {
     private final Environment env;
     private final VoiceQuery mates;
     private final CharacterContents contents;
+    /** 서비스가 쓰는 음성 클라이언트 (메이트가 실제로 어느 공급자를 쓰는지 보여 주려고만) */
+    private final TtsClient service;
 
     public LabVoice.Info info() {
         TtsProperties.ElevenLabs e = tts.elevenlabs();
@@ -53,7 +56,11 @@ public class LabVoiceService {
         VoiceInfo v = mates.voice(characterId).orElse(new VoiceInfo(null, null, null));
         CharacterContent.Voice tags =
                 contents.find(characterId).map(CharacterContent::voice).orElse(CharacterContent.Voice.NONE);
-        return new LabVoice.Mate(characterId, v.voice(), v.model(), v.instructions(), tags.delivery(), tags.sounds());
+        String provider = service instanceof RoutingTtsClient r && r.accepts(v.model())
+                ? r.providerOf(v.model())
+                : tts.provider();
+        return new LabVoice.Mate(
+                characterId, provider, v.voice(), v.model(), v.instructions(), tags.delivery(), tags.sounds());
     }
 
     public LabVoice.Result speak(LabVoice.Request r) {

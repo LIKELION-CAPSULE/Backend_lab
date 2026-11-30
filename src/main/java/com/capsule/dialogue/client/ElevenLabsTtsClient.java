@@ -47,6 +47,9 @@ public class ElevenLabsTtsClient implements TtsClient {
     public void speak(Speech speech, Consumer<byte[]> onChunk) {
         String model = speech.model() == null || speech.model().isBlank() ? props.model() : speech.model();
         String voice = speech.voice() == null || speech.voice().isBlank() ? props.voice() : speech.voice();
+        // 기본 공급자가 아닐 때는 기본 목소리 없이 뜬다: 메이트 행에 목소리 ID가 없으면 이유를 남기고 실패 (글 대화는 그대로)
+        if (voice.isBlank())
+            throw LlmCallException.invalid(name(), "목소리 ID 없음 (메이트 tts_voice · CAPSULE_TTS_ELEVENLABS_VOICE)");
         String text = speech.tags() != null && !speech.tags().isBlank() && readsTags(model)
                 ? speech.tags().strip() + " " + speech.text()
                 : speech.text();
