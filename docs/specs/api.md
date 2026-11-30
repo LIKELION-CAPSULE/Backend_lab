@@ -96,7 +96,7 @@
 
 ## 1. GET /api/terms — 약관 조회
 - 분류: 인증
-- 설명: 회원가입 화면에 띄울 약관 최신 버전 (필수 3종 + 선택 1종, 2026-11-29)
+- 설명: 회원가입 화면에 띄울 약관 최신 버전 (필수 3종 + 선택 2종, 2026-11-30)
 - 와이어프레임: H01 회원가입 약관 체크
 - 노션: https://app.notion.com/p/abcb9a07e59282988185012651220aa9
 
@@ -108,10 +108,12 @@
 
 | 화면 요소 | 이 API가 하는 일 |
 | --- | --- |
-| H01 회원가입 '[필수] 이용약관' · '[필수] 개인정보 처리방침' · '[필수] 개인정보 수집 및 이용 동의' · '[선택] 마케팅 정보 수신 동의' 체크 | 약관 이름 · 필수 여부 · 버전 id |
+| H01 회원가입 '[필수] 이용약관' · '[필수] 개인정보 처리방침' · '[필수] 개인정보 수집 및 이용 동의' · '[선택] 마케팅 목적 개인정보 수집 및 이용 동의' · '[선택] 광고성 정보 수신 동의 (이메일)' 체크 | 약관 이름 · 필수 여부 · 버전 id |
 | H01 '전문 보기' | `content` (본문을 그대로 표시, 마크다운) |
 
 > 2026-11-29: 실제 약관 본문(노션 '약관처리')을 넣음. 필수 3종(`SERVICE` · `PRIVACY` · `PRIVACY_COLLECTION`) + 선택 1종(`MARKETING`). 가입(4 · 49)은 필수 3종을 모두 최신 버전으로 동의해야 함, 선택은 동의한 것만 기록. 본문에 운영 주체 · 시행일 · 문의처 · 수탁업체 등 `[…]` 자리 표시가 남아 있음 (확정 필요, 확정되면 새 버전으로)
+>
+> 2026-11-30: 노션 '캡슐 이용약관 및 개인정보 정책 개정본 (2026.12.01)'으로 4종 모두 새 버전 (시행 2026-12-01 00:00 KST, 그 전까지는 11-29 버전). 마케팅을 둘로 나눔: `MARKETING`은 마케팅 목적 개인정보 수집 및 이용 동의, 광고성 정보 수신(이메일)은 새 선택 약관 `ADVERTISING`. 필수 3종은 그대로. 본문의 운영 주체 · 주소 · 수탁업체 · 보관기간 등 `[…]` 자리 표시는 아직 남아 있음 (확정 필요, 확정되면 새 버전으로). 노션 개정본의 '처리방침은 동의 없이 열람만'은 응답 필드 · 프론트가 함께 바뀌어야 해서 다음 명세 변경으로 미룸 (그때까지 `PRIVACY`는 필수 동의)
 
 - 테이블: `terms`, `term_versions` · 인증: 불필요
 
@@ -122,7 +124,7 @@
 | 이름 | 타입 | 설명 |
 | --- | --- | --- |
 | terms[].termVersionId | Long | 동의할 때 보낼 id |
-| terms[].code | String | SERVICE(이용약관) / PRIVACY(개인정보 처리방침) / PRIVACY_COLLECTION(개인정보 수집 및 이용 동의) / MARKETING(마케팅 정보 수신, 선택) |
+| terms[].code | String | SERVICE(이용약관) / PRIVACY(개인정보 처리방침) / PRIVACY_COLLECTION(개인정보 수집 및 이용 동의) / MARKETING(마케팅 목적 개인정보 수집 및 이용, 선택) / ADVERTISING(광고성 정보 수신 · 이메일, 선택, 2026-11-30) |
 | terms[].name | String | 화면 표시 이름 |
 | terms[].required | Boolean | 필수 여부 |
 | terms[].content | String | 약관 전문 (`term_versions.content`). 별도 링크 없음 |
@@ -133,7 +135,8 @@
     { "termVersionId": 1, "code": "SERVICE", "name": "서비스 이용약관", "required": true, "content": "# 캡슐(CAPSULE) 서비스 이용약관 ..." },
     { "termVersionId": 2, "code": "PRIVACY", "name": "개인정보 처리방침", "required": true, "content": "# 캡슐(CAPSULE) 개인정보처리방침 ..." },
     { "termVersionId": 3, "code": "PRIVACY_COLLECTION", "name": "개인정보 수집 및 이용 동의", "required": true, "content": "..." },
-    { "termVersionId": 4, "code": "MARKETING", "name": "마케팅 정보 수신 동의", "required": false, "content": "..." }
+    { "termVersionId": 4, "code": "MARKETING", "name": "마케팅 목적 개인정보 수집 및 이용 동의", "required": false, "content": "..." },
+    { "termVersionId": 5, "code": "ADVERTISING", "name": "광고성 정보 수신 동의", "required": false, "content": "..." }
   ]
 }
 ```
