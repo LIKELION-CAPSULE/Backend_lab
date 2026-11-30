@@ -66,35 +66,14 @@ capsule:
       token: ${CAPSULE_LLM_LAB_TOKEN:} # 공용 서버에서 켤 때만: X-Lab-Token 헤더 검사
       eval-parallelism: 3
   dialogue:
-    # SCENE(DB 캐릭터 설정 고정 블록 + 상황 카드, 기본, ADR 0022 결정 15 · 19) | SIMPLE(LLM 한 번, 공통 프롬프트)
-    chat-pipeline: SCENE
+    # 답장 파이프라인은 SceneChatPipeline 하나 (메이트 구조, ADR 0037). 옛 칸 chat-pipeline · emotions · severe-min-confidence · chat-scores
+    #   · chat-repeat-* · reply-min/max-sentences · fact-pick-wait는 2026-11-30에 지움 (ADR 0051)
     # 상태 반응(19)을 LLM으로 만들 trigger (승희 2026-11-05, ADR 0022 결정 18): 상태 변화는 LLM이 대사 + 표정.
     #   LLM이 마감(llm-budget)을 넘기면 미리 쓴 대사(character_lines)로. 쉬는 시간(BREAK · BREAK_END)은 베타에서 없어짐 (2026-11-29)
     #   IDLE = 말 걸기(18 IDLE_TALK, 2026-11-25 J-20): 한동안 대화가 없을 때 메이트가 지금 장면의 얘깃거리를 하나 던진다
     reaction-llm-triggers: [GREETING, AWAY, RETURN, IDLE]
     reaction-context-lines: 6 # 상태 반응 LLM에 같이 넣을 이번 연결 최근 대화 수
-    # 답장 감정 후보 (명세 19·20). TODO: #9 반응 매핑(live2d_reaction_maps)에서 캐릭터별로 읽기
-    emotions: [HAPPY, SHY, ANGRY, SAD, SURPRISED, NEUTRAL]
-    # 사용자 말의 종류(SignalType)는 결정 모델이 문장 뜻을 보고 고른다 (2026-11-07 승희: 말 패턴 폐기, 명세 20)
-    signal-min-confidence: 0.6 # 확신도가 이보다 낮거나 결정 모델이 실패 · 늦으면 NEUTRAL(0점). 실험실 평가로 조정
-    severe-min-confidence: 0.8 # 혐오 · 성적은 이 확신도 이상일 때만 (비율 감점이라). 낮으면 RUDE로
-    # 대화 한 번의 점수표 (임시, 명세 20. 2026-11-07 승희: 종류 12개 · 점수폭 키움). 없는 종류는 0. 캐릭터 설정(profile.yml scores)이 있으면 그 표를 쓴다
-    #   once-per-session: 연결당 1번만 점수, repeat-points: 같은 연결에서 또 나오면 이 점수, loss-percent: 지금 값의 %를 깎음(points는 최소 감점)
-    #   오르는 쪽은 한 번에 +5까지 (DB CHECK relation_logs_chat_range)
-    chat-scores:
-      AFFECTION: { points: 3 }
-      CONFIDE: { points: 3, once-per-session: true }
-      COMPLIMENT: { points: 2 }
-      THANKS: { points: 2 }
-      SHARE: { points: 1 }
-      CURIOUS: { points: 1 }
-      LOW_EFFORT: { points: 0, repeat-points: -1 }
-      COMPLAINT: { points: -1 }
-      TEASE: { points: -2 }
-      RUDE: { points: -4, repeat-points: -6 }
-      HATE_OR_SEXUAL: { points: -10, loss-percent: 30 }
-    chat-repeat-window: 10 # 최근 10턴 안에
-    chat-repeat-limit: 2 #   같은 종류가 이미 2번 있으면 세 번째부터 0점 (오르는 쪽만, 칭찬 연타 방지)
+    signal-min-confidence: 0.6 # 결정 모델(기억 정리의 고치기 · 지우기)이 이보다 낮은 확신도면 따르지 않음 (ADR 0047)
     memory-max: 20 # 캐릭터가 아는 사실 최대 개수. 넘치면 결정 모델이 가장 덜 중요한 하나를 버린다
     recap-max: 2 # 지난 연결 흐름 카드 최대 장수 (답장에 다 들어감). 넘치면 오래된 카드부터 지운다
     memory-async: true # 기억 정리를 답장 뒤 따로 돈다 (테스트는 false: 바로 돌려서 확인)
@@ -105,15 +84,12 @@ capsule:
     message-limit: 30 # 명세 20: 사용자 한 명이 window 안에 보낼 수 있는 메시지 수 (넘으면 429, 재전송은 세지 않음)
     message-limit-window: 1m
     away-intensity-max: 3 # 명세 19: AWAY intensity 1~3 (눈치 / 말 걸기 / 서운함). 넘으면 400
-    reply-min-sentences: 3 # 명세 20: 채팅 답장 길이 'N~M문장 안팎' (에피소드가 없는 캐릭터만, 승희 2026-11-06). 실험실 운영 설정에서 바꿈
-    reply-max-sentences: 6
     history-lines: 15 # J-05: 답장 LLM에 넘길 이번 연결 대화 수 (메이트는 최소 30, MateScene.HISTORY) (승희 2026-11-04. 프롬프트가 길수록 지시를 덜 따름)
-    signal-context-lines: 4 # J-05: 결정 모델(말의 종류 · 기억 정리)에 같이 보여 줄 앞 대화 수
-    fact-pick-wait: 1500ms # J-05: 아는 사실 고르기를 기다리는 한도. 답장이 llm-budget 안에 나가야 해서 짧게, 늦으면 선택 안 함
+    signal-context-lines: 4 # J-05: 결정 모델(기억 정리)에 같이 보여 줄 앞 대화 수
     content-cache-ttl: 30s # DB 캐릭터 설정을 메모리에 들고 있는 시간 (실험실에서 고치면 바로 비움)
     content-max-cursors: 10000 # 순서대로 돌려 쓰는 상황 대사의 다음 자리를 몇 개까지 들고 있을지 (넘으면 오래된 것부터 버림)
   # 호감도 · 레벨 (호감도 최종안 2026-11-04, ADR 0022). PM 답이 오면 값만 바꾼다. 날짜는 한국 날짜
-  #   호감도 0~100, 50에서 시작(DB 기본값). 대화 한 번의 점수표는 캐릭터마다 달라서 dialogue 쪽(chat-scores)
+  #   호감도 0~100, 50에서 시작(DB 기본값). 대화 점수는 2026-11-30부터 매기지 않는다 (메이트는 0점, ADR 0051)
   relation:
     chat-daily-gain-cap: 25 # 대화로 하루에 오를 수 있는 최대. 내려가는 쪽은 상한 없음 (2026-11-07: 15 → 25, 명세 20)
     level-seconds: 3600 # 자리 지킴 60분당 레벨 1, 상한 없음
