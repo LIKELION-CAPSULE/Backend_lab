@@ -13,6 +13,8 @@ public enum CommonErrorCode implements ErrorCode {
     TOO_MANY_REQUESTS(HttpStatus.TOO_MANY_REQUESTS),
     /** 운영 설정 값이 틀림 (ADR 0026) */
     INVALID_SETTING(HttpStatus.BAD_REQUEST),
+    /** 요청 본문이 상한(RequestBodyLimitFilter)을 넘음 (api.md 공통 규칙, 2026-12-01) */
+    PAYLOAD_TOO_LARGE(HttpStatus.CONTENT_TOO_LARGE),
     INTERNAL_ERROR(HttpStatus.INTERNAL_SERVER_ERROR);
 
     private final HttpStatus status;
