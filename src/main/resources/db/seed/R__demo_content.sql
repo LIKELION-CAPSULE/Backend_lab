@@ -59,7 +59,7 @@ VALUES (1, 2, '기본 아바타',
 ON CONFLICT (id) DO UPDATE SET model_id = EXCLUDED.model_id, name = EXCLUDED.name,
     thumbnail_url = EXCLUDED.thumbnail_url, sort_order = EXCLUDED.sort_order;
 
--- 메이트 = 캐릭터 (2026-11-23 스터디룸 삭제). 2026-11-29: 캐릭터 1 말포이 → 채린, 캐릭터 2 서진 → 서도현.
+-- 메이트 = 캐릭터 (2026-11-23 스터디룸 삭제). 2026-11-29: 캐릭터 1 말포이 → 채린, 캐릭터 2 서도현.
 --   이름은 대화 설정 characters/<code>/profile.yml의 characterName과 같아야 그 설정(에피소드 · 말투)이 붙는다
 --   한 줄 소개 · 해시태그는 PM 캐릭터 시트(bible · 성격 제목)에서 그대로. 확정 필요: 화면용 문구 · 이미지 (에셋은 받은 뒤)
 -- home_image_url = 옛 홈 카드 전신 그림. 메이트 카드는 card_image_url
@@ -75,7 +75,7 @@ ON CONFLICT (id) DO UPDATE SET model_id = EXCLUDED.model_id, name = EXCLUDED.nam
     sort_order = EXCLUDED.sort_order, one_liner = EXCLUDED.one_liner, hashtags = EXCLUDED.hashtags,
     age_rating = EXCLUDED.age_rating, stage_names = EXCLUDED.stage_names;
 
--- 남학생 메이트 서도현 (PRD 10장 자리, 옛 이름 서진). 모델은 Aliving2D로 만들어 관리용 API로 붙인다(ADR 0033)
+-- 남학생 메이트 서도현 (PRD 10장 자리). 모델은 Aliving2D로 만들어 관리용 API로 붙인다(ADR 0033)
 --   여기서는 이름 · 순서 · 화면 문구만 맞춘다: 다시 돌아도 붙은 모델 · 준비 중 여부를 덮지 않게 (공용 개발 DB는 모델이 붙어 있음)
 --   모델이 없는 DB(로컬 · 테스트)에서는 준비 중 카드. 확정 필요: 서도현의 단계 이름 (없으면 "단계 N")
 INSERT INTO characters (id, model_id, name, sort_order, coming_soon, one_liner, hashtags) OVERRIDING SYSTEM VALUE
@@ -96,13 +96,6 @@ WHERE id = 1
 UPDATE characters
 SET stage_names = '{처음 만남, 아는 사이, 친구, 친한 친구, 단짝}'
 WHERE name = '채린' AND stage_names = '{}';
-
--- 공용 개발 DB에는 옛 남학생 메이트 '서진'(카드 이미지 없음)이 서도현과 따로 남아 있다. 서도현이 있으면 공개 목록(48 · 3)에서 숨긴다.
--- 지우지 않는다: 옛 연결 기록이 이 행을 가리킨다
-UPDATE characters
-SET is_active = false
-WHERE name = '서진'
-  AND EXISTS (SELECT 1 FROM characters c WHERE c.name = '서도현');
 
 -- id를 직접 넣었으므로 시퀀스를 맞춘다 (안 하면 다음 INSERT가 id 1부터 시작해 충돌)
 SELECT setval(pg_get_serial_sequence('live2d_models', 'id'), (SELECT max(id) FROM live2d_models));

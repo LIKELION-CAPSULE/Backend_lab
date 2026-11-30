@@ -46,10 +46,10 @@ class NotificationApiTest extends UserApiTestSupport {
         commands.stageUp(userId, 501L, "채린", 3, "친구", true);
         commands.stageUp(userId, 501L, "채린", 3, "친구", true);
         commands.stageUp(userId, 502L, "다희", 2, "아는 사이", false);
-        commands.stageUp(userId, 503L, "서진", 4, null, false);
+        commands.stageUp(userId, 503L, "서도현", 4, null, false);
         list(userId, null)
                 .andExpect(jsonPath("$.data.items.length()").value(4))
-                .andExpect(jsonPath("$.data.items[0].title").value("서진과 4단계가 됐어요"))
+                .andExpect(jsonPath("$.data.items[0].title").value("서도현과 4단계가 됐어요"))
                 .andExpect(jsonPath("$.data.items[1].title").value("다희와 \"아는 사이\"가 됐어요"))
                 .andExpect(jsonPath("$.data.items[2].title").value("채린과 \"친구\"가 됐어요 · 새 표정"))
                 .andExpect(jsonPath("$.data.items[2].link").value("/mates/me"))

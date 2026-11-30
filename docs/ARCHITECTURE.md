@@ -81,7 +81,7 @@ flowchart LR
 | `src/main/java/com/capsule/` | 앱 코드. `CapsuleApplication` + 업무 모듈 6개 + `common` |
 | `src/main/resources/application*.yml` | 설정 (위 프로필 표) |
 | `src/main/resources/db/migration/` | Flyway 마이그레이션 `V<타임스탬프>__<모듈>_<설명>.sql`. `scripts/new-migration.sh`로만 만든다 |
-| `src/main/resources/db/seed/` | 예시 데이터 (local·test·공용 개발 DB만, 운영 제외). `R__demo_content.sql`: 메이트 1 채린 · 2 서도현, 모델, 아바타. 공용 DB 맞추기도 같이 한다: 관리 API로 만든 채린이 따로 있으면 캐릭터 1을 '말포이'로 되돌리고 숨김(#263), 빈 채린 `stage_names` 채우기 · 옛 '서진' 숨기기(#267). `R__demo_terms.sql`은 비어 있다(`SELECT 1`, 실제 약관은 마이그레이션) |
+| `src/main/resources/db/seed/` | 예시 데이터 (local·test·공용 개발 DB만, 운영 제외). `R__demo_content.sql`: 메이트 1 채린 · 2 서도현, 모델, 아바타. 공용 DB 맞추기도 같이 한다: 관리 API로 만든 채린이 따로 있으면 캐릭터 1을 '말포이'로 되돌리고 숨김(#263), 빈 채린 `stage_names` 채우기. 옛 '서진' 행 정리(서도현으로 · 숨김 · 지운 `seojin/` 모델 떼기)는 마이그레이션 `content_remove_old_seojin_mate`(2026-11-30). `R__demo_terms.sql`은 비어 있다(`SELECT 1`, 실제 약관은 마이그레이션) |
 | `src/main/resources/prompts/` | 공통 프롬프트 시드 (`PromptSeeder`가 DB `prompt_versions`에 넣음) |
 | `src/main/resources/characters/<code>/profile.yml` | 메이트 대화 설정 (`chaerin` · `dohyun`, `CharacterContentSeeder`가 이름으로 캐릭터 행을 찾아 DB에 넣음) |
 | `src/main/resources/llm-lab/` | 실험실 화면 `index.html`, 흐름 테스트 `flow.html` |
