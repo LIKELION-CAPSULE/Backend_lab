@@ -1469,7 +1469,7 @@ function voiceTab() {
 
   // 한 번 듣기
   const text = h('textarea', {rows: 3, value: VOICE_LINES[0]});
-  const raw = h('textarea', {rows: 4, placeholder: '대화 테스트 탭의 메이트 답 원문을 그대로 (표정: … / 목소리: … / 지문: … / 말: …). 있으면 위 글 대신 이 답의 말 · 목소리 줄로 읽어요'});
+  const raw = h('textarea', {rows: 4, placeholder: '대화 테스트 탭의 메이트 답 원문을 그대로 ({"expression": …, "voice": …, "sound": …, "line": …} 또는 옛 세 줄). 있으면 위 글 대신 이 답의 말 · 말투 · 소리로 읽어요'});
   const voiceLine = h('input', {placeholder: "'목소리:' 줄 이름 (예: 속삭임, 피식). 아래 버튼으로 넣기", style: 'width:320px'});
   const rawTags = h('input', {placeholder: '태그를 그대로 (예: [whispers]) — 있으면 이름보다 먼저', style: 'width:300px'});
   const once = h('div');

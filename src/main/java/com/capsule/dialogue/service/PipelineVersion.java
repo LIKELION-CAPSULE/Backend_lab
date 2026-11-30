@@ -12,8 +12,8 @@ package com.capsule.dialogue.service;
 public final class PipelineVersion {
     private PipelineVersion() {}
 
-    public static final String CURRENT = "v3";
+    public static final String CURRENT = "v4";
 
     /** 한 줄 설명 (품질 보고서 · CHANGELOG의 제목) */
-    public static final String NOTE = "반응 대사를 대화에 · 규칙은 규칙으로 · 히스토리 캐시 · 지문 최근 3개 (ADR 0047)";
+    public static final String NOTE = "구조화 출력: 표정 · 말투 · 소리는 목록 안에서만, 말이 지문보다 먼저 (ADR 0050)";
 }

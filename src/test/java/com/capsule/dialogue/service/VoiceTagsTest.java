@@ -78,9 +78,78 @@ class VoiceTagsTest {
     @Test
     void theFormatHasAVoiceLineOnlyForMatesWithTags() {
         String with = MateScene.format(mate(VOICE));
-        assertThat(with).contains("네 줄로 쓴다", "목소리:", "속삭임(조용히), 신남", "피식(살짝 웃을 때)");
+        assertThat(with).contains("voice:", "- [whispers]: 조용히", "- [excited]\n", "sound:", "- [chuckles]: 살짝 웃을 때");
         String without = MateScene.format(mate(Voice.NONE));
-        assertThat(without).contains("세 줄로 쓴다").doesNotContain("목소리:");
+        assertThat(without).doesNotContain("voice:", "sound:");
+    }
+
+    @Test
+    void theSchemaLimitsExpressionVoiceAndSoundToTheListsInGenerationOrder() {
+        // 구조화 출력 (ADR 0050): 목록 밖은 공급자가 막는다. 목소리가 말보다, 말이 지문보다 먼저 만들어진다
+        tools.jackson.databind.JsonNode s = MateScene.schema(mate(VOICE));
+        assertThat(s.path("properties").propertyNames())
+                .containsExactly("expression", "voice", "sound", "line", "narration");
+        assertThat(s.path("required").valueStream().map(v -> v.asString()).toList())
+                .containsExactly("expression", "voice", "sound", "line", "narration");
+        assertThat(s.path("additionalProperties").asBoolean()).isFalse();
+        assertThat(s.path("properties")
+                        .path("expression")
+                        .path("enum")
+                        .valueStream()
+                        .map(v -> v.asString())
+                        .toList())
+                .containsExactly("기쁨");
+        assertThat(s.path("properties")
+                        .path("voice")
+                        .path("enum")
+                        .valueStream()
+                        .map(v -> v.asString())
+                        .toList())
+                .containsExactly("", "[whispers]", "[excited]");
+        assertThat(s.path("properties")
+                        .path("sound")
+                        .path("enum")
+                        .valueStream()
+                        .map(v -> v.asString())
+                        .toList())
+                .containsExactly("", "[chuckles]");
+        // 태그가 없는 메이트는 목소리 칸이 없다
+        assertThat(MateScene.schema(mate(Voice.NONE)).path("properties").propertyNames())
+                .containsExactly("expression", "line", "narration");
+    }
+
+    @Test
+    void aStructuredReplyIsReadIntoTheSameFieldsAndStoredAsTheOldAside() {
+        String raw = "{\"expression\":\"기쁨\",\"voice\":\"[whispers]\",\"sound\":\"[chuckles]\",\"line\":\"왔어?\","
+                + "\"narration\":\"고개를 든다.\"}";
+        MateScene.Reply r =
+                MateScene.reply(new com.capsule.dialogue.client.Llm.Result(raw, null, null, 0, "end_turn", false));
+        assertThat(r.line()).isEqualTo("왔어?");
+        assertThat(r.narration()).isEqualTo("고개를 든다.");
+        assertThat(r.emotion()).isEqualTo("기쁨");
+        // 저장되는 숨긴 칸은 예전 줄 모양 (aside를 읽는 코드 · 다음 턴 프롬프트가 그대로)
+        assertThat(r.aside()).isEqualTo("표정: 기쁨\n목소리: [chuckles], [whispers]\n지문: 고개를 든다.");
+        assertThat(VOICE.pick(r.voice())).isEqualTo(new Voice.Picked("[whispers]", "[chuckles]"));
+        // 빈 말투 · 소리는 태그 없음
+        MateScene.Reply plain = MateScene.parse(
+                "{\"expression\":\"기쁨\",\"voice\":\"\",\"sound\":\"\",\"line\":\"응\",\"narration\":\"\"}");
+        assertThat(plain.voice()).isNull();
+        assertThat(plain.narration()).isNull();
+        assertThat(plain.aside()).isEqualTo("표정: 기쁨");
+    }
+
+    @Test
+    void whileStreamingOnlyTheLineGoesToTheScreenAndTheTagsAreReadyBeforeIt() {
+        String head = "{\"expression\":\"기쁨\",\"voice\":\"[whispers]\",\"sound\":\"\",";
+        assertThat(ReplyStream.partial(head)).isNull(); // 숨긴 칸만 옴: 화면에 아무것도 안 나감
+        assertThat(MateScene.voiceLine(head)).isNull(); // 말 칸 전: 아직 정하지 않음
+        String mid = head + "\"line\":\"왔어? 오늘 \\\"좀\\\" 늦";
+        assertThat(ReplyStream.partial(mid)).isEqualTo("왔어? 오늘 \"좀\" 늦");
+        assertThat(MateScene.voiceLine(mid)).isEqualTo("[whispers]");
+        assertThat(MateScene.narration(mid)).isNull();
+        String tail = head + "\"line\":\"왔어?\",\"narration\":\"고개를 ";
+        assertThat(ReplyStream.partial(tail)).isEqualTo("왔어?");
+        assertThat(MateScene.narration(tail)).isEqualTo("고개를");
     }
 
     @Test

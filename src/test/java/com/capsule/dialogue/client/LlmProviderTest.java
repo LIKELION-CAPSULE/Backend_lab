@@ -101,6 +101,56 @@ class LlmProviderTest {
                 thinking);
     }
 
+    // --- 구조화 출력 (ADR 0050) ---
+
+    static final tools.jackson.databind.JsonNode SCHEMA = LlmJson.tree("""
+            {"type":"object","properties":{"expression":{"type":"string","enum":["웃음"]},"line":{"type":"string"}},
+             "required":["expression","line"],"additionalProperties":false}""");
+
+    static ProviderRequest withSchema(LlmProperties.Thinking thinking) {
+        ProviderRequest r = request(null, null, "model-x", thinking);
+        return new ProviderRequest(
+                r.purpose(),
+                r.model(),
+                r.system(),
+                r.messages(),
+                r.maxTokens(),
+                r.temperature(),
+                r.reasoningEffort(),
+                r.thinking(),
+                SCHEMA);
+    }
+
+    @Test
+    void anthropicSendsTheSchemaAsOutputFormatNextToEffort() {
+        responseBody = """
+                {"content":[{"type":"text","text":"{}"}],"stop_reason":"end_turn","usage":{"input_tokens":1,"output_tokens":1}}""";
+        new AnthropicProvider(props()).complete(withSchema(new LlmProperties.Thinking(null, "low")), null);
+        tools.jackson.databind.JsonNode out = requestBody.path("output_config");
+        assertThat(out.path("effort").asString()).isEqualTo("low");
+        assertThat(out.path("format").path("type").asString()).isEqualTo("json_schema");
+        assertThat(out.path("format").path("schema")).isEqualTo(SCHEMA);
+    }
+
+    @Test
+    void openAiSendsTheSchemaAsStrictResponseFormat() {
+        responseBody = """
+                {"choices":[{"message":{"content":"{}"},"finish_reason":"stop"}],"usage":{"prompt_tokens":1,"completion_tokens":1}}""";
+        new OpenAiProvider(props()).complete(withSchema(null), null);
+        tools.jackson.databind.JsonNode f = requestBody.path("response_format");
+        assertThat(f.path("type").asString()).isEqualTo("json_schema");
+        assertThat(f.path("json_schema").path("strict").asBoolean()).isTrue();
+        assertThat(f.path("json_schema").path("schema")).isEqualTo(SCHEMA);
+    }
+
+    @Test
+    void noSchemaSendsNoFormat() {
+        responseBody = """
+                {"content":[{"type":"text","text":"응"}],"stop_reason":"end_turn","usage":{"input_tokens":1,"output_tokens":1}}""";
+        new AnthropicProvider(props()).complete(request(null), null);
+        assertThat(requestBody.has("output_config")).isFalse();
+    }
+
     // --- Anthropic ---
 
     @Test

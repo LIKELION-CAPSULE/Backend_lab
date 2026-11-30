@@ -74,6 +74,17 @@ public class LlmGateway {
             List<Llm.ChatTurn> messages,
             LlmContext ctx,
             Consumer<String> onText) {
+        return complete(purpose, system, messages, ctx, onText, null);
+    }
+
+    /** @param schema 답의 JSON 스키마 (구조화 출력, ADR 0050). 공급자가 이 모양 · enum 밖으로 못 쓰게 막는다 */
+    public Llm.Result complete(
+            LlmPurpose purpose,
+            List<Llm.SystemBlock> system,
+            List<Llm.ChatTurn> messages,
+            LlmContext ctx,
+            Consumer<String> onText,
+            tools.jackson.databind.JsonNode schema) {
         // 호출 한 번은 한 사본으로: 저장하는 순간에 걸쳐도 용도(옛 값) · 모델(새 값)이 섞여 깨지지 않게
         LlmProperties settings = props.current();
         LlmProperties.Route route = settings.route(purpose);
@@ -108,7 +119,8 @@ public class LlmGateway {
                     ctx.maxTokens() != null ? ctx.maxTokens() : route.maxTokens(),
                     ctx.temperature() != null ? ctx.temperature() : route.temperature(),
                     p == null ? null : p.reasoningEffort(),
-                    p == null ? null : p.thinkingFor(model)); // 표에 없는 모델(실험에서 고정한 모델 등)은 null = 안 보냄
+                    p == null ? null : p.thinkingFor(model), // 표에 없는 모델(실험에서 고정한 모델 등)은 null = 안 보냄
+                    schema);
             for (int attempt = 0; ; attempt++) {
                 if (ctx.deadline() != null && !Instant.now(clock).isBefore(ctx.deadline())) {
                     // 서비스가 이미 대체 대사로 넘어갔다: 결과가 버려질 호출은 시작하지 않는다 (기록할 호출도 없음)

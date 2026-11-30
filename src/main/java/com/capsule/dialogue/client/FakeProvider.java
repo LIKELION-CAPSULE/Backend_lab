@@ -1,5 +1,6 @@
 package com.capsule.dialogue.client;
 
+import com.capsule.dialogue.dto.LlmPurpose;
 import com.capsule.dialogue.dto.ProviderRequest;
 import java.util.List;
 import java.util.Map;
@@ -26,15 +27,23 @@ public class FakeProvider implements LlmProvider {
     @Override
     public Llm.Result complete(ProviderRequest r, Consumer<String> onText) {
         String last = r.messages().isEmpty() ? "" : r.messages().getLast().text();
-        String text = switch (r.purpose()) {
-            case CHAT -> LlmJson.write(Map.of("reply", "「" + head(last, 20) + "」… 그렇구나. 나도 그래.", "emotion", "NEUTRAL"));
-            case REACTION -> LlmJson.write(Map.of("content", "(가짜 반응) " + head(last, 30), "emotion", "NEUTRAL"));
-            case SUMMARY -> "(가짜 요약) " + head(last, 60);
-            case MEMORY -> "(가짜 기억) " + head(last, 20);
-            case CLOSING -> "(가짜 완료 대사) 오늘 수고했어."; // 대체 문구(fixed.lines)와 달라야 테스트가 둘을 구분한다
-            case EVAL_JUDGE -> "{\"score\":7,\"reason\":\"가짜 심사\"}";
-            case DECIDE -> firstChoices(last);
-        };
+        String text = r.schema() != null
+                ? bySchema(
+                        r.schema(),
+                        r.purpose() == LlmPurpose.REACTION
+                                ? "(가짜 반응) " + head(last, 30)
+                                : "「" + head(last, 20) + "」… 그렇구나. 나도 그래.")
+                : switch (r.purpose()) {
+                    case CHAT ->
+                        LlmJson.write(Map.of("reply", "「" + head(last, 20) + "」… 그렇구나. 나도 그래.", "emotion", "NEUTRAL"));
+                    case REACTION ->
+                        LlmJson.write(Map.of("content", "(가짜 반응) " + head(last, 30), "emotion", "NEUTRAL"));
+                    case SUMMARY -> "(가짜 요약) " + head(last, 60);
+                    case MEMORY -> "(가짜 기억) " + head(last, 20);
+                    case CLOSING -> "(가짜 완료 대사) 오늘 수고했어."; // 대체 문구(fixed.lines)와 달라야 테스트가 둘을 구분한다
+                    case EVAL_JUDGE -> "{\"score\":7,\"reason\":\"가짜 심사\"}";
+                    case DECIDE -> firstChoices(last);
+                };
         if (onText != null) onText.accept(text);
         int input = length(r.system().stream().map(Llm.SystemBlock::text).toList())
                 + length(r.messages().stream().map(Llm.ChatTurn::text).toList());
@@ -45,6 +54,20 @@ public class FakeProvider implements LlmProvider {
                 0,
                 "end_turn",
                 false);
+    }
+
+    /** 구조화 출력 (ADR 0050): 스키마 칸 순서대로, enum 칸은 첫 값, line은 용도별 가짜 대사, 다른 글 칸은 빈 값 */
+    private static String bySchema(tools.jackson.databind.JsonNode schema, String line) {
+        Map<String, Object> out = new java.util.LinkedHashMap<>();
+        schema.path("properties").properties().forEach(p -> {
+            tools.jackson.databind.JsonNode e = p.getValue().path("enum");
+            out.put(
+                    p.getKey(),
+                    e.isArray() && !e.isEmpty()
+                            ? e.get(0).asString()
+                            : p.getKey().equals("line") ? line : "");
+        });
+        return LlmJson.write(out);
     }
 
     /** 결정: 질문마다 첫 보기를 확신도 0.9로 (신호 질문이면 첫 보기 NEUTRAL → 호감도 0) */
