@@ -113,7 +113,7 @@
 
 > 2026-11-29: 실제 약관 본문(노션 '약관처리')을 넣음. 필수 3종(`SERVICE` · `PRIVACY` · `PRIVACY_COLLECTION`) + 선택 1종(`MARKETING`). 가입(4 · 49)은 필수 3종을 모두 최신 버전으로 동의해야 함, 선택은 동의한 것만 기록. 본문에 운영 주체 · 시행일 · 문의처 · 수탁업체 등 `[…]` 자리 표시가 남아 있음 (확정 필요, 확정되면 새 버전으로)
 >
-> 2026-11-30: 노션 '캡슐 이용약관 및 개인정보 정책 개정본 (2026.12.01)'으로 4종 모두 새 버전 (시행 2026-12-01 00:00 KST, 그 전까지는 11-29 버전). 마케팅을 둘로 나눔: `MARKETING`은 마케팅 목적 개인정보 수집 및 이용 동의, 광고성 정보 수신(이메일)은 새 선택 약관 `ADVERTISING`. 필수 3종은 그대로. 본문의 운영 주체 · 주소 · 수탁업체 · 보관기간 등 `[…]` 자리 표시는 아직 남아 있음 (확정 필요, 확정되면 새 버전으로). 노션 개정본의 '처리방침은 동의 없이 열람만'은 응답 필드 · 프론트가 함께 바뀌어야 해서 다음 명세 변경으로 미룸 (그때까지 `PRIVACY`는 필수 동의)
+> 2026-11-30: 노션 '캡슐 이용약관 및 개인정보 정책 개정본 (2026.12.01)'으로 4종 모두 새 버전 (시행 2026-12-01 00:00 KST, 그 전까지는 11-29 버전). 마케팅을 둘로 나눔: `MARKETING`은 마케팅 목적 개인정보 수집 및 이용 동의, 광고성 정보 수신(이메일)은 새 선택 약관 `ADVERTISING`. 필수 3종은 그대로. 본문의 운영 주체 · 주소 · 수탁업체 · 보관기간 등 `[…]` 자리 표시는 아직 남아 있음 (확정 필요, 확정되면 새 버전으로). 노션 개정본의 '처리방침은 동의 없이 열람만'은 응답 필드 · 프론트가 함께 바뀌어야 해서 다음 명세 변경으로 미룸 (그때까지 `PRIVACY`는 필수 동의). `name`은 버전이 없어 바꾸면 바로 보이므로 `MARKETING` 이름('마케팅 목적 개인정보 수집 및 이용 동의'로)은 12/1 뒤 다음 변경에서 바꿈. `termVersionId`는 새 버전이 시행되면 바뀌므로 고정값으로 쓰지 않는다 (가입이 `TERMS_REQUIRED`면 약관을 다시 불러옴)
 
 - 테이블: `terms`, `term_versions` · 인증: 불필요
 
@@ -135,7 +135,7 @@
     { "termVersionId": 1, "code": "SERVICE", "name": "서비스 이용약관", "required": true, "content": "# 캡슐(CAPSULE) 서비스 이용약관 ..." },
     { "termVersionId": 2, "code": "PRIVACY", "name": "개인정보 처리방침", "required": true, "content": "# 캡슐(CAPSULE) 개인정보처리방침 ..." },
     { "termVersionId": 3, "code": "PRIVACY_COLLECTION", "name": "개인정보 수집 및 이용 동의", "required": true, "content": "..." },
-    { "termVersionId": 4, "code": "MARKETING", "name": "마케팅 목적 개인정보 수집 및 이용 동의", "required": false, "content": "..." },
+    { "termVersionId": 4, "code": "MARKETING", "name": "마케팅 정보 수신 동의", "required": false, "content": "..." },
     { "termVersionId": 5, "code": "ADVERTISING", "name": "광고성 정보 수신 동의", "required": false, "content": "..." }
   ]
 }
