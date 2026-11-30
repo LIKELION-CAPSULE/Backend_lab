@@ -616,7 +616,7 @@ sequenceDiagram
 | 메시지 속도 제한 | `capsule.dialogue.message-limit`·`message-limit-window` |
 | 채팅 답 길이(문장 수) | 바로: 실험실 '운영 설정'. 기본값: `capsule.dialogue.reply-min-sentences` · `reply-max-sentences` |
 | LLM 마감(7초) | `capsule.dialogue.llm-budget` |
-| 공급자 | 기본 · 대체 공급자는 환경변수만: `CAPSULE_LLM_PROVIDER` · `CAPSULE_LLM_FALLBACK_PROVIDER`(+ 키, 대체는 기본과 달라야 함, 키가 없으면 앱이 안 뜸, ADR 0044). 결정 모델은 `CAPSULE_LLM_DECIDE_PROVIDER`. 실험실 '운영 설정'은 용도별 모델 · 한도(routes)만. 시작 로그 "LLM 공급자: …"에 지금 값 |
+| 공급자 | 기본 · 대체 공급자는 환경변수만: `CAPSULE_LLM_PROVIDER` · `CAPSULE_LLM_FALLBACK_PROVIDER`(+ 키, 대체는 기본과 달라야 함, 키가 없으면 앱이 안 뜸, ADR 0044). 결정 모델은 `CAPSULE_LLM_DECIDE_PROVIDER`. 실험실 '운영 설정'은 용도별 모델 · 한도 · 용도별 공급자(routes)만 (용도별 공급자는 실험실이 덮을 수 있음). 시작 로그 "LLM 공급자: …"에 지금 값 |
 | 고급 모드 모델 | `capsule.llm.advanced-model` (환경변수, J-16) |
 | 음성 공급자 · 기본 목소리 | 환경변수 `CAPSULE_TTS_PROVIDER`, `TtsProperties` 기본값. 메이트별 목소리는 관리용 API |
 | 용도별 모델 등급·토큰 한도 | `capsule.llm.routes` |

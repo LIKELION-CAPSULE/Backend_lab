@@ -172,11 +172,11 @@ class DialogueModeSafetyTest {
                 .when(characterContents)
                 .find(CHARACTER_ID);
         UUID requestId = UUID.randomUUID();
-        send(requestId, "오늘 과제 때문에 바빠", "TEXT", "ADVANCED")
+        send(requestId, "오늘 일 때문에 바빠", "TEXT", "ADVANCED")
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.fallback").value(false))
                 .andExpect(jsonPath("$.data.charged").value(30));
-        send(requestId, "오늘 과제 때문에 바빠", "TEXT", "ADVANCED")
+        send(requestId, "오늘 일 때문에 바빠", "TEXT", "ADVANCED")
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.charged").value(30))
                 .andExpect(jsonPath("$.data.credits.todayRemaining").value(1470));

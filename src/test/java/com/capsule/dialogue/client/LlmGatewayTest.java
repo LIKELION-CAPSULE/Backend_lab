@@ -121,6 +121,37 @@ class LlmGatewayTest {
         assertThat(rows.get(1).getRequest()).isNull(); // 서비스 호출은 원문을 남기지 않음 (log-content=false)
     }
 
+    /** B5: 대체 공급자가 기본과 같거나(대체가 없는 것과 같음) 쓰는 공급자의 키가 없으면 설정 오류 (시작 때 앱이 안 뜸) */
+    @Test
+    void fallbackSameAsProviderOrMissingKeyIsASettingsError() {
+        java.util.function.BiFunction<String, String, LlmProperties> props = (fallback, openaiKey) -> {
+            Map<LlmPurpose, LlmProperties.Route> all = new java.util.EnumMap<>(LlmPurpose.class);
+            for (LlmPurpose p : LlmPurpose.values()) all.put(p, new LlmProperties.Route("smart", 100, null, null));
+            return new LlmProperties(
+                    "anthropic",
+                    fallback,
+                    Duration.ofSeconds(5),
+                    Duration.ofSeconds(5),
+                    1,
+                    Duration.ofMillis(300),
+                    false,
+                    new LlmProperties.Provider("", "k", "v", Map.of("smart", "claude-x"), null, null),
+                    new LlmProperties.Provider("", openaiKey, null, Map.of("smart", "gpt-x"), "minimal", null),
+                    new LlmProperties.Provider("", "k", null, Map.of("smart", "jev-x"), null, null),
+                    all,
+                    Map.of(),
+                    new LlmProperties.Lab(false, "", 1));
+        };
+        LlmProperties ok = props.apply("openai", "k");
+        com.capsule.dialogue.config.DialogueSettingsConfig.checkLlm(ok, ok);
+        for (LlmProperties bad : List.of(props.apply("anthropic", "k"), props.apply("openai", ""))) {
+            assertThatThrownBy(() -> com.capsule.dialogue.config.DialogueSettingsConfig.checkLlm(bad, bad))
+                    .isInstanceOf(com.capsule.common.error.ApiException.class)
+                    .satisfies(e -> assertThat(((com.capsule.common.error.ApiException) e).detail())
+                            .containsEntry("path", "fallbackProvider"));
+        }
+    }
+
     /** B9: 글이 한 조각이라도 흘러간 스트림이 끊기면 재시도 · 대체 공급자 없이 실패 (화면 글이 되감기고 비용이 두 배였다) */
     @Test
     void streamThatAlreadySentTextIsNotRetried() {

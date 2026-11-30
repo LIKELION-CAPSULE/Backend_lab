@@ -609,8 +609,9 @@ public class DialogueService {
                 PromptVars.tail(history, props.current().signalContextLines()),
                 LlmContext.app(userId, sessionId, null));
         if (!props.current().memoryEnabled() || violation.isPresent()) return response; // 위반한 말은 기억하지 않는다
-        // "ㅇㅇ" · "ㅋㅋ"에는 기억할 게 없고, 대체 대사 턴은 LLM이 이미 실패한 때라 기억 정리(LLM 1~3번)를 또 부르지 않는다
-        if (response.fallback() || MateScene.quiet(request.content())) return response;
+        // "ㅇㅇ" · "ㅋㅋ"에는 기억할 게 없고, 대체 대사 턴은 LLM이 이미 실패한 때라 기억 정리(LLM 1~3번)를 또 부르지 않는다.
+        // 심심하다는 말은 건너뛰지 않는다: "요즘 심심해서 기타 배워"처럼 사실이 담길 수 있다
+        if (response.fallback() || MateScene.reactionOnly(request.content())) return response;
         if (props.current().memoryAsync()) LLM_THREADS.execute(remember);
         else remember.run();
         return response;

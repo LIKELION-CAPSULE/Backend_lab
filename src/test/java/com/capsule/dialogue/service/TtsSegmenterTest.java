@@ -27,7 +27,7 @@ class TtsSegmenterTest {
     @Test
     void readsTheWholeFallbackAfterAFailedStream() {
         TtsSegmenter seg = new TtsSegmenter(6);
-        assertThat(seg.feed("그 과제 진짜 어렵겠다. 무슨")).containsExactly("그 과제 진짜 어렵겠다.");
+        assertThat(seg.feed("그 일 진짜 어렵겠다. 무슨")).containsExactly("그 일 진짜 어렵겠다.");
         seg.restart();
         assertThat(String.join(" ", seg.flush("응? 잠깐 딴생각했어. 다시 말해 봐."))).isEqualTo("응? 잠깐 딴생각했어. 다시 말해 봐.");
     }

@@ -242,7 +242,12 @@ public final class MateScene {
      * 이때만 메이트가 소재를 꺼낸다 (ADR 0042). 정해진 턴마다 꺼내던 때는 하던 얘기가 끊겼다 (PM 테스트 2026-11-30)
      */
     static boolean quiet(String said) {
-        return JAMO.matcher(said == null ? "" : said.strip()).matches() || hit(BORED, said);
+        return reactionOnly(said) || hit(BORED, said);
+    }
+
+    /** 자음 · 말줄임뿐인 말("ㅇㅇ", "ㅋㅋㅋ", "…"): 뜻이 없어 기억할 것도 없다 */
+    static boolean reactionOnly(String said) {
+        return JAMO.matcher(said == null ? "" : said.strip()).matches();
     }
 
     // 자음 · 말줄임만: "ㅠㅠ"(모음) · "??"(되묻기)는 할 말이 없는 게 아니다

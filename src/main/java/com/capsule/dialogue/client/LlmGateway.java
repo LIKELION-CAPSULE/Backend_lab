@@ -48,12 +48,19 @@ public class LlmGateway {
         this.clock = clock;
         this.langfuse = langfuse;
         provider(props.defaults().provider()); // 설정 오타는 앱 시작 때 잡는다
-        LlmProperties s = props.defaults();
+    }
+
+    /**
+     * 장애 때 지금 어느 공급자로 도는지 로그 한 줄로 보이게 (2026-11-30: 대체 공급자가 기본과 같아 대체가 없던 것을 늦게 알았다).
+     * 지금 값으로: 용도별 공급자(routes[].provider)는 실험실 '운영 설정'이 덮을 수 있다
+     */
+    @org.springframework.context.event.EventListener(org.springframework.boot.context.event.ApplicationReadyEvent.class)
+    public void logProviders() {
+        LlmProperties s = props.current();
         Map<LlmPurpose, String> routed = new java.util.TreeMap<>();
         s.routes().forEach((purpose, r) -> {
             if (present(r.provider())) routed.put(purpose, r.provider());
         });
-        // 장애 때 지금 어느 공급자로 도는지 로그 한 줄로 보이게 (2026-11-30: 대체 공급자가 기본과 같아 대체가 없던 것을 늦게 알았다)
         log.info(
                 "LLM 공급자: 기본 {}, 대체 {}, 용도별 {}",
                 s.provider(),
