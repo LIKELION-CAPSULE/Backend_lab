@@ -20,6 +20,7 @@ public class CreditLedgerEntry {
 
     public static final String ATTENDANCE = "ATTENDANCE";
     public static final String INVITE = "INVITE";
+    public static final String BUSINESS = "BUSINESS";
     public static final String USE = "USE";
     public static final String EXPIRE = "EXPIRE";
 

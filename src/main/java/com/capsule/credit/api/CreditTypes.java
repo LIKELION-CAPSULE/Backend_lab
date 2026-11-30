@@ -10,11 +10,12 @@ public final class CreditTypes {
     /**
      * 크레딧 요약 (8 · 16 · 33이 같은 모양).
      *
-     * @param todayRemaining 지금 쓸 수 있는 양 = 출석분 + 초대분
+     * @param todayRemaining 지금 쓸 수 있는 양 = 출석분 + 초대분 + 운영 지급분
      * @param attendanceExpiresAt 출석분이 사라지는 시각 (다음 오전 5시)
      * @param low 100 미만
      * @param exhausted 0
      * @param attendanceGrantedNow 이 요청에서 오늘 출석분을 방금 지급했으면 true (SCR-39 출석 토스트, 2026-11-23). 지금은 53 응답에서만
+     * @param businessBalance 운영 지급분 남은 양 (2026-11-29, ADR 0049)
      */
     public record Credits(
             int todayRemaining,
@@ -23,7 +24,28 @@ public final class CreditTypes {
             int inviteBalance,
             boolean low,
             boolean exhausted,
-            boolean attendanceGrantedNow) {
+            boolean attendanceGrantedNow,
+            int businessBalance) {
+
+        /** 확장 전 모양 (운영 지급분 없음). 다른 모듈 테스트가 쓰던 생성자를 깨지 않으려고 남긴다 */
+        public Credits(
+                int todayRemaining,
+                int attendanceRemaining,
+                Instant attendanceExpiresAt,
+                int inviteBalance,
+                boolean low,
+                boolean exhausted,
+                boolean attendanceGrantedNow) {
+            this(
+                    todayRemaining,
+                    attendanceRemaining,
+                    attendanceExpiresAt,
+                    inviteBalance,
+                    low,
+                    exhausted,
+                    attendanceGrantedNow,
+                    0);
+        }
 
         /** 확장 전 모양 (출석 지급 표시 없음). 다른 모듈 테스트가 쓰던 생성자를 깨지 않으려고 남긴다 */
         public Credits(

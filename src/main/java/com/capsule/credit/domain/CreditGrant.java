@@ -20,6 +20,8 @@ public class CreditGrant {
 
     public static final String ATTENDANCE = "ATTENDANCE";
     public static final String INVITE = "INVITE";
+    /** 운영 지급 (ADR 0049). 사라지지 않음, 기록은 credit_business_grants */
+    public static final String BUSINESS = "BUSINESS";
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -60,6 +62,10 @@ public class CreditGrant {
 
     public static CreditGrant invite(long userId, int amount, String source, Instant now) {
         return new CreditGrant(userId, INVITE, amount, null, source, null, now);
+    }
+
+    public static CreditGrant business(long userId, int amount, Instant now) {
+        return new CreditGrant(userId, BUSINESS, amount, null, null, null, now);
     }
 
     public boolean usable(Instant now) {
