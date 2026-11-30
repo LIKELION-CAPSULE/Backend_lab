@@ -57,6 +57,7 @@
 | 51 | 연결 | PUT | `/api/mates/{mateId}/episode` | 에피소드 고르기 |
 | 52 | 크레딧 | GET | `/api/attendance` | 출석 상태 |
 | 53 | 크레딧 | POST | `/api/attendance/check-in` | 오늘 출석하기 |
+| 54 | 연결 | GET | `/api/connections` | 끝난 연결 목록 |
 
 순서 15는 노션에 없음 (번호 비어 있음). 본문의 순서는 대체로 번호순이고, 49는 6 바로 뒤에 있다.
 
@@ -2138,11 +2139,20 @@ data: {"chunks":2,"complete":true}
 | --- | --- | --- |
 | id · name · cardImageUrl | | 메이트 (11 `mates[]`와 같음) |
 | firstMetAt · lastConnectedAt | String | 처음 · 마지막 연결 시작 시각 |
-| connectionCount | Integer | 끝난 연결 수 |
-| totalPresentSeconds · totalConnectedSeconds | Integer | 누적 함께한 시간 · 연결 시간 |
+| connectionCount | Integer | 끝난 연결 수. 연결 시간 60초 미만인 연결은 빼고 센다 (아래 '짧은 연결') |
+| totalPresentSeconds · totalConnectedSeconds | Integer | 누적 함께한 시간 · 연결 시간 (짧은 연결도 포함) |
 | relation | Object | `stage` · `stageName` · `nextStageName`(5단계면 null) · `nextStageSeconds`(다음 단계까지 남은 인정 시간, 5단계면 null) · `stageProgress`(0~100, 2026-11-24 (화면 대조)) |
 | unlocks | Array | 이 메이트의 해금 콘텐츠 전부, 열리는 단계 순. `id` · `type`(EXPRESSION · VOICE_LINE) · `title` · `unlockStage` · `unlockStageName` · `expressionName` · `assetUrl` · `unlocked` |
-| recent | Array | 최근 끝난 연결 5개 `connectionId` · `startedAt`(2026-11-28) · `endedAt` · `presentSeconds` · `connectedSeconds` (누르면 23). 취소한 연결(22 `CANCELLED`)은 이 화면의 모든 값에서 빠짐 |
+| recent | Array | 최근 끝난 연결 5개(짧은 연결은 빼고 고름) `connectionId` · `startedAt`(2026-11-28) · `endedAt` · `presentSeconds` · `connectedSeconds` (누르면 23). 취소한 연결(22 `CANCELLED`)은 이 화면의 모든 값에서 빠짐. 전체 목록은 54 (`mateId`) |
+
+#### 짧은 연결 (37 · 38 · 54 공통)
+
+- 연결 시간(`connectedSeconds`)이 60초 미만인 끝난 연결(바로 끊은 0초 연결 포함)은 **횟수 · 함께한 날 · 연결 목록에서 뺀다**: 37 `connectionCount` · `recent`, 38 `connectionCount` · `connectedDays` · `buckets[].connectionCount` · `mates[].connectionCount` · `recent`, 54 목록
+- 시간 합계(`presentSeconds` · `connectedSeconds` · `total*` · `buckets[].*Seconds`)에는 그대로 넣는다
+- 프론트는 60초 미만 연결을 목록에 보이지 않고 캡슐도 주지 않는다. 횟수와 목록이 같은 기준이 되게 하려는 것
+- 37의 메이트 목록(`mates[]`)은 그대로: 짧은 연결만 있는 메이트도 나오고 `connectionCount`가 0일 수 있다
+
+> 2026-12-01: 프론트 요청(38 '확정 필요'였던 0초 연결). 60초 미만 연결은 횟수 · 함께한 날 · 목록에서 뺀다
 
 ```json
 {
@@ -2186,14 +2196,17 @@ data: {"chunks":2,"complete":true}
 | --- | --- | --- |
 | from · to | String | 기간 첫날 · 마지막 날 |
 | totalPresentSeconds · totalConnectedSeconds | Integer | 기간 합 |
-| connectedDays · connectionCount | Integer | 연결한 날 수 · 연결 수 |
-| buckets | Array | DAY · WEEK · MONTH는 날짜별, YEAR는 월별(`YYYY-MM`) `key` · `presentSeconds` · `connectedSeconds` · `connectionCount`(그 칸의 연결 수). 연결이 없는 칸도 0으로 |
-| mates | Array | 기간 안 메이트별 `mateId` · `name` · `presentSeconds` · `connectedSeconds` · `connectionCount` · `stage`(지금 친밀도) |
-| recent | Array | 기간 안 최근 끝난 연결 5개(DAY는 그날 연결 전부) `connectionId` · `mateId` · `mateName` · `startedAt`(2026-11-28) · `endedAt` · `presentSeconds` · `connectedSeconds`. 취소한 연결(22 `CANCELLED`)과 연결 시간 0초인 연결은 이 화면의 모든 값에서 빠짐 |
+| connectedDays · connectionCount | Integer | 연결한 날 수 · 연결 수 (짧은 연결 제외, 37 '짧은 연결'. 짧은 연결만 있는 날은 세지 않음) |
+| buckets | Array | DAY · WEEK · MONTH는 날짜별, YEAR는 월별(`YYYY-MM`) `key` · `presentSeconds` · `connectedSeconds` · `connectionCount`(그 칸의 연결 수, 짧은 연결 제외). 연결이 없는 칸도 0으로 |
+| mates | Array | 기간 안 메이트별 `mateId` · `name` · `presentSeconds` · `connectedSeconds` · `connectionCount`(짧은 연결 제외) · `stage`(지금 친밀도) |
+| recent | Array | 기간 안 최근 끝난 연결 5개(DAY는 그날 연결 전부). 짧은 연결은 빼고 고른다. 전체 목록은 54 `connectionId` · `mateId` · `mateName` · `startedAt`(2026-11-28) · `endedAt` · `presentSeconds` · `connectedSeconds`. 취소한 연결(22 `CANCELLED`)과 연결 시간 0초인 연결은 이 화면의 모든 값에서 빠짐 |
 
 - 연결은 시작한 날(0시 기준)에 센다. 끝난 연결만 (진행 중은 빠짐)
+- 0초 연결: 모든 값에서 빠짐(메이트 목록 `mates`에도 안 나옴). 1~59초 연결: 시간 합계에만 들어가고 횟수 · 함께한 날 · `recent`에서 빠짐 (37 '짧은 연결')
 
 > 2026-12-01: 프론트 요청. `buckets[].connectionCount` 추가(날짜 칸의 「연결 N회」, 합계와 같은 기준), `range=DAY` 추가(날짜를 누르면 그날 연결 전부를 `recent`로). 0초로 끝난 연결(취소 아님)도 이 화면의 모든 값에서 뺀다 (승희 확정)
+
+> 2026-12-01 (같은 날 보충): 60초 미만 연결은 횟수 · 함께한 날 · `recent`에서 뺀다 (37 '짧은 연결'). 시간 합계에는 그대로. 연결 목록 전체는 54 (`range=DAY`의 `recent`는 54로 옮겨 갈 때까지 남긴다)
 
 ```json
 {
@@ -2583,3 +2596,59 @@ data: {"chunks":2,"complete":true}
 ```
 
 > ✅ **201 Created** · ❌ **409** ALREADY_CHECKED_IN (오늘 이미 받음) · ATTENDANCE_COMPLETED (14칸을 다 채움)
+
+## 54. GET /api/connections — 끝난 연결 목록
+- 분류: 연결
+- 설명: 끝난 연결을 조건(메이트 · 날짜 · 기간)으로 최신순 목록. 페이지로 끝까지
+- 와이어프레임: SCR-24 · 25 날짜를 누른 그날 연결 전체, SCR-23 내 메이트 「목록으로 보기」(그 메이트 연결 전체)
+
+> 2026-12-01: 추가 (프론트 요청). 38 `recent`(최근 5개)와 37 `recent`(최근 5개) 밖의 연결을 하나하나 보여 주려고. 38 `range=DAY`의 '그날 연결 전부'도 이걸로 대신할 수 있다
+
+- 테이블: `connections`, `characters` · 인증: 필요
+- 기준은 38과 같다: 끝난 연결만(진행 중 · 취소 22 `CANCELLED` 빠짐), 시작한 날(0시 기준)에 센다, 연결 시간 60초 미만은 뺀다 (37 '짧은 연결')
+
+#### [GET] /api/connections?mateId=1&date=2026-12-03&size=20&cursor=
+
+#### 🛫 Query
+
+모두 선택. 아무것도 주지 않으면 내 끝난 연결 전부(최신순)
+
+| 이름 | 타입 | 필수 | 설명 |
+| --- | --- | --- | --- |
+| mateId | Long | X | 그 메이트 연결만 (내 메이트 「목록으로 보기」) |
+| date | String | X | 그날(`YYYY-MM-DD`, 한국 0시 기준) 시작한 연결만 (내 기록 날짜 누르기). `from` · `to`와 같이 주면 400 |
+| from · to | String | X | 기간(`YYYY-MM-DD`, 양끝 포함). 하나만 줘도 된다(그날부터 · 그날까지). `from`이 `to`보다 늦으면 400 |
+| size | Integer | X | 한 번에 받을 개수. 기본 20, 1~50 (밖이면 400) |
+| cursor | String | X | 다음 페이지: 앞 응답의 `nextCursor` 그대로. 다른 값이면 400 |
+
+#### 🛬 Response
+
+| 이름 | 타입 | 설명 |
+| --- | --- | --- |
+| connections | Array | 시작 시각이 최신인 순 (같으면 `connectionId` 큰 순) |
+| nextCursor | String | 다음 페이지가 있으면 값, 없으면 `null` |
+
+`connections[]`
+
+| 이름 | 타입 | 설명 |
+| --- | --- | --- |
+| connectionId | Long | 누르면 23 연결 리포트 |
+| mateId · mateName | Long · String | 메이트 |
+| startedAt · endedAt | String | 시작 · 끝 시각 (UTC) |
+| connectedSeconds · presentSeconds | Integer | 연결 시간 · 함께한 시간 (초) |
+
+```json
+{
+  "connections": [
+    { "connectionId": 812, "mateId": 1, "mateName": "채린", "startedAt": "2026-12-03T12:00:02Z", "endedAt": "2026-12-03T12:32:10Z", "connectedSeconds": 1920, "presentSeconds": 1500 }
+  ],
+  "nextCursor": "MjAyNi0xMi0wM1QxMjowMDowMlp8ODEy"
+}
+```
+
+> ✅ **200 OK** · ❌ **400** INVALID_REQUEST (날짜 형식 · `date`와 `from`·`to`를 같이 줌 · `from` > `to` · `size` 범위 · 잘못된 `cursor`)
+
+#### 프론트 참고
+
+- 남의 메이트 id나 연결이 없는 조건이면 빈 목록(`[]`, `nextCursor: null`). 404가 아님
+- `nextCursor`를 그대로 다음 요청에 붙이고 다른 조건(`mateId` · `date` · `from` · `to`)은 같게 보낸다. 조건을 바꾸면 처음(`cursor` 없이)부터
