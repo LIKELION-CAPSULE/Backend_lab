@@ -639,6 +639,6 @@ sequenceDiagram
 - 마이그레이션: `scripts/new-migration.sh <모듈> <설명>`으로만 만든다. develop에 머지된 파일은 고치지 않는다.
 - 로컬 실행: `scripts/run-local.sh`(worktree별 DB·포트), `--shared`(공용 개발 DB), `--reset`, `--info`. 끝까지 흐름 확인은 `scripts/smoke-flow.sh`.
 - 구역·담당: `.harness/zones.conf`, 확인은 `python3 .harness/zones.py explain <경로>`.
-- 훅(`.claude/hooks/`): `session_start.py`(지금 상황 알림), `zone_guard.py`(Edit/Write 구역 판정), `bash_guard.py`(마이그레이션 삭제·.env 읽기·develop/main push 차단), `stop_verify.sh`(멈추기 전 `verify.sh --quick`).
+- 훅(`.claude/hooks/`): `session_start.py`(지금 상황 알림), `zone_guard.py`(Edit/Write 구역 판정), `bash_guard.py`(마이그레이션 삭제·.env 읽기·develop/main push 차단). Stop 훅(멈추기 전 verify)은 없앰(ADR 0043).
 - 스킬(`.claude/skills/`): `skeleton`, `verify`, `contract-change`, `spec-sync`, `pr-write`, `review-pr`. 에이전트: `reviewer`(PR 전 셀프 리뷰).
 - 아직 판단이 안 된 자리는 코드의 `TODO(judgment)`와 `docs/specs/judgment-backlog.md`(J-01~J-20)에 모여 있다.

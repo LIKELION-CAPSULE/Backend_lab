@@ -10,7 +10,7 @@ description: 지금 세션의 작업 맥락으로 PR 본문을 쓰고 PR을 연�
 ## 절차
 1. 검증. PR CI가 없으므로(ADR 0021 · 0023) 여기가 머지 전 마지막 검사다. 실패하면 PR을 만들지 않고 고친다.
    - 공용(`common`, gradle, yml) · 계약(`*/api/**`) · 마이그레이션 · 여러 모듈을 바꿨으면 `scripts/verify.sh` (full, E2E 포함)
-   - 내 모듈 안만 바꿨으면 `scripts/verify.sh --quick` (Stop 훅이 이미 돌렸으면 그 결과로 갈음)
+   - 내 모듈 안만 바꿨으면 `scripts/verify.sh --quick`
    - PR 직전에 `git rebase origin/develop` 후 검증한다. 합친 결과를 보는 CI가 없어서, rebase로 최신 develop 위에서 확인한다
    - `--quick`만 돌렸으면 마이그레이션 불변 검사를 따로: `python3 .harness/zones.py frozen-migrations` (full에는 들어 있음)
 2. reviewer 서브에이전트로 셀프 리뷰. '반드시 고칠 것'이 있으면 고치고 다시 1.
