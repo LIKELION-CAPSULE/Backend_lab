@@ -434,4 +434,145 @@ class RecordApiTest {
     ResultActions records(String query) throws Exception {
         return mvc.perform(get("/api/records?" + query).with(jwt().jwt(j -> j.subject(String.valueOf(userId)))));
     }
+
+    ResultActions connections(String query) throws Exception {
+        return mvc.perform(get("/api/connections?" + query).with(jwt().jwt(j -> j.subject(String.valueOf(userId)))));
+    }
+
+    // ---- 짧은 연결 (api.md 37 '짧은 연결'): 60초 미만은 횟수 · 함께한 날 · 목록에서 빠지고 시간 합계에는 들어간다
+
+    @Test
+    void shortConnectionsCountOnlyInTimeTotals() throws Exception {
+        connection(1, "2026-11-04T10:00:00Z", 1200, 1000); // 11/4 셈
+        connection(1, "2026-11-04T11:00:00Z", 0, 0); // 바로 끊은 0초: 안 셈
+        connection(1, "2026-11-05T10:00:00Z", 59, 50); // 11/5엔 짧은 연결뿐 → 함께한 날 아님
+        long sixty = connection(1, "2026-11-06T10:00:00Z", 60, 60); // 60초는 셈 (경계)
+        connection(1, "2026-11-07T10:00:00Z", 30, 30); // 가장 최근이지만 짧아서 recent 자리를 차지하지 않음
+
+        records("range=WEEK&date=2026-11-04")
+                .andExpect(jsonPath("$.data.connectionCount").value(2))
+                .andExpect(jsonPath("$.data.connectedDays").value(2))
+                .andExpect(jsonPath("$.data.totalConnectedSeconds").value(1349))
+                .andExpect(jsonPath("$.data.buckets[2].connectionCount").value(1))
+                .andExpect(jsonPath("$.data.buckets[2].connectedSeconds").value(1200))
+                .andExpect(jsonPath("$.data.buckets[3].connectionCount").value(0))
+                .andExpect(jsonPath("$.data.buckets[3].connectedSeconds").value(59))
+                .andExpect(jsonPath("$.data.mates[0].connectionCount").value(2))
+                .andExpect(jsonPath("$.data.recent", hasSize(2)))
+                .andExpect(jsonPath("$.data.recent[0].connectionId").value(sixty));
+        records("range=DAY&date=2026-11-05")
+                .andExpect(jsonPath("$.data.connectionCount").value(0))
+                .andExpect(jsonPath("$.data.recent", hasSize(0)));
+
+        myMates()
+                .andExpect(jsonPath("$.data.mates[0].connectionCount").value(2))
+                .andExpect(jsonPath("$.data.mates[0].totalConnectedSeconds").value(1349))
+                .andExpect(jsonPath("$.data.mates[0].recent", hasSize(2)))
+                .andExpect(jsonPath("$.data.mates[0].recent[0].connectionId").value(sixty));
+    }
+
+    /** 짧은 연결만 있는 메이트도 37 목록에는 나온다 (횟수 0) */
+    @Test
+    void mateWithOnlyShortConnectionsStaysWithZeroCount() throws Exception {
+        connection(2, "2026-11-04T10:00:00Z", 10, 10);
+        myMates()
+                .andExpect(jsonPath("$.data.mates", hasSize(1)))
+                .andExpect(jsonPath("$.data.mates[0].connectionCount").value(0))
+                .andExpect(jsonPath("$.data.mates[0].totalConnectedSeconds").value(10))
+                .andExpect(jsonPath("$.data.mates[0].recent", hasSize(0)));
+    }
+
+    // ---- 54 끝난 연결 목록
+
+    @Test
+    void connectionListPagesNewestStartFirst() throws Exception {
+        long a = connection(1, "2026-11-01T10:00:00Z", 600, 500);
+        long b = connection(2, "2026-11-02T10:00:00Z", 600, 500);
+        long c = connection(1, "2026-11-03T10:00:00Z", 600, 500);
+        long d = connection(1, "2026-11-04T10:00:00Z", 600, 500);
+        long e = connection(2, "2026-11-05T10:00:00Z", 900, 800);
+        connection(1, "2026-11-06T10:00:00Z", 59, 59); // 짧은 연결: 빠짐
+        cancelled(1, "2026-11-07T10:00:00Z"); // 취소: 빠짐
+        jdbc.update("INSERT INTO connections (user_id, character_id, started_at) VALUES (?, 1, now())", userId);
+        connectionOf(newUser(), 1, "2026-11-08T10:00:00Z", 9999, 9999); // 남의 연결
+
+        String first = read(connections("size=2")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.connections[*].connectionId", contains((int) e, (int) d)))
+                .andExpect(jsonPath("$.data.connections[0].mateId").value(2))
+                .andExpect(jsonPath("$.data.connections[0].mateName").value("도윤"))
+                .andExpect(jsonPath("$.data.connections[0].startedAt").value("2026-11-05T10:00:00Z"))
+                .andExpect(jsonPath("$.data.connections[0].endedAt").value("2026-11-05T11:00:00Z"))
+                .andExpect(jsonPath("$.data.connections[0].connectedSeconds").value(900))
+                .andExpect(jsonPath("$.data.connections[0].presentSeconds").value(800)));
+        String second = read(connections("size=2&cursor=" + first)
+                .andExpect(jsonPath("$.data.connections[*].connectionId", contains((int) c, (int) b))));
+        connections("size=2&cursor=" + second)
+                .andExpect(jsonPath("$.data.connections[*].connectionId", contains((int) a)))
+                .andExpect(jsonPath("$.data.nextCursor").value(nullValue()));
+        // 기본 20개: 한 번에 다
+        connections("")
+                .andExpect(jsonPath("$.data.connections", hasSize(5)))
+                .andExpect(jsonPath("$.data.nextCursor").value(nullValue()));
+        // 메이트 조건 (내 메이트 「목록으로 보기」)
+        connections("mateId=2").andExpect(jsonPath("$.data.connections[*].connectionId", contains((int) e, (int) b)));
+        connections("mateId=99").andExpect(jsonPath("$.data.connections", hasSize(0)));
+    }
+
+    @Test
+    void connectionListByDayUsesMidnightAndRange() throws Exception {
+        connection(1, "2026-11-03T14:59:00Z", 600, 500); // KST 11/3 23:59 → 11/3
+        long early = connection(1, "2026-11-03T15:00:00Z", 600, 500); // KST 11/4 00:00 → 11/4
+        long late = connection(2, "2026-11-04T14:59:00Z", 600, 500); // KST 11/4 23:59 → 11/4
+        long next = connection(1, "2026-11-04T15:00:00Z", 600, 500); // KST 11/5 00:00 → 11/5
+
+        connections("date=2026-11-04")
+                .andExpect(jsonPath("$.data.connections[*].connectionId", contains((int) late, (int) early)));
+        connections("from=2026-11-04&to=2026-11-05")
+                .andExpect(
+                        jsonPath("$.data.connections[*].connectionId", contains((int) next, (int) late, (int) early)));
+        connections("from=2026-11-05").andExpect(jsonPath("$.data.connections[*].connectionId", contains((int) next)));
+        connections("to=2026-11-03").andExpect(jsonPath("$.data.connections", hasSize(1)));
+        connections("date=2026-11-04&mateId=1")
+                .andExpect(jsonPath("$.data.connections[*].connectionId", contains((int) early)));
+    }
+
+    /** 시작 시각이 같으면 id 큰 순, 페이지 경계에서 빠지거나 겹치지 않는다 */
+    @Test
+    void connectionListTieBreaksById() throws Exception {
+        long one = connection(1, "2026-11-04T10:00:00Z", 600, 500);
+        long two = connection(2, "2026-11-04T10:00:00Z", 600, 500);
+        String cursor = read(connections("size=1")
+                .andExpect(jsonPath("$.data.connections[0].connectionId").value(two)));
+        connections("size=1&cursor=" + cursor)
+                .andExpect(jsonPath("$.data.connections[0].connectionId").value(one))
+                .andExpect(jsonPath("$.data.nextCursor").value(nullValue()));
+    }
+
+    @Test
+    void connectionListRejectsBadQuery() throws Exception {
+        for (String q : List.of(
+                "date=2026-11-04&from=2026-11-01",
+                "from=2026-11-05&to=2026-11-04",
+                "date=2026-13-01",
+                "size=0",
+                "size=51",
+                "size=x",
+                "cursor=not-a-cursor",
+                "cursor=" + java.util.Base64.getUrlEncoder().encodeToString("x|1".getBytes()),
+                "mateId=x")) {
+            connections(q)
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
+        }
+        mvc.perform(get("/api/connections")).andExpect(status().isUnauthorized());
+    }
+
+    /** 응답의 nextCursor (다음 요청에 그대로) */
+    static String read(ResultActions result) throws Exception {
+        String next = com.jayway.jsonpath.JsonPath.read(
+                result.andReturn().getResponse().getContentAsString(), "$.data.nextCursor");
+        if (next == null) throw new AssertionError("nextCursor가 있어야 함");
+        return next;
+    }
 }

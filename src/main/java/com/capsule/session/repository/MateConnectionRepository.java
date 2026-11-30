@@ -77,22 +77,45 @@ public interface MateConnectionRepository extends JpaRepository<MateConnection, 
             + " and s.id <> :id and (s.endType is null or s.endType <> 'CANCELLED')")
     boolean metBefore(long userId, long characterId, long id);
 
-    /** 내 메이트 (api.md 37): 끝난 연결을 메이트별로 모은 값, 마지막 연결 시작이 최근인 순. 취소한 연결은 빼고 */
+    /**
+     * 내 메이트 (api.md 37): 끝난 연결을 메이트별로 모은 값, 마지막 연결 시작이 최근인 순. 취소한 연결은 빼고.
+     * 연결 수는 연결 시간 minSeconds 이상만 센다(짧은 연결 제외), 시간 합계는 전부
+     */
     @Query("select s.characterId as mateId, min(s.startedAt) as firstMetAt, max(s.startedAt) as lastConnectedAt,"
-            + " count(s) as connectionCount, coalesce(sum(s.presentSeconds), 0) as presentSeconds,"
+            + " sum(case when s.connectedSeconds >= :minSeconds then 1L else 0L end) as connectionCount,"
+            + " coalesce(sum(s.presentSeconds), 0) as presentSeconds,"
             + " coalesce(sum(s.connectedSeconds), 0) as connectedSeconds"
             + " from MateConnection s where s.userId = :userId and s.endedAt is not null and s.endType <> 'CANCELLED'"
             + " group by s.characterId order by max(s.startedAt) desc, s.characterId")
-    List<MateTotals> mateTotals(long userId);
+    List<MateTotals> mateTotals(long userId, int minSeconds);
 
-    /** 내 메이트 recent (api.md 37): 이 메이트와 최근 끝난 연결 5개. 취소한 연결은 빼고 */
-    List<MateConnection> findTop5ByUserIdAndCharacterIdAndEndedAtIsNotNullAndEndTypeNotOrderByEndedAtDescIdDesc(
-            long userId, long characterId, String cancelled);
+    /** 내 메이트 recent (api.md 37): 이 메이트와 최근 끝난 연결 limit개. 취소한 연결 · 짧은 연결은 빼고 */
+    @Query("select s from MateConnection s where s.userId = :userId and s.characterId = :characterId"
+            + " and s.endedAt is not null and s.endType <> 'CANCELLED' and s.connectedSeconds >= :minSeconds"
+            + " order by s.endedAt desc, s.id desc")
+    List<MateConnection> recentEnded(
+            long userId, long characterId, int minSeconds, org.springframework.data.domain.Limit limit);
 
-    default List<MateConnection> recentEnded(long userId, long characterId) {
-        return findTop5ByUserIdAndCharacterIdAndEndedAtIsNotNullAndEndTypeNotOrderByEndedAtDescIdDesc(
-                userId, characterId, MateConnection.CANCELLED);
-    }
+    /**
+     * 끝난 연결 목록 (api.md 54): 시작 시각 최신순 키셋 페이지. [from, to)에 시작, (beforeStartedAt, beforeId)보다 앞.
+     * 메이트 조건이 없으면 allMates = true (null 파라미터 대신, 타입을 못 정하는 일이 없게)
+     */
+    @Query("select s from MateConnection s where s.userId = :userId and s.endedAt is not null"
+            + " and s.endType <> 'CANCELLED' and s.connectedSeconds >= :minSeconds"
+            + " and (:allMates = true or s.characterId = :mateId)"
+            + " and s.startedAt >= :from and s.startedAt < :to"
+            + " and (s.startedAt < :beforeStartedAt or (s.startedAt = :beforeStartedAt and s.id < :beforeId))"
+            + " order by s.startedAt desc, s.id desc")
+    List<MateConnection> endedPage(
+            long userId,
+            int minSeconds,
+            boolean allMates,
+            long mateId,
+            Instant from,
+            Instant to,
+            Instant beforeStartedAt,
+            long beforeId,
+            org.springframework.data.domain.Limit limit);
 
     /** 내 기록 (api.md 38): 이 기간에 시작한 끝난 연결. 취소한 연결은 빼고 */
     @Query("select s from MateConnection s where s.userId = :userId and s.endedAt is not null"
