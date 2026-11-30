@@ -147,6 +147,10 @@
 --   - character_profiles.episodes 항목에 tone(그 장면의 말투) · lore(그 장면의 로어북) · talks(그 장면의 말할거리)
 --     · dialogues(그 장면의 대화 예시) 추가 (jsonb라 구조 변경 없음)
 --   - 메이트 구조는 로어북을 한 턴에 최대 3장 넣는다 (옛 구조는 2장 그대로)
+--
+-- 2026-11-30 변경 (메이트 답장은 사용자 얘기를 이어 감, ADR 0042. jsonb · 주석만, 구조 변경 없음)
+--   - character_profiles.episodes 항목: samples · dialogues · talks 대신 topics(할 말 없을 때 꺼내는 소재 한 줄씩)
+--   - character_profiles.samples · mate, character_lines TODAY: 읽는 코드 없음 (컬럼 · 행 지우기는 운영 배포 뒤 새 마이그레이션)
 -- =====================================================================
 
 BEGIN;
@@ -792,10 +796,10 @@ CREATE TABLE character_profiles (
     stage_tones          jsonb       NOT NULL DEFAULT '{}',  -- 관계 단계 → 그 단계의 관계 설명 (거리감 · 호칭 · 챙김 수위, ADR 0022 결정 19)
     study_style          text        NOT NULL,           -- 옛 칸 (스터디 시절 답 길이 지시, 읽는 프롬프트 없음. 지우기는 확정 필요)
     break_style          text        NOT NULL,           -- 옛 칸 (위와 같음)
-    samples              jsonb       NOT NULL DEFAULT '[]',  -- 관계 단계별 말투 샘플 [{"minStage", "user", "reply"}] (ADR 0022 결정 19)
+    samples              jsonb       NOT NULL DEFAULT '[]',  -- 옛 칸 (관계 단계별 말투 샘플. 2026-11-30부터 읽는 코드 없음, ADR 0042)
     lore                 jsonb       NOT NULL DEFAULT '[]',  -- 로어북 [{"title", "keys": [...], "text"}]. 방금 주고받은 말에 keys 중 하나가 있으면 그 카드만 답장 프롬프트에 (옛 구조 2장 · 메이트 구조 3장). 설정도, 그 상황에서만 필요한 규칙도 같은 모양 (ADR 0040)
-    episodes             jsonb       NOT NULL DEFAULT '[]',  -- 에피소드(장면) [{"code", "title", "prompt", "unlockStage", "tone", "samples", "dialogues", "lore", "talks"}]. 있으면 답장이 메이트 구조로 돈다 (ADR 0037 · 0039 · 0040)
-    mate                 jsonb       NOT NULL DEFAULT '{}',  -- 메이트가 먼저 꺼내는 얘기 중 장면에 묶이지 않는 것 {"talks": [{"title", "line", "notes", "fromStage"}], "story": [같은 모양, 순서대로]} (ADR 0040)
+    episodes             jsonb       NOT NULL DEFAULT '[]',  -- 에피소드(장면) [{"code", "title", "prompt", "unlockStage", "tone", "lore", "topics": ["할 말 없을 때 꺼내는 소재", ...], "background", "outfit", "place", "summary", "sampleLine"}]. 있으면 답장이 메이트 구조로 돈다 (ADR 0037 · 0039 · 0040 · 0042)
+    mate                 jsonb       NOT NULL DEFAULT '{}',  -- 옛 칸 (장면 밖 말할거리 · 이어지는 이야기. 2026-11-30부터 읽는 코드 없음, ADR 0042)
     content_version      integer     NOT NULL DEFAULT 0,     -- 불러온 profile.yml의 version. 파일 쪽이 더 높으면 앱 시작 때 파일로 다시 불러온다 (lab_edited_at이 있으면 안 덮음)
     lab_edited_at        timestamptz,                        -- 실험실에서 마지막으로 고친 때. NULL이면 파일 값 그대로. 파일 값으로 바꾸면(reseed) NULL
     updated_at           timestamptz NOT NULL DEFAULT now()
@@ -803,7 +807,7 @@ CREATE TABLE character_profiles (
 
 -- 상황별 미리 쓴 대사: 같은 상황이면 sort 순서대로 돌려 쓴다
 --   situation: GREETING · AWAY · AWAY_2 · AWAY_3 · RETURN · IDLE · REPLY_FALLBACK · CLOSING
---              · TODAY(캐릭터의 오늘 근황, sort = 요일 월 0 ~ 일 6). 옛 BREAK · BREAK_END · 동작 · GIVE_UP 행은 쓰이지 않음
+--              옛 TODAY(오늘 근황, 2026-11-30부터 안 읽음) · BREAK · BREAK_END · 동작 · GIVE_UP 행은 쓰이지 않음
 CREATE TABLE character_lines (
     id           bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     character_id bigint NOT NULL REFERENCES character_profiles (character_id) ON DELETE CASCADE,
