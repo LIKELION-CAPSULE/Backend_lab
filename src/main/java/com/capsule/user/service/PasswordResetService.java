@@ -1,8 +1,6 @@
 package com.capsule.user.service;
 
 import com.capsule.common.error.ApiException;
-import com.capsule.common.error.CommonErrorCode;
-import com.capsule.common.ratelimit.RateLimiter;
 import com.capsule.user.client.EmailSender;
 import com.capsule.user.domain.User;
 import com.capsule.user.domain.UserErrorCode;
@@ -37,7 +35,8 @@ public class PasswordResetService {
 
     private final UserRepository users;
     private final StringRedisTemplate redis;
-    private final RateLimiter rateLimiter;
+    private final MailLimits mailLimits;
+    private final LoginGuard loginGuard;
     private final PasswordEncoder passwordEncoder;
     private final EmailSender emailSender;
     private final TokenService tokens;
@@ -48,7 +47,8 @@ public class PasswordResetService {
     public PasswordResetService(
             UserRepository users,
             StringRedisTemplate redis,
-            RateLimiter rateLimiter,
+            MailLimits mailLimits,
+            LoginGuard loginGuard,
             PasswordEncoder passwordEncoder,
             EmailSender emailSender,
             TokenService tokens,
@@ -56,7 +56,8 @@ public class PasswordResetService {
             @Value("${capsule.frontend.url:http://localhost:3000}") String frontendUrl) {
         this.users = users;
         this.redis = redis;
-        this.rateLimiter = rateLimiter;
+        this.mailLimits = mailLimits;
+        this.loginGuard = loginGuard;
         this.passwordEncoder = passwordEncoder;
         this.emailSender = emailSender;
         this.tokens = tokens;
@@ -67,17 +68,14 @@ public class PasswordResetService {
 
     /**
      * 비밀번호가 있는 활성 계정이면 링크를 보낸다. 없는 이메일 · 카카오 전용 · 탈퇴 계정도 같은 결과(아무 일 없음)라
-     * 응답으로 가입 여부를 알 수 없다 (api.md 25)
+     * 응답으로 가입 여부를 알 수 없다 (api.md 25). 요청 제한도 가입 여부와 상관없이 같다 ({@link MailLimits})
      */
-    public void requestReset(String rawEmail) {
+    public void requestReset(String rawEmail, String address) {
         String email = AuthService.normalize(rawEmail);
         if (!AuthService.isEmail(email)) {
             throw new ApiException(UserErrorCode.INVALID_EMAIL);
         }
-        String rateKey = "rl:password-reset:" + email;
-        if (!rateLimiter.tryAcquire(rateKey, 1, Duration.ofMinutes(1))) {
-            throw new ApiException(CommonErrorCode.TOO_MANY_REQUESTS);
-        }
+        mailLimits.passwordReset(email, address);
         Optional<User> user = users.findByEmail(email).filter(u -> u.isActive() && u.passwordHash() != null);
         if (user.isEmpty()) {
             return;
@@ -123,7 +121,7 @@ public class PasswordResetService {
             @Override
             public void afterCommit() {
                 redis.delete(userTokenKey(id));
-                redis.delete(AuthService.loginLockKeys(email));
+                loginGuard.unlock(AuthService.normalize(email));
                 tokens.revokeAll(id);
             }
 

@@ -10,6 +10,7 @@ import com.capsule.user.api.ActiveSessionLookup;
 import com.capsule.user.client.FakeEmailSender;
 import com.jayway.jsonpath.JsonPath;
 import java.util.UUID;
+import java.util.concurrent.ThreadLocalRandom;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -47,8 +48,26 @@ abstract class UserApiTestSupport {
         return "u" + UUID.randomUUID().toString().substring(0, 12) + "@example.com";
     }
 
+    /**
+     * 이 테스트의 접속 주소. 로그인 · 메일 요청 제한이 접속 주소마다 걸려서(api.md 2 · 5 · 25), 테스트끼리 한도를 나눠 쓰지 않게
+     * 테스트(인스턴스)마다 다른 주소로 보낸다
+     */
+    final String clientAddress = "10.%d.%d.%d"
+            .formatted(
+                    ThreadLocalRandom.current().nextInt(256),
+                    ThreadLocalRandom.current().nextInt(256),
+                    ThreadLocalRandom.current().nextInt(1, 255));
+
     ResultActions postJson(String url, String body) throws Exception {
-        return mvc.perform(post(url).contentType(MediaType.APPLICATION_JSON).content(body));
+        return postJsonFrom(clientAddress, url, body);
+    }
+
+    ResultActions postJsonFrom(String address, String url, String body) throws Exception {
+        return mvc.perform(
+                post(url).contentType(MediaType.APPLICATION_JSON).content(body).with(r -> {
+                    r.setRemoteAddr(address);
+                    return r;
+                }));
     }
 
     String verificationToken(String email) throws Exception {
