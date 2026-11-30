@@ -126,6 +126,35 @@ public final class PromptVars {
         return nickname == null || nickname.isBlank() ? "너" : nickname;
     }
 
+    private static final java.util.regex.Pattern SUBJECT = java.util.regex.Pattern.compile("사용자(은|는|이|가|을|를|과|와)?");
+
+    /**
+     * 기억 · 로어북 문장의 주어 '사용자'를 상대 이름으로 (ADR 0052). 바로 붙은 조사는 이름의 받침에 맞춘다:
+     * "사용자는 고2" → "민수는 고2" · "채린은 고2". 그 밖의 조사(의 · 도 · 한테)는 그대로 이어 붙인다
+     */
+    public static String subject(String text, String name) {
+        boolean closed = batchim(name);
+        return SUBJECT.matcher(text).replaceAll(m -> {
+            String p = m.group(1) == null ? "" : m.group(1);
+            String fixed = switch (p) {
+                case "은", "는" -> closed ? "은" : "는";
+                case "이", "가" -> closed ? "이" : "가";
+                case "을", "를" -> closed ? "을" : "를";
+                case "과", "와" -> closed ? "과" : "와";
+                default -> p;
+            };
+            return java.util.regex.Matcher.quoteReplacement(name + fixed);
+        });
+    }
+
+    /** 끝 글자에 받침이 있는지. 한글이 아니면(영문 · 숫자 닉네임) 없는 것으로 */
+    // ponytail: 영문 닉네임("Kim")의 받침은 못 잰다. 거슬리면 끝 글자의 발음표를 둔다
+    static boolean batchim(String name) {
+        if (name == null || name.isEmpty()) return false;
+        char last = name.charAt(name.length() - 1);
+        return last >= 0xAC00 && last <= 0xD7A3 && (last - 0xAC00) % 28 != 0;
+    }
+
     /** 요약·평가용 대화록: "사용자: …" / "채린: …" */
     public static String transcript(List<ChatLine> lines, String characterName) {
         return transcript(lines, "사용자", characterName).strip();

@@ -88,26 +88,19 @@ for i in $(seq 1 120); do
 done
 curl -sf -o /dev/null "$BASE/internal/llm-lab/api/characters/1/content" || { echo "서버 준비 시간 초과. $LOG 확인" >&2; exit 1; }
 
-# --- 메이트 id: 로그인 화면 메이트 목록에서 이름으로 (profile.yml의 characterName) ---
-MATES="$(curl -sf "$BASE/api/login-mates")"
+# --- 메이트 id: 실험실 설정 출처(code)로 id 1~20을 훑는다 (로그인 메이트 목록(/api/login-mates)은 coming_soon 메이트가 빠진다) ---
 declare -A RUN
 for code in "${CODES[@]}"; do
-  # 이름은 python이 profile.yml에서 직접 읽는다 (한글을 셸 인자로 넘기면 Windows에서 깨진다)
-  read -r id name < <(printf '%s' "$MATES" | PYTHONIOENCODING=utf-8 python3 -c '
-import json, re, sys
-code = sys.argv[1]
-yml = open(f"src/main/resources/characters/{code}/profile.yml", encoding="utf-8").read()
-name = re.search(r"^characterName:\s*([^#\n]+)", yml, re.M).group(1).strip()
-mates = json.load(sys.stdin)["data"]["mates"]
-hit = [m for m in mates if m["name"] == name]
-names = [m["name"] for m in mates]
-if not hit:
-    sys.exit(f"로그인 메이트 목록에 {name}({code})이 없음: {names}")
-print(hit[0]["id"], name)' "$code")
+  id=""
+  for i in $(seq 1 20); do
+    found="$(curl -sf "$BASE/internal/llm-lab/api/characters/$i/content/source" | python3 -c "import json,sys; print(json.load(sys.stdin)['code'])" 2>/dev/null || true)"
+    if [ "$found" = "$code" ]; then id="$i"; break; fi
+  done
+  [ -n "$id" ] || { echo "캐릭터 id 1~20에 설정 code '$code'가 없음 (characters 행 · profile.yml characterName 확인)" >&2; exit 1; }
   run_id="$(curl -sf -X POST "$BASE/internal/llm-lab/api/characters/$id/quality?repeats=1&judge=true" \
     -H 'Content-Type: application/json' -d "{\"provider\":\"$CAPSULE_LLM_PROVIDER\"}" | python3 -c "import json,sys; print(json.load(sys.stdin)['id'])")"
   RUN[$code]="$run_id"
-  echo "  $code($name, id $id) → 품질 실행 $run_id"
+  echo "  $code(id $id) → 품질 실행 $run_id"
 done
 
 # --- 끝날 때까지 (10초마다) ---

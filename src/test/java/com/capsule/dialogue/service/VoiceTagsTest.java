@@ -78,7 +78,10 @@ class VoiceTagsTest {
     @Test
     void theFormatHasAVoiceLineOnlyForMatesWithTags() {
         String with = MateScene.format(mate(VOICE));
-        assertThat(with).contains("voice:", "- [whispers]: 조용히", "- [excited]\n", "sound:", "- [chuckles]: 살짝 웃을 때");
+        // 태그 이름만, when은 안 나간다 (ADR 0052)
+        assertThat(with)
+                .contains("voice:", "- [whispers]\n", "- [excited]\n", "sound:", "- [chuckles]")
+                .doesNotContain("조용히", "살짝 웃을 때");
         String without = MateScene.format(mate(Voice.NONE));
         assertThat(without).doesNotContain("voice:", "sound:");
     }
@@ -86,7 +89,7 @@ class VoiceTagsTest {
     @Test
     void theSchemaLimitsExpressionVoiceAndSoundToTheListsInGenerationOrder() {
         // 구조화 출력 (ADR 0050): 목록 밖은 공급자가 막는다. 목소리가 말보다, 말이 지문보다 먼저 만들어진다
-        tools.jackson.databind.JsonNode s = MateScene.schema(mate(VOICE));
+        tools.jackson.databind.JsonNode s = MateScene.schema(mate(VOICE), true);
         assertThat(s.path("properties").propertyNames())
                 .containsExactly("expression", "voice", "sound", "line", "narration");
         assertThat(s.path("required").valueStream().map(v -> v.asString()).toList())
@@ -113,9 +116,17 @@ class VoiceTagsTest {
                         .map(v -> v.asString())
                         .toList())
                 .containsExactly("", "[chuckles]");
-        // 태그가 없는 메이트는 목소리 칸이 없다
-        assertThat(MateScene.schema(mate(Voice.NONE)).path("properties").propertyNames())
+        // 태그가 없는 메이트는 목소리 칸이 없다. 지문을 안 쓰는 턴도 칸 순서는 같다 (빈 값만 허용, ADR 0052)
+        assertThat(MateScene.schema(mate(Voice.NONE), true).path("properties").propertyNames())
                 .containsExactly("expression", "line", "narration");
+        assertThat(MateScene.schema(mate(VOICE), false).path("properties").propertyNames())
+                .containsExactly("expression", "voice", "sound", "line", "narration");
+        assertThat(MateScene.schema(mate(VOICE), false)
+                        .path("required")
+                        .valueStream()
+                        .map(v -> v.asString())
+                        .toList())
+                .containsExactly("expression", "voice", "sound", "line", "narration");
     }
 
     @Test

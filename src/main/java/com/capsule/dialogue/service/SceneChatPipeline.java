@@ -62,7 +62,7 @@ public class SceneChatPipeline implements ChatPipeline {
         // 메이트 구조 (ADR 0037): 답장 전 LLM 없이 코드가 기억 · 로어북을 고른다
         PromptVersion system = prompts.resolve(PromptKey.MATE_SYSTEM, characterId, in.pinnedPrompts());
         DialogueProperties now = props.current(); // 운영 설정: 실험실에서 바꾸면 다음 답장부터
-        String card = MateScene.card(c, in, ctx.sessionId());
+        String card = MateScene.card(c, in);
         // 고정 블록만 시스템에 (캐시). 상황 카드는 이번 사용자 말 앞에: 시스템 블록 뒤에 두면 매 턴 바뀌어 그 뒤 대화가 캐시되지 않았다 (ADR 0047)
         List<Llm.SystemBlock> blocks = List.of(
                 new Llm.SystemBlock(PromptService.render(system.getBody(), MateScene.systemVars(c, in.stage())), true));
@@ -70,14 +70,15 @@ public class SceneChatPipeline implements ChatPipeline {
                 new ArrayList<>(PromptVars.turns(in.history(), Math.max(MateScene.HISTORY, now.historyLines())));
         PromptVars.cacheHistory(messages);
         messages.add(new Llm.ChatTurn("user", card + "\n\n" + in.userMessage()));
-        // 구조화 출력 (ADR 0050): 표정 · 말투 · 소리는 이 메이트 목록 안에서만 (공급자가 막음)
+        // 구조화 출력 (ADR 0050): 표정 · 말투 · 소리는 이 메이트 목록 안에서만 (공급자가 막음).
+        // 지문은 코드가 정한 턴에만 (ADR 0052): 다른 턴은 스키마가 지문 칸을 빈 값으로 막아 답에 지문이 없다 (aside · narration null)
         Llm.Result r = llm.complete(
                 LlmPurpose.CHAT,
                 blocks,
                 messages,
                 ctx.withPrompts(List.of(system.getId())),
                 onText,
-                MateScene.schema(c));
+                MateScene.schema(c, MateScene.narrate(in.history())));
 
         // 표정 · 지문 · 말: 말은 말풍선, 지문은 그 위에, 표정은 답이 고른 것 (없거나 목록 밖이면 null = 얼굴 그대로)
         MateScene.Reply parsed = MateScene.reply(r); // 구조화 출력을 못 하는 공급자면 세 줄 글로 읽는다

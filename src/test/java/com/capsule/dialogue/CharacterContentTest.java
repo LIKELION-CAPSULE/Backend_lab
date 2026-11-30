@@ -64,9 +64,10 @@ class CharacterContentTest {
         assertThat(c.expressions()).containsExactly("삐짐", "행복", "경멸", "하품", "화남", "웃음", "수줍음", "집중");
         assertThat(c.expressionGuide()).containsKeys("웃음", "수줍음"); // 결정 모델 보기 설명이 DB까지 간다
         assertThat(c.episodes()).hasSize(5);
-        // 목소리 태그 (ADR 0045): DB까지 가서 이름 → 태그로 찾힌다
-        assertThat(c.voice().delivery().size() + c.voice().sounds().size()).isBetween(30, 40);
-        assertThat(c.voice().pick("피식, 속삭임")).isEqualTo(new CharacterContent.Voice.Picked("[whispers]", "[chuckles]"));
+        // 목소리 태그 (ADR 0045): DB까지 가서 이름 → 태그로 찾힌다. 말투 8 · 소리 6 (ADR 0052)
+        assertThat(c.voice().delivery()).hasSize(8);
+        assertThat(c.voice().sounds()).hasSize(6);
+        assertThat(c.voice().pick("피식, 퉁명")).isEqualTo(new CharacterContent.Voice.Picked("[curtly]", "[chuckles]"));
         assertThat(contents.find(2).orElseThrow().code()).isEqualTo("dohyun");
     }
 
@@ -77,9 +78,9 @@ class CharacterContentTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"provider": "fake", "characterId": 1,
-                                 "raw": "표정: 웃음\\n목소리: 피식, 속삭임\\n지문: 고개를 든다.\\n말: 왔어?"}"""))
+                                 "raw": "표정: 웃음\\n목소리: 피식, 퉁명\\n지문: 고개를 든다.\\n말: 왔어?"}"""))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.tags").value("[chuckles] [whispers]"))
+                .andExpect(jsonPath("$.tags").value("[chuckles] [curtly]"))
                 .andExpect(jsonPath("$.sent").value("왔어?"))
                 .andExpect(jsonPath("$.audio").isNotEmpty())
                 .andExpect(jsonPath("$.error").doesNotExist());
@@ -90,7 +91,7 @@ class CharacterContentTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.error").value(org.hamcrest.Matchers.containsString("ELEVENLABS_API_KEY")));
         mvc.perform(get("/internal/llm-lab/api/voice/characters/1"))
-                .andExpect(jsonPath("$.delivery[0].name").value("속삭임"));
+                .andExpect(jsonPath("$.delivery[0].name").value("퉁명"));
     }
 
     @Test
