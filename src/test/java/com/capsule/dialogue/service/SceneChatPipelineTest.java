@@ -1,16 +1,13 @@
 package com.capsule.dialogue.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import com.capsule.dialogue.client.Llm;
-import com.capsule.dialogue.client.LlmJson;
 import com.capsule.dialogue.config.CharacterContentSeeder;
 import com.capsule.dialogue.dto.CharacterContent;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
-/** 답장 · 반응이 같이 쓰는 도우미: 고정 블록 변수, 반응 카드, 로어북 키, 답 글 꺼내기 (DB 없이, 채린 처음 값으로) */
+/** 답장 · 반응이 같이 쓰는 도우미: 고정 블록 변수, 반응 카드, 로어북 키 (DB 없이, 채린 처음 값으로). 답 읽기는 MateSceneTest */
 class SceneChatPipelineTest {
 
     static final CharacterContent CHAERIN = CharacterContentSeeder.load("chaerin", 1);
@@ -73,51 +70,9 @@ class SceneChatPipelineTest {
 
     @Test
     void expressionChoicesFollowTheListWithTheGuide() {
-        // 결정 모델 보기: 표정 목록 순서 그대로
+        // 실험실 메모(expressionGuide): 표정 목록 순서 그대로, 실험실 저장 사본에도 남는다
         assertThat(CHAERIN.expressionChoices().keySet()).containsExactlyElementsOf(CHAERIN.expressions());
         assertThat(CHAERIN.expressionChoices().get("수줍음")).contains("칭찬");
         assertThat(CHAERIN.withVersion(1).expressionGuide()).isEqualTo(CHAERIN.expressionGuide());
-    }
-
-    @Test
-    void replyLengthLine() {
-        // 공통 프롬프트(SIMPLE)의 답 길이 (운영 설정 reply-min-sentences ~ max)
-        assertThat(SceneChatPipeline.length(2, 4)).isEqualTo("2~4문장 안팎으로 답한다.");
-        assertThat(SceneChatPipeline.length(3, 3)).isEqualTo("3문장 안팎으로 답한다.");
-    }
-
-    @Test
-    void brokenReplyJsonGoesToTheFallbackLine() {
-        // 맨 글은 그대로 답장, 온전한 JSON은 꺼낸다
-        assertThat(SceneChatPipeline.replyJson(result("그 정도는 알아.", "end_turn"))).isNull();
-        assertThat(LlmJson.str(SceneChatPipeline.replyJson(result("{\"reply\":\"뭐.\",\"emotion\":\"기본\"}", "end_turn"))
-                        .path("reply")))
-                .isEqualTo("뭐.");
-        // 앞이 잘린 JSON · 토큰 한도로 잘린 답은 깨진 것 → 부르는 쪽이 대체 대사로
-        assertThatThrownBy(() -> SceneChatPipeline.replyJson(result("…됐어.\",\"emotion\":\"기본\"}", "end_turn")))
-                .isInstanceOf(IllegalStateException.class);
-        assertThatThrownBy(() -> SceneChatPipeline.replyJson(result("{\"reply\":\"그 정도는", "max_tokens")))
-                .isInstanceOf(IllegalStateException.class);
-        // 맨 글 속 낱말 "emotion"이나 { 로 시작하는 수식은 깨진 JSON이 아니다: 그대로 대사
-        assertThat(SceneChatPipeline.spoken(result("\"emotion\"은 감정이야. 외워.", "end_turn")))
-                .isEqualTo("\"emotion\"은 감정이야. 외워.");
-        assertThat(SceneChatPipeline.spoken(result("{1, 2}부터 봐. 그게 집합이야.", "end_turn")))
-                .isEqualTo("{1, 2}부터 봐. 그게 집합이야.");
-        assertThat(SceneChatPipeline.spoken(result("{\"reply\":\"뭐.\",\"emotion\":\"기본\"}", "end_turn")))
-                .isEqualTo("뭐.");
-        assertThatThrownBy(() -> SceneChatPipeline.spoken(result("  ", "end_turn")))
-                .isInstanceOf(IllegalStateException.class);
-    }
-
-    @Test
-    void replyWrittenAsTextBeforeTheEmotionJsonIsKept() {
-        String text = "그걸 이제 했어? …뭐, 하긴 했네.{\"emotion\":\"웃음\"}";
-        assertThat(SceneChatPipeline.replyText(text, LlmJson.objectIn(text))).isEqualTo("그걸 이제 했어? …뭐, 하긴 했네.");
-        String ok = "{\"reply\":\"왔냐.\",\"emotion\":\"기본\"}";
-        assertThat(SceneChatPipeline.replyText(ok, LlmJson.objectIn(ok))).isEqualTo("왔냐.");
-    }
-
-    static Llm.Result result(String text, String stopReason) {
-        return new Llm.Result(text, null, null, 0, stopReason, false);
     }
 }

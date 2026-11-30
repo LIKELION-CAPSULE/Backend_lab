@@ -13,8 +13,7 @@ import java.util.Map;
  * @param version 불러온 profile.yml의 version. 파일 쪽이 더 높으면 앱 시작 때 다시 불러온다 (실험실 저장은 바꾸지 않음)
  * @param bible 공통 페르소나 (누구 · 지금 상황 · 성격 · 말하는 법)
  * @param expressions 고를 수 있는 표정 (19 · 20 응답 emotion 값). 답의 표정 줄이 이 중 하나를 고른다, 밖이면 null (ADR 0044)
- * @param expressionGuide 표정 → 언제 쓰는지 (답 형식에 한 줄씩). 없으면 이름만
- * @param stageTones 관계 단계 → 그 단계의 관계 설명 (거리감 · 호칭 · 챙김 수위). 지금 에피소드에 tone이 있으면 그쪽이 이긴다
+ * @param expressionGuide 표정 → 언제 쓰는지 (실험실 메모. 답 형식에는 이름만 나간다, ADR 0053)
  * @param lore 로어북: 대화에 키워드가 나올 때만 답장에 넣는 카드 (설정 · 그 상황에서 하는 식). 실험실이 빼고 저장하면 빈 목록
  * @param episodes 에피소드(장면). 있으면 답장이 메이트 구조로 돈다 (ADR 0037)
  * @param voice 목소리 태그 (ADR 0045). 비어 있으면 답 형식에 '목소리:' 줄이 없다
@@ -29,7 +28,6 @@ public record CharacterContent(
         String safety,
         List<String> expressions,
         Map<String, String> expressionGuide,
-        Map<Integer, String> stageTones,
         List<Line> lines,
         Map<SignalType, ScoreRule> scores,
         Map<String, String> habits,
@@ -55,7 +53,6 @@ public record CharacterContent(
             String safety,
             List<String> expressions,
             Map<String, String> expressionGuide,
-            Map<Integer, String> stageTones,
             List<Line> lines,
             Map<SignalType, ScoreRule> scores,
             Map<String, String> habits,
@@ -71,7 +68,6 @@ public record CharacterContent(
                 safety,
                 expressions,
                 expressionGuide,
-                stageTones,
                 lines,
                 scores,
                 habits,
@@ -141,7 +137,6 @@ public record CharacterContent(
             String safety,
             List<String> expressions,
             Map<String, String> expressionGuide,
-            Map<Integer, String> stageTones,
             List<Line> lines,
             Map<SignalType, ScoreRule> scores,
             Map<String, String> habits,
@@ -156,7 +151,6 @@ public record CharacterContent(
                 safety,
                 expressions,
                 expressionGuide,
-                stageTones,
                 lines,
                 scores,
                 habits,
@@ -170,7 +164,7 @@ public record CharacterContent(
      *
      * @param prompt 답장 고정 블록의 '지금 장면'에 그대로 들어가는 글
      * @param unlockStage 이 친밀도 단계부터 열린다 (없으면 1, ADR 0039)
-     * @param tone 이 장면에서 상대를 대하는 법 (거리감 · 호칭). 없으면 친밀도 단계의 stageTones
+     * @param tone 이 장면에서 상대를 대하는 법 (거리감 · 호칭). 없으면 '보통' (친밀도 단계별 stageTones는 지움, ADR 0054)
      * @param lore 이 장면에서만 걸리는 로어북 카드
      * @param topics 할 말이 없을 때 메이트가 꺼내는 소재 한 줄씩 (말 걸기 · 대화가 끊길 때 하나를 랜덤으로, ADR 0042)
      * @param background 이 장면의 화면 배경 (content 배경 code). 있으면 이 배경으로 시작하고 답장으로 바꾸지 않는다 (ADR 0041)
@@ -279,7 +273,6 @@ public record CharacterContent(
                 safety,
                 expressions,
                 expressionGuide,
-                stageTones,
                 lines,
                 scores,
                 habits,
@@ -346,19 +339,13 @@ public record CharacterContent(
                 + "(?:이랑|에서|으로|한테|인데|이야|이지|이네|이요|까지|부터|처럼|보다|이|가|은|는|을|를|도|에|로|랑|하고|야|만)?(?!\\p{L})");
     }
 
-    /** 상대를 대하는 법: 지금 장면에 tone이 있으면 그것(ADR 0040), 없으면 지금 단계 이하 중 가장 높은 단계의 stageTones */
-    public String toneFor(int stage) {
-        if (episode() != null && episode().tone() != null && !episode().tone().isBlank())
-            return episode().tone().strip();
-        String best = null;
-        int bestStage = 0;
-        for (var e : stageTones.entrySet()) {
-            if (e.getKey() <= stage && e.getKey() > bestStage) {
-                best = e.getValue();
-                bestStage = e.getKey();
-            }
-        }
-        return best;
+    /** 상대를 대하는 법: 지금 장면의 tone (ADR 0040). 없으면 null (부르는 쪽이 '보통'으로) */
+    public String tone() {
+        return episode() != null
+                        && episode().tone() != null
+                        && !episode().tone().isBlank()
+                ? episode().tone().strip()
+                : null;
     }
 
     /** 이 상황 · 단계에서 쓸 대사 (순서대로). 지금 단계 이하 중 가장 높은 min_stage 묶음 */

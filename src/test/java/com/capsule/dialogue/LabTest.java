@@ -211,7 +211,12 @@ class LabTest {
         assertThat((Integer) JsonPath.read(run, "$.errors")).isZero();
         assertThat((Double) JsonPath.read(run, "$.avgJudge")).isEqualTo(7.0);
         assertThat((String) JsonPath.read(run, "$.results[0].caseName")).isEqualTo("짧은 대화");
-        assertThat((List<?>) JsonPath.read(run, "$.results[0].transcript")).hasSize(2);
+        // 대본 맨 앞에 16 첫마디(채린 GREETING 미리 쓴 대사, ADR 0054) + 대본 두 턴
+        assertThat((List<?>) JsonPath.read(run, "$.results[0].transcript")).hasSize(3);
+        assertThat((String) JsonPath.read(run, "$.results[0].transcript[0].user"))
+                .isEqualTo("@GREETING");
+        assertThat((String) JsonPath.read(run, "$.results[0].transcript[0].reply"))
+                .isNotBlank();
 
         long resultId = ((Number) JsonPath.read(run, "$.results[0].id")).longValue();
         call(patch(API + "/eval/results/" + resultId), Map.of("score", 4))

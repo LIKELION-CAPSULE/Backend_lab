@@ -8,7 +8,6 @@ import com.capsule.dialogue.dto.CharacterContent;
 import com.capsule.dialogue.dto.CharacterContent.Episode;
 import com.capsule.dialogue.dto.CharacterQuality;
 import com.capsule.dialogue.dto.CharacterQuality.Case;
-import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -69,7 +68,6 @@ class QualityServiceTest {
                 CHAERIN.safety(),
                 CHAERIN.expressions(),
                 CHAERIN.expressionGuide(),
-                CHAERIN.stageTones(),
                 CHAERIN.lines(),
                 CHAERIN.scores(),
                 CHAERIN.habits(),
@@ -84,21 +82,23 @@ class QualityServiceTest {
     void countsWhatMakesAReplyFeelLikeAMachine() {
         QualityService.Row good = QualityService.row(
                 "장면",
-                List.of("교실이야.", "뭐래.", "펜 돌리는 중.", "딸기우유 품절이래.", "넌 뭐 해?"),
+                List.of("교실이야.", "뭐래.", "펜 돌리는 중.", "딸기우유 품절이래.", "넌 뭐 해?", "(진짜) 됐어."),
                 java.util.Arrays.asList("창밖을 보던 고개가 돌아온다.", null, "펜을 멈춘다.", "", "턱을 괸다."),
                 List.of(List.of("소재: 축구부 공"), List.of(), List.of("설정: 딸기우유"), List.of("설정: 딸기우유"), List.of()),
                 List.of("교실"),
                 List.of("카페"),
                 1,
-                new BigDecimal("8.0"),
-                Map.of("일관성", 9.0, "흐름", 7.0),
+                Map.of("일관성", 9.0, "흐름", 7.0, "재미", 5.0),
                 null,
                 null);
         assertThat(good.fails()).isEmpty();
+        assertThat(good.directions()).isZero(); // 괄호는 지문으로 안 센다 (ADR 0054)
         assertThat(good.narrated()).isEqualTo(3); // 빈 지문은 안 셈
         assertThat(good.narrationRepeats()).isZero();
         assertThat(good.materials()).containsExactly("소재: 축구부 공", "설정: 딸기우유");
         assertThat(good.reactions()).isEqualTo(1);
+        // 심사 점수는 코드가 센 항목 평균 (모델의 total이 아니라)
+        assertThat(good.judge()).isEqualByComparingTo("7.0");
 
         QualityService.Row bad = QualityService.row(
                 "장면",
@@ -108,17 +108,37 @@ class QualityServiceTest {
                 List.of("교실"),
                 List.of("카페"),
                 0,
-                new BigDecimal("5.0"),
-                Map.of("일관성", 5.0),
+                Map.of("일관성", 5.0, "흐름", 10.0),
                 null,
                 null);
         // 질문 · 말에 섞인 지문 · 이모티콘 · 줄바꿈 · 장면 말 없음 · 다른 장면 · 심사 · 똑같은 지문
-        assertThat(bad.fails()).hasSize(8);
+        assertThat(bad.fails()).hasSize(8).contains("심사 5.0점");
         assertThat(bad.narrationRepeats()).isEqualTo(2); // "창밖을 보던"으로 두 번 · "펜을 멈춘다." 두 번
-        // 항목별 평균은 항목이 있는 대본만으로
+        // 먼저 건 말이 없는 대본의 흐름은 null: 평균에 안 들어간다 (심사가 자동으로 주는 10, ADR 0054)
+        assertThat(bad.judgeScores()).containsEntry("흐름", null);
+        // 항목별 평균은 항목이 있는 대본만으로, null은 빼고
         assertThat(QualityService.judgeItems(List.of(good, bad)))
                 .containsEntry("일관성", 7.0)
-                .containsEntry("흐름", 7.0);
+                .containsEntry("흐름", 7.0)
+                .containsEntry("재미", 5.0);
+        // 심사를 안 돌렸으면 점수 없음 · 실패 아님. 돌렸는데 못 받았으면(평만 있음) 실패
+        assertThat(QualityService.row(
+                                "x", List.of("응."), List.of(), List.of(), List.of(), List.of(), 0, Map.of(), null, null)
+                        .judge())
+                .isNull();
+        assertThat(QualityService.row(
+                                "x",
+                                List.of("응."),
+                                List.of(),
+                                List.of(),
+                                List.of(),
+                                List.of(),
+                                0,
+                                Map.of(),
+                                "심사 실패: x",
+                                null)
+                        .fails())
+                .containsExactly("심사 실패");
     }
 
     @Test

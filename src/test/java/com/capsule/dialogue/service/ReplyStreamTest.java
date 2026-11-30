@@ -4,39 +4,39 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import org.junit.jupiter.api.Test;
 
+/** 스트리밍 중인 구조화 출력(ADR 0050)에서 line 칸만. 옛 {"reply"} · 맨 글 형식은 읽지 않는다 (ADR 0054) */
 class ReplyStreamTest {
 
     @Test
-    void readsTheReplySoFarFromHalfFinishedJson() {
+    void readsTheLineSoFarFromHalfFinishedJson() {
         assertThat(ReplyStream.partial("")).isNull();
-        assertThat(ReplyStream.partial("{\"re")).isNull(); // 키가 아직 다 안 옴
-        assertThat(ReplyStream.partial("{\"reply\": \"")).isEmpty();
-        assertThat(ReplyStream.partial("{\"reply\": \"알지. 그리핀")).isEqualTo("알지. 그리핀");
-        assertThat(ReplyStream.partial("{\"reply\":\"알지.\",\"emotion\":\"경")).isEqualTo("알지.");
-        // 감정이 먼저 와도 된다
-        assertThat(ReplyStream.partial("{\"emotion\":\"경멸\",\"reply\":\"흥")).isEqualTo("흥");
-        assertThat(ReplyStream.partial("{\"emotion\":\"경멸\"")).isNull();
+        assertThat(ReplyStream.partial("{\"li")).isNull(); // 키가 아직 다 안 옴
+        assertThat(ReplyStream.partial("{\"line\": \"")).isEmpty();
+        assertThat(ReplyStream.partial("{\"line\": \"알지. 그리핀")).isEqualTo("알지. 그리핀");
+        assertThat(ReplyStream.partial("{\"line\":\"알지.\",\"narration\":\"고")).isEqualTo("알지.");
+        // 표정 · 목소리 칸이 먼저 온다 (스키마 순서). 말 칸 전엔 아무것도 없다
+        assertThat(ReplyStream.partial("{\"expression\":\"경멸\",\"line\":\"흥")).isEqualTo("흥");
+        assertThat(ReplyStream.partial("{\"expression\":\"경멸\"")).isNull();
+        // 값 글 속의 "line"은 칸 이름이 아니다
+        assertThat(ReplyStream.partial("{\"narration\":\"\\\"line\\\" 어쩌고\",\"line\":\"응"))
+                .isEqualTo("응");
     }
 
     @Test
     void escapesAreDecodedAndAHalfEscapeWaits() {
-        assertThat(ReplyStream.partial("{\"reply\":\"그 이름 \\\"볼드모트\\\"는")).isEqualTo("그 이름 \"볼드모트\"는");
-        assertThat(ReplyStream.partial("{\"reply\":\"줄\\n바꿈")).isEqualTo("줄\n바꿈");
-        assertThat(ReplyStream.partial("{\"reply\":\"끝에 \\")).isEqualTo("끝에 ");
-        assertThat(ReplyStream.partial("{\"reply\":\"\\uAC00\\uAC")).isEqualTo("가");
+        assertThat(ReplyStream.partial("{\"line\":\"그 이름 \\\"볼드모트\\\"는")).isEqualTo("그 이름 \"볼드모트\"는");
+        assertThat(ReplyStream.partial("{\"line\":\"줄\\n바꿈")).isEqualTo("줄\n바꿈");
+        assertThat(ReplyStream.partial("{\"line\":\"끝에 \\")).isEqualTo("끝에 ");
+        assertThat(ReplyStream.partial("{\"line\":\"\\uAC00\\uAC")).isEqualTo("가");
     }
 
     @Test
-    void plainTextAndCodeFencesToo() {
-        // 글만 쓰는 답(기본 형식)은 그 글. 옛 습관으로 뒤에 붙는 {"emotion"} JSON 앞까지
-        assertThat(ReplyStream.partial("흥, 그 정도는")).isEqualTo("흥, 그 정도는");
-        assertThat(ReplyStream.partial("흥. {\"emotion\":\"경멸\"}")).isEqualTo("흥.");
-        assertThat(ReplyStream.partial("배열은 a[0]부터")).isEqualTo("배열은 a[0]부터");
-        // 대사 속 낱말 emotion · { 로 시작하는 글은 자르지 않는다
-        assertThat(ReplyStream.partial("Emotion은 감정이란 뜻이야")).isEqualTo("Emotion은 감정이란 뜻이야");
-        assertThat(ReplyStream.partial("{1, 2}부터 봐")).isEqualTo("{1, 2}부터 봐");
+    void plainTextIsNotALineButCodeFencesAreStripped() {
+        // 글만 쓰는 답 · 옛 {"reply"} 형식은 대사가 아니다: 화면에 아무것도 안 나가고 끝난 뒤 대체 대사로 (MateScene.reply)
+        assertThat(ReplyStream.partial("흥, 그 정도는")).isNull();
+        assertThat(ReplyStream.partial("{\"reply\":\"흥")).isNull();
         assertThat(ReplyStream.partial("{")).isNull();
-        assertThat(ReplyStream.partial("```json\n{\"reply\":\"응")).isEqualTo("응");
+        assertThat(ReplyStream.partial("```json\n{\"line\":\"응")).isEqualTo("응");
         assertThat(ReplyStream.partial("```json\n")).isNull();
     }
 }

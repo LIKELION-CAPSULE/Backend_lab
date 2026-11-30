@@ -27,7 +27,6 @@ class VoiceTagsTest {
                 "MINOR",
                 List.of("기쁨"),
                 Map.of(),
-                Map.of(),
                 List.of(),
                 Map.of(),
                 Map.of(),
@@ -61,18 +60,16 @@ class VoiceTagsTest {
 
     @Test
     void theVoiceLineIsHiddenFromTheScreenAndKeptForTheVoice() {
-        MateScene.Reply r = MateScene.parse("표정: 기쁨\n목소리: 속삭임\n지문: 고개를 든다.\n말: 왔어?");
+        MateScene.Reply r = MateScene.parse(
+                "{\"expression\":\"기쁨\",\"voice\":\"[whispers]\",\"sound\":\"\",\"line\":\"왔어?\",\"narration\":\"고개를 든다.\"}");
         assertThat(r.line()).isEqualTo("왔어?");
         assertThat(r.narration()).isEqualTo("고개를 든다.");
-        assertThat(r.voice()).isEqualTo("속삭임");
+        assertThat(r.voice()).isEqualTo("[whispers]");
         // 다음 턴 프롬프트의 앞 답에는 표정만 (목소리를 따라 고르지 않게)
         assertThat(MateScene.withoutNarration(r.aside())).isEqualTo("표정: 기쁨");
-
-        // 스트리밍: 줄이 다 와야 이름이 끝난 것, 말 칸으로 새지 않는다
-        assertThat(MateScene.voiceLine("표정: 기쁨\n목소리: 속삭")).isNull();
-        assertThat(MateScene.voiceLine("표정: 기쁨\n목소리: 속삭임\n지")).isEqualTo("속삭임");
-        assertThat(ReplyStream.partial("표정: 기쁨\n목소리: 속삭임\n말: 왔")).isEqualTo("왔");
-        assertThat(ReplyStream.partial("표정: 기쁨\n목소")).isNull();
+        // 옛 세 줄 글은 읽지 않는다 (ADR 0054): 목소리 · 대사 모두 없음
+        assertThat(MateScene.voiceLine("표정: 기쁨\n목소리: 속삭임\n말: 왔")).isNull();
+        assertThat(ReplyStream.partial("표정: 기쁨\n목소리: 속삭임\n말: 왔")).isNull();
     }
 
     @Test

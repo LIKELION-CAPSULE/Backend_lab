@@ -81,13 +81,13 @@ public class CharacterContentRepository {
                 String safety,
                 List<String> expressions,
                 String guide,
-                String tones,
                 String lore,
                 String episodes,
                 String voice) {}
+        // stage_tones 칸은 읽지 않는다 (ADR 0054: 장면 tone이 늘 이겨 안 쓰임. 지우는 마이그레이션은 따로)
         Optional<Row> profile = jdbc.sql("""
                         SELECT code, content_version, speaker, bible, rules, safety, expressions,
-                               expression_guide::text AS guide, stage_tones::text AS tones,
+                               expression_guide::text AS guide,
                                lore::text AS lore, episodes::text AS episodes, voice::text AS voice
                         FROM character_profiles WHERE character_id = ?""")
                 .param(characterId)
@@ -100,7 +100,6 @@ public class CharacterContentRepository {
                         rs.getString("safety"),
                         strings(rs, "expressions"),
                         rs.getString("guide"),
-                        rs.getString("tones"),
                         rs.getString("lore"),
                         rs.getString("episodes"),
                         rs.getString("voice")))
@@ -137,8 +136,6 @@ public class CharacterContentRepository {
                 .query(rs -> {
                     habits.put(rs.getString("phrase"), rs.getString("rule"));
                 });
-        Map<Integer, String> tones = new LinkedHashMap<>();
-        LlmJson.JSON.readValue(p.tones(), STRING_MAP).forEach((k, v) -> tones.put(Integer.parseInt(k), v));
         return Optional.of(new CharacterContent(
                 characterId,
                 p.code(),
@@ -149,7 +146,6 @@ public class CharacterContentRepository {
                 p.safety(),
                 p.expressions(),
                 LlmJson.JSON.readValue(p.guide(), STRING_MAP),
-                tones,
                 lines,
                 scores,
                 habits,
@@ -171,14 +167,15 @@ public class CharacterContentRepository {
         jdbc.sql("DELETE FROM character_profiles WHERE character_id = ? OR code = ?")
                 .params(id, c.code())
                 .update(); // 하위 행은 CASCADE
-        // 옛 칸 study_style · break_style은 NOT NULL이라 빈 값을 넣는다. samples · mate는 기본값 (넷 다 읽지 않음, 지우는 마이그레이션은 따로)
+        // 옛 칸 study_style · break_style은 NOT NULL이라 빈 값을 넣는다. stage_tones · samples · mate는 기본값
+        // (다섯 다 읽지 않음, 지우는 마이그레이션은 따로)
         jdbc.sql("""
                         INSERT INTO character_profiles
                             (character_id, code, content_version, speaker, bible, rules, safety, expressions,
-                             expression_guide, stage_tones, study_style, break_style, lore, episodes, voice,
+                             expression_guide, study_style, break_style, lore, episodes, voice,
                              lab_edited_at, content_hash)
                         VALUES (?, ?, ?, ?, ?, ?, ?, ARRAY(SELECT jsonb_array_elements_text(CAST(? AS jsonb))),
-                                CAST(? AS jsonb), CAST(? AS jsonb), '', '', CAST(? AS jsonb), CAST(? AS jsonb),
+                                CAST(? AS jsonb), '', '', CAST(? AS jsonb), CAST(? AS jsonb),
                                 CAST(? AS jsonb), ?, ?)""")
                 .params(
                         id,
@@ -190,7 +187,6 @@ public class CharacterContentRepository {
                         c.safety(),
                         LlmJson.write(c.expressions()),
                         LlmJson.write(c.expressionGuide()),
-                        LlmJson.write(c.stageTones()),
                         LlmJson.write(c.lore()),
                         LlmJson.write(c.episodes()),
                         LlmJson.write(c.voice()),

@@ -142,8 +142,8 @@ public class LabService {
                         .sorted(Map.Entry.comparingByKey())
                         .map(e -> new LabMeta.Provider(e.getKey(), e.getValue()))
                         .toList(),
-                List.of(ChatPipeline.SCENE),
-                ChatPipeline.SCENE,
+                List.of(SceneChatPipeline.SCENE),
+                SceneChatPipeline.SCENE,
                 routes,
                 Arrays.stream(PromptKey.values())
                         .map(k -> new LabMeta.Key(k.key(), k.format(), k.description()))
@@ -383,9 +383,9 @@ public class LabService {
 
     /** 파이프라인 이름 (실험 대화방 · 평가 실행에 저장). 비우면 SCENE, 다른 이름은 모름 (SIMPLE은 2026-11-30에 지움, ADR 0051) */
     public String pipeline(String name) {
-        if (name != null && !name.equals(ChatPipeline.SCENE))
+        if (name != null && !name.equals(SceneChatPipeline.SCENE))
             throw new ApiException(DialogueErrorCode.UNKNOWN_PIPELINE);
-        return ChatPipeline.SCENE;
+        return SceneChatPipeline.SCENE;
     }
 
     public CharacterInfo character(long id) {
