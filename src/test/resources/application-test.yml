@@ -7,6 +7,8 @@ capsule:
   llm:
     provider: fake # 테스트는 실제 LLM을 부르지 않는다 (환경변수가 있어도)
     fallback-provider: ""
+    routes:
+      DECIDE: { tier: fast, max-tokens: 200, provider: "" } # 셸에 CAPSULE_LLM_DECIDE_PROVIDER=jev가 있어도 (키가 없으면 앱이 안 뜸, ADR 0044)
     lab:
       enabled: true
   dialogue:
