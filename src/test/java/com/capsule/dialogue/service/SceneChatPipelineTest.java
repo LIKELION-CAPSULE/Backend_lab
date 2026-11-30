@@ -21,29 +21,27 @@ class SceneChatPipelineTest {
     @Test
     void fixedBlockCarriesThisScenesTone() {
         // 말투는 지금 에피소드의 tone이 정한다 (다 열린 뒤 EP01을 고르면 EP01 말투)
-        assertThat(SceneChatPipeline.systemVars(CHAERIN, 1, "민수").get("relation"))
-                .contains("아직 어색한 단계");
-        assertThat(SceneChatPipeline.systemVars(CHAERIN.at("EP05"), 5, "민수").get("relation"))
-                .contains("가장 편한 친구");
+        assertThat(MateScene.systemVars(CHAERIN, 1).get("relation")).contains("아직 어색한 단계");
+        assertThat(MateScene.systemVars(CHAERIN.at("EP05"), 5).get("relation")).contains("가장 편한 친구");
         // 상태 변화 예시는 답장 블록에 없다 (상태 반응 카드에 그 상황 것만)
-        assertThat(SceneChatPipeline.systemVars(CHAERIN, 1, "민수")).doesNotContainKey("events");
+        assertThat(MateScene.systemVars(CHAERIN, 1)).doesNotContainKey("events");
     }
 
     @Test
     void reactionExamplesAreOnlyThisSituationsLines() {
         // 강도 칸(AWAY_3)이 없으면 기본 칸(AWAY)
         assertThat(ReactionWriter.examples(CHAERIN, "AWAY", 3, 1, "민수")).containsExactly("어디 가?", "말도 없이 가네. 뭐, 다녀와.");
-        String card = ReactionWriter.card(CHAERIN, "민수", null, List.of(), null, CHAERIN.toneFor(1), List.of("어디 가?"));
+        String card = ReactionWriter.card(CHAERIN, "민수", null, List.of(), CHAERIN.toneFor(1), List.of("어디 가?"), null);
         assertThat(card).contains("- 어디 가?").contains("지금 이 사람과의 사이: 아직 어색한 단계");
     }
 
     @Test
     void reactionCardIsFactsAndFormatOnly() {
-        String card = ReactionWriter.card(CHAERIN, "민수", null, List.of(), null, null, List.of());
+        String card = ReactionWriter.card(CHAERIN, "민수", null, List.of(), null, List.of(), null);
         assertThat(card).contains("사용자: 민수").contains("한두 문장");
         assertThat(card).doesNotContain("<지난 연결 흐름").doesNotContain("오늘:").doesNotContain("말투 예시"); // 없는 재료는 칸도 없음
         // 말 걸기는 '이번 말' 줄 대신 꺼낼 얘기
-        assertThat(ReactionWriter.card(CHAERIN, "민수", null, List.of(), null, null, List.of(), "이번 말: 꺼낼 얘기"))
+        assertThat(ReactionWriter.card(CHAERIN, "민수", null, List.of(), null, List.of(), "이번 말: 꺼낼 얘기"))
                 .contains("이번 말: 꺼낼 얘기")
                 .doesNotContain("한두 문장");
     }
@@ -150,11 +148,9 @@ class SceneChatPipelineTest {
                 CHAERIN.expressionGuide(),
                 CHAERIN.stageTones(),
                 CHAERIN.lines(),
-                CHAERIN.samples(),
                 CHAERIN.scores(),
                 habits,
                 CHAERIN.lore(),
-                CHAERIN.episodes(),
-                CHAERIN.mate());
+                CHAERIN.episodes());
     }
 }

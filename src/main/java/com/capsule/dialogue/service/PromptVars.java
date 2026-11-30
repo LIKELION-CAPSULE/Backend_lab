@@ -53,12 +53,17 @@ public final class PromptVars {
     /** 최근 limit개를 LLM 대화 턴으로. 사용자 말로 시작해야 해서 앞쪽 캐릭터 말은 버린다 */
     public static List<Llm.ChatTurn> turns(List<ChatLine> history, int limit) {
         List<Llm.ChatTurn> turns = new ArrayList<>();
-        for (ChatLine l : tail(history, limit)) {
+        List<ChatLine> lines = tail(history, limit);
+        int last = lines.size() - 1;
+        while (last >= 0 && ChatMessage.USER.equals(lines.get(last).sender())) last--;
+        for (int i = 0; i < lines.size(); i++) {
+            ChatLine l = lines.get(i);
             boolean user = ChatMessage.USER.equals(l.sender());
             if (turns.isEmpty() && !user) continue;
-            // 메이트 답장은 답한 형식 그대로(속 · 행동 · 표정 · 말): 앞 턴의 속마음 · 동작을 이어 가고 형식도 지킨다 (ADR 0039)
-            String text =
-                    user || l.aside() == null ? l.content() : l.aside() + "\n" + MateScene.SPOKEN + " " + l.content();
+            // 메이트 답장은 답한 형식 그대로(표정 · 지문 · 말): 형식을 지키고 바로 앞 동작을 이어 간다 (ADR 0039).
+            // 지문은 바로 앞 답에만: 앞 답들의 동작 · 소품이 다 보이면 같은 소품을 되풀이했다 (2026-11-29 실제 키, "빨대" 14턴 중 10번)
+            String aside = i == last ? l.aside() : MateScene.withoutNarration(l.aside());
+            String text = user || aside == null ? l.content() : aside + "\n" + MateScene.SPOKEN + " " + l.content();
             turns.add(new Llm.ChatTurn(user ? "user" : "assistant", text));
         }
         return turns;

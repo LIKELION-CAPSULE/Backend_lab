@@ -392,8 +392,7 @@ public class LabService {
                 text,
                 config.pinnedOrEmpty(),
                 config.factsOrEmpty().stream().map(ChatInput.Note::profile).toList(),
-                config.episode(),
-                0); // 실험실은 늘 이야기의 첫 대목
+                config.episode());
     }
 
     public static BigDecimal cost(List<LlmUsage> used) {

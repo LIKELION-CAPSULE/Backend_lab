@@ -16,7 +16,6 @@ import java.util.Map;
  * @param notes 기억 후보 전부 (종류 · 키워드가 붙은 facts). 메이트 구조만 쓴다
  * @param episode 이번 답장의 에피소드 코드 그대로 (서비스 = 이 연결에 고정한 장면 EpisodeService.forConnection, 실험실 = 고른 값).
  *     null이면 친밀도로 열린 마지막 장면
- * @param story 오늘 꺼낼 메이트 이야기 대목 번호 (0부터, 대화한 날 수). 오늘 이미 연결한 적이 있으면 null (ADR 0040)
  */
 public record ChatInput(
         CharacterInfo character,
@@ -28,10 +27,9 @@ public record ChatInput(
         String userMessage,
         Map<String, Long> pinnedPrompts,
         List<Note> notes,
-        String episode,
-        Integer story) {
+        String episode) {
 
-    /** 에피소드를 고르지 않고, 이야기 대목 없이 */
+    /** 에피소드를 고르지 않고 */
     public ChatInput(
             CharacterInfo character,
             String nickname,
@@ -42,7 +40,7 @@ public record ChatInput(
             String userMessage,
             Map<String, Long> pinnedPrompts,
             List<Note> notes) {
-        this(character, nickname, stage, summary, facts, history, userMessage, pinnedPrompts, notes, null, null);
+        this(character, nickname, stage, summary, facts, history, userMessage, pinnedPrompts, notes, null);
     }
 
     /** 기억 후보 없이 (옛 구조 · 테스트) */

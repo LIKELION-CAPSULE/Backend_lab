@@ -5,7 +5,6 @@ import com.capsule.content.api.ContentTypes.CharacterInfo;
 import com.capsule.dialogue.config.DialogueProperties.ScoreRule;
 import com.capsule.dialogue.dto.CharacterContent;
 import com.capsule.dialogue.dto.CharacterContent.Line;
-import com.capsule.dialogue.dto.CharacterContent.Sample;
 import com.capsule.dialogue.repository.CharacterContentRepository;
 import com.capsule.relation.api.RelationTypes.SignalType;
 import java.io.IOException;
@@ -61,16 +60,11 @@ public class CharacterContentSeeder implements ApplicationRunner {
             Map<SignalType, ScoreRule> scores,
             Map<String, String> habits,
             Map<String, List<LineFile>> lines,
-            Map<Integer, List<SampleFile>> samples,
             List<CharacterContent.Lore> lore,
             List<CharacterContent.Episode> episodes,
-            com.capsule.dialogue.dto.CharacterQuality quality,
-            List<CharacterContent.Talk> talks,
-            List<CharacterContent.Talk> story) {}
+            com.capsule.dialogue.dto.CharacterQuality quality) {}
 
     public record LineFile(String text, String expression, Integer minStage) {}
-
-    public record SampleFile(String user, String reply) {}
 
     private final CharacterContentRepository contents;
     private final CharacterQuery characters;
@@ -201,9 +195,6 @@ public class CharacterContentSeeder implements ApplicationRunner {
                 lines.add(new Line(situation, l.minStage() == null ? 1 : l.minStage(), i, l.text(), l.expression()));
             }
         });
-        List<Sample> samples = new ArrayList<>();
-        (p.samples() == null ? Map.<Integer, List<SampleFile>>of() : p.samples())
-                .forEach((stage, list) -> list.forEach(s -> samples.add(new Sample(stage, s.user(), s.reply()))));
         return new CharacterContent(
                 characterId,
                 code,
@@ -216,12 +207,10 @@ public class CharacterContentSeeder implements ApplicationRunner {
                 p.expressionGuide() == null ? Map.of() : p.expressionGuide(),
                 p.stageTones() == null ? Map.of() : p.stageTones(),
                 lines,
-                samples,
                 p.scores() == null ? Map.of() : p.scores(),
                 p.habits() == null ? Map.of() : p.habits(),
                 p.lore(),
-                p.episodes(),
-                new CharacterContent.Mate(p.talks(), p.story()));
+                p.episodes());
     }
 
     /** classpath:characters/<code>/profile.yml → code */

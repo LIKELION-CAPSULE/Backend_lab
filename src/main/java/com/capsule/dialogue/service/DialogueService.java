@@ -426,16 +426,6 @@ public class DialogueService {
     }
 
     /**
-     * 오늘 꺼낼 메이트 이야기 대목 (ADR 0040): 이 연결 전에 대화한 날 수가 곧 대목 번호. 오늘 이미 연결한 적이 있으면 null
-     * (하루에 한 대목). 대화 초기화(47) 뒤에는 처음부터
-     */
-    // ponytail: 턴마다 쿼리 한 번, 그날 첫 연결에서 한 마디만 하고 끊으면 그 대목은 못 듣고 넘어간다. 거슬리면 진행 테이블을 둔다
-    private Integer storyBeat(long conversationId, long sessionId) {
-        List<String> days = messages.findEarlierDays(conversationId, sessionId);
-        return days.contains(LocalDate.now(clock.withZone(ClockConfig.KST)).toString()) ? null : days.size();
-    }
-
-    /**
      * 읽기 → LLM(트랜잭션 밖, llm-budget) → 저장(한 트랜잭션: 호감도 · 답장).
      * 저장 트랜잭션은 연결의 대화 수(countReply)부터 올린다 (2026-11-23): 연결 행을 잠그고, 연결 끊기(22)도 연결 행을 먼저 잠근 채
      * 커밋까지 간다. 그래서 종료와 겹치면 여기서 종료가 끝나길 기다린 뒤 끝난 연결이라 0행 → 아무것도 남기지 않는다.
@@ -474,8 +464,7 @@ public class DialogueService {
                 request.content(),
                 Map.of(),
                 memoryKeeper.notes(userId, characterId),
-                episodes.forConnection(sessionId, userId, characterId, stage), // 연결마다 고정 (다음 접속에서 바뀜)
-                storyBeat(conversation.getId(), sessionId));
+                episodes.forConnection(sessionId, userId, characterId, stage)); // 연결마다 고정 (다음 접속에서 바뀜)
         // 안전 (명세 20 '안전'): LLM에 넘기기 전에 판정. 위반이면 LLM을 부르지 않고 정해진 거절 대사
         Optional<String> violation = safety.violation(request.content());
         LlmContext ctx = LlmContext.app(userId, sessionId, deadline())

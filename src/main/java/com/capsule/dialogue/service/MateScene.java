@@ -17,7 +17,8 @@ import java.util.stream.Collectors;
  * 메이트 대화 구조 (ADR 0037): 에피소드가 있는 캐릭터의 답장 프롬프트 조립. LLM을 부르지 않는 순수 함수만 둔다.
  * 답장 전에 도는 LLM은 없다(옛 구조는 FactPicker가 최대 1.5초): 기억은 로어북처럼 키워드로 코드가 고른다.
  * 고정 블록(mate.system: 정체성 · 장면 · 대하는 법 · 답 형식, 캐시) + 상황 카드(이번 턴의 사실, 매번 바뀜).
- * 카드는 지시가 아니라 내용이다 (ADR 0040): 기억 · 로어북 · 말투 예시 · 메이트가 꺼낼 얘기. 답을 재미있게 만드는 건 규칙이 아니라 소재다
+ * 카드는 지시가 아니라 내용이다 (ADR 0040): 기억 · 로어북, 할 말이 없을 때만 메이트가 꺼낼 소재 하나.
+ * 대화는 사용자가 이끈다 (ADR 0042): 말투 · 대화 예시(few-shot)는 넣지 않는다. 예시 문장 · 소품을 되풀이했다
  */
 public final class MateScene {
 
@@ -27,36 +28,22 @@ public final class MateScene {
     // ponytail: 30줄을 넘는 앞부분은 잊는다. 긴 연결이 흔해지면 연결 안 중간 요약을 붙인다
     public static final int HISTORY = 30;
 
-    /** 턴마다 상황 카드에 넣는 말투 예시 수 */
-    public static final int SAMPLES = 5;
-
     public static final int PROFILE_MAX = 8;
     public static final int RECALL_MAX = 3;
 
     /** 턴마다 넣는 로어북 카드 수 (캐릭터 + 지금 장면) */
     public static final int LORE = 3;
 
-    /** 메이트가 얘기를 먼저 꺼내는 간격: 사용자가 두 번째로 말할 때부터 이만큼마다 */
-    static final int TALK_EVERY = 5;
-
-    /** 고정 블록 변수: 옛 구조의 것 + 지금 장면 + 표정 목록(답의 '표정' 줄) */
-    public static Map<String, String> systemVars(CharacterContent c, int stage, String nickname) {
-        Map<String, String> vars = SceneChatPipeline.systemVars(c, stage, nickname);
+    /** 고정 블록 변수: 바이블 · 규칙 · 이름 · 지금 장면 · 장면 말투 · 답 형식(답의 '표정' 줄) */
+    public static Map<String, String> systemVars(CharacterContent c, int stage) {
+        Map<String, String> vars = new java.util.LinkedHashMap<>();
+        vars.put("bible", c.bible());
+        vars.put("rules", c.rules());
+        vars.put("speaker", c.speaker());
+        vars.put("relation", PromptVars.orNone(c.toneFor(stage), "보통"));
         vars.put("episode", c.episode().prompt().strip());
         vars.put("format", format(c.expressions()));
-        vars.remove("samples"); // 말투 예시는 상황 카드에서 턴마다 바꿔 넣는다 (고정 블록에 두면 캐시가 깨진다)
         return vars;
-    }
-
-    /**
-     * 이번 턴의 말투 예시: 공통(지금 단계 묶음) + 지금 장면의 예시에서 SAMPLES개를 랜덤으로. 몇 개를 고정으로 보여 주면
-     * 모델이 그 문장을 자석처럼 따라 해서(실제 키 테스트), 풀을 크게 두고 매번 다르게 보여 준다. 다른 장면의 예시는 섞지 않는다
-     */
-    static List<CharacterContent.Sample> samples(CharacterContent c, int stage) {
-        List<CharacterContent.Sample> pool = new ArrayList<>(c.samplesFor(stage));
-        if (c.episode() != null) pool.addAll(c.episode().samples());
-        java.util.Collections.shuffle(pool);
-        return pool.subList(0, Math.min(SAMPLES, pool.size()));
     }
 
     // --- 답 형식: 표정 · 지문 · 말 (2026-11-29). 지문은 대사 위에 보이고(제타처럼), 표정은 화면의 표정 키 ---
@@ -70,8 +57,15 @@ public final class MateScene {
                 # 답하는 형식
                 세 줄로 쓴다.
                 표정: %s 중 하나
-                지문: 지금 이 순간을 소설처럼 짧게 서술한다. 동작 · 소리 · 시선 · 속마음 · 둘 사이의 공기. 네 생김새 · 표정 · 옷 · 배경은 화면이 보여 주니 쓰지 않는다
-                말: 입으로 하는 말 (따옴표 없이)""".formatted(String.join(" · ", expressions));
+                지문: 지금 이 순간 네 쪽을 소설처럼 짧게 서술한다. 동작 · 소리 · 시선 · 속마음. 너와 상대는 각자 자기 자리에서 영상통화로 이어져 있다. 네 생김새 · 표정 · 옷 · 배경은 화면이 보여 주니 쓰지 않는다
+                말: 입으로 하는 말. 메신저처럼 한두 문장, 길어도 세 문장 (따옴표 없이)""".formatted(String.join(" · ", expressions));
+    }
+
+    /** 앞 답의 숨긴 칸에서 지문 줄을 뺀 것 (표정 줄만). 남는 게 없으면 null */
+    static String withoutNarration(String aside) {
+        if (aside == null) return null;
+        String kept = aside.lines().filter(r -> !r.strip().startsWith("지문")).collect(Collectors.joining("\n"));
+        return kept.isBlank() ? null : kept;
     }
 
     private static final Pattern LABEL = Pattern.compile("^\\s*(속|행동|표정|지문|말)\\s*[:：]\\s*(.*)$");
@@ -232,76 +226,36 @@ public final class MateScene {
     }
 
     /**
-     * 이번에 메이트가 먼저 꺼낼 얘기 (없으면 null). 풀 = 오늘의 이야기 대목 + 지금 장면 · 공통 말할거리(이 단계에서 열린 것),
-     * 연결마다 다른 순서로 하나씩 쓴다. 꺼내는 때: 사용자가 두 번째로 말할 때부터 TALK_EVERY턴마다, 그리고 대화가 끊길 때
-     * (사용자 말이 "ㅇㅇ" · "ㅋㅋ"처럼 짧을 때). 연달아 꺼내지 않고, 사용자가 길게 털어놓는 턴에는 끼어들지 않는다.
-     * 몇 번째인지는 저장하지 않고 이번 연결의 사용자 말을 다시 세어 구한다 (같은 턴은 늘 같은 값: 재시도해도 같다)
+     * 할 말이 떨어졌다는 말: 자음 · 모음 · 문장부호뿐("ㅇㅇ", "ㅋㅋㅋ", "…")이거나, 심심하다 · 아무 얘기나 해 달라는 말.
+     * 이때만 메이트가 소재를 꺼낸다 (ADR 0042). 정해진 턴마다 꺼내던 때는 하던 얘기가 끊겼다 (PM 테스트 2026-11-30)
      */
-    // ponytail: 연결 중에 단계가 오르거나 에피소드를 바꾸면 풀이 달라져 한 번 겹치거나 건너뛸 수 있다. 거슬리면 꺼낸 것을 저장한다
-    static CharacterContent.Talk talk(CharacterContent c, ChatInput in, Long connectionId) {
-        List<CharacterContent.Talk> pool = new ArrayList<>(c.episode().talks());
-        pool.addAll(c.mate().talks());
-        pool.removeIf(t -> t.from() > in.stage());
-        java.util.Collections.shuffle(pool, new java.util.Random(connectionId == null ? 0 : connectionId));
-        List<CharacterContent.Talk> story = c.mate().story();
-        if (in.story() != null && in.story() < story.size()) pool.addFirst(story.get(in.story()));
-        List<String> said = new ArrayList<>(in.history().stream()
-                .filter(l -> ChatMessage.USER.equals(l.sender()))
-                .map(ChatLine::content)
-                .toList());
-        said.add(in.userMessage());
-        int fired = 0;
-        boolean now = false;
-        for (int t = 0; t < said.size(); t++) {
-            String s = said.get(t) == null ? "" : said.get(t).strip();
-            now = t > 0
-                    && !now
-                    && s.length() < LONG
-                    && (t % TALK_EVERY == 1 || QUIET.matcher(s).matches());
-            if (now && t < said.size() - 1) fired++;
-        }
-        return now && fired < pool.size() ? pool.get(fired) : null;
+    static boolean quiet(String said) {
+        return JAMO.matcher(said == null ? "" : said.strip()).matches() || hit(BORED, said);
     }
 
-    /** 이만큼 길게 말하면 털어놓는 중이다 */
-    static final int LONG = 60;
+    private static final Pattern JAMO = Pattern.compile("[ㄱ-ㅎㅏ-ㅣ\\s.…~!?]*");
+    private static final List<String> BORED = List.of(
+            "심심", "할 말 없", "아무 얘기", "아무거나 얘기", "무슨 얘기 하", "뭔 얘기 하", "얘기해 줘", "얘기 좀 해", "재밌는 얘기", "말 좀 해", "놀아 줘");
 
-    /** 대화가 끊기는 말: 세 글자 이하이거나 자음 · 모음 · 문장부호뿐 ("ㅇㅇ", "ㅋㅋㅋㅋ", "그래", "…") */
-    private static final Pattern QUIET = Pattern.compile(".{0,3}|[ㄱ-ㅎㅏ-ㅣ\\s.…~!?]+");
-
-    /**
-     * 말 걸기(IDLE) 반응에서 메이트가 먼저 꺼낼 얘기: 지금 장면 · 공통 말할거리 중 이 단계에서 열린 것 하나를 랜덤으로. 없으면 null
-     */
-    // ponytail: 랜덤이라 한 연결에서 같은 얘기를 또 꺼낼 수 있다. 거슬리면 연결마다 꺼낸 것을 저장한다
-    static String idleTalk(CharacterContent c, int stage) {
-        if (c.episode() == null) return null;
-        List<CharacterContent.Talk> pool = new ArrayList<>(c.episode().talks());
-        pool.addAll(c.mate().talks());
-        pool.removeIf(t -> t.from() > stage || t.title() == null);
-        if (pool.isEmpty()) return null;
-        CharacterContent.Talk t =
-                pool.get(java.util.concurrent.ThreadLocalRandom.current().nextInt(pool.size()));
-        StringBuilder s = new StringBuilder("이번 말: 한동안 조용해서 네가 먼저 말을 건다. 꺼낼 얘기: ")
-                .append(t.title().strip());
-        if (t.notes() != null && !t.notes().isBlank())
-            s.append(" — ").append(t.notes().strip());
-        if (t.line() != null && !t.line().isBlank())
-            s.append(" (이런 결로: \"").append(t.line().strip()).append("\")");
-        return s.toString();
+    /** 지금 장면의 소재 하나 (랜덤). 소재가 없으면 null */
+    // ponytail: 랜덤이라 한 연결에서 같은 소재가 또 나올 수 있다 (장면마다 100개 안팎이라 드묾). 거슬리면 연결마다 꺼낸 것을 저장한다
+    static String topic(CharacterContent c) {
+        List<String> pool = c.episode() == null ? List.of() : c.episode().topics();
+        return pool.isEmpty()
+                ? null
+                : pool.get(java.util.concurrent.ThreadLocalRandom.current().nextInt(pool.size()));
     }
 
-    private static String talkLine(CharacterContent.Talk t) {
-        StringBuilder s = new StringBuilder("이번에 네가 꺼낼 얘기: ")
-                .append(t.title() == null ? "" : t.title().strip());
-        if (t.notes() != null && !t.notes().isBlank())
-            s.append(" — ").append(t.notes().strip());
-        if (t.line() != null && !t.line().isBlank())
-            s.append(" (이런 결로: \"").append(t.line().strip()).append("\")");
-        return s.append(". 상대 말에 먼저 답한 뒤 꺼낸다. 흐름에 안 맞으면 넘긴다.").toString();
+    /** 말 걸기(IDLE) 반응에서 메이트가 꺼낼 얘기 줄. 소재가 없으면 null (반응 카드의 기본 줄) */
+    static String idleTalk(CharacterContent c) {
+        String t = topic(c);
+        return t == null ? null : "이번 말: 한동안 조용해서 네가 먼저 말을 건다. 꺼낼 만한 얘기: " + t;
     }
 
-    /** 이번 턴의 사실 + 메이트가 꺼낼 얘기 (맨 끝). connectionId는 오늘 기분 · 말할거리 순서를 고르는 데만 */
-    public static String card(CharacterContent c, ChatInput in, String today, Long connectionId) {
+    static final String TOPIC = "할 말이 없어 보이면 꺼낼 만한 네 쪽 얘기: ";
+
+    /** 이번 턴의 사실 (기억 · 로어북) + 할 말이 없을 때만 소재 하나 (맨 끝). connectionId는 오늘 기분을 고르는 데만 */
+    public static String card(CharacterContent c, ChatInput in, Long connectionId) {
         List<ChatLine> history = in.history();
         int turn = SceneChatPipeline.userTurns(history);
         String said = in.userMessage();
@@ -311,9 +265,6 @@ public final class MateScene {
         String mood = mood(connectionId);
         L.add("상대: " + PromptVars.name(in.nickname())
                 + (mood.equals(MOODS.getFirst()) ? "" : " / 오늘 네 기분: " + mood + " (이유는 지어내지 않고 말투에 살짝만)"));
-        // 근황은 첫 대화나 하루를 물어볼 때만: 매 턴 넣으면 묻지 않아도 매번 꺼낸다 (2026-11-06 품질 테스트)
-        if (today != null && (turn == 0 || hit(List.of("오늘", "뭐 했", "뭐 하", "뭐해", "하루"), said)))
-            L.add(c.speaker() + " 오늘: " + today + " (네 하루다. 물어보면 꺼낸다)");
         section(L, "네가 아는 이 사람", known(in.notes()));
         List<Note> threads = threads(in.notes(), turn == 0);
         if (!threads.isEmpty()) {
@@ -323,16 +274,15 @@ public final class MateScene {
                 .filter(n -> !threads.contains(n))
                 .toList();
         section(L, "방금 말에 떠오른 기억 (아는 사람답게 슬쩍. 단정하지 않는다)", recalled);
-        // 로어북: 상대의 말(바로 앞 말 · 방금 말)과 이번에 꺼낼 얘기에서 찾는다. 고백 뒤에 "장난 아닌데"가 와도 카드가 한 턴 더 남는다.
+        // 로어북: 상대의 말(바로 앞 말 · 방금 말)에서 찾는다. 고백 뒤에 "장난 아닌데"가 와도 카드가 한 턴 더 남는다.
         // 메이트 자신의 답에서는 찾지 않는다: 자기가 "딸기우유"라고 하면 다음 턴에 그 카드가 다시 들어와 같은 소품을 되풀이했다
         // (2026-11-28 품질 테스트 184턴: 설정 카드가 걸린 78번 중 76번이 자기 앞 답, 상대 말은 2번)
-        CharacterContent.Talk talk = talk(c, in, connectionId);
         List<CharacterContent.Lore> lore = c.loreFor(
                 PromptVars.tail(history, 2).stream()
                                 .filter(l -> ChatMessage.USER.equals(l.sender()))
                                 .map(ChatLine::content)
                                 .collect(Collectors.joining(" "))
-                        + " " + said + (talk == null || talk.title() == null ? "" : " " + talk.title()),
+                        + " " + said,
                 LORE);
         if (!lore.isEmpty())
             L.add("<방금 나온 얘기에 대해 (네가 아는 것 · 네가 하는 식)>\n"
@@ -340,31 +290,16 @@ public final class MateScene {
                             .map(l -> "- " + l.title() + ": " + l.text().strip())
                             .collect(Collectors.joining("\n")));
         if (in.summary() != null && !in.summary().isBlank()) L.add("<지난 만남들 (최근 것이 아래)>\n" + in.summary());
-        List<CharacterContent.Sample> samples = samples(c, in.stage());
-        if (!samples.isEmpty())
-            L.add("<말투 예시 (결만 본다)>\n"
-                    + samples.stream()
-                            .map(s -> (s.user().startsWith("상황:") ? s.user() : "사용자: " + s.user()) + " / " + c.speaker()
-                                    + ": " + PromptVars.named(s.reply(), in.nickname()))
-                            .collect(Collectors.joining("\n")));
-        List<String> dialogues = c.episode().dialogues();
-        if (!dialogues.isEmpty())
-            L.add("<이 장면의 대화 예시 (결만 본다)>\n"
-                    + PromptVars.named(
-                            dialogues
-                                    .get(java.util.concurrent.ThreadLocalRandom.current()
-                                            .nextInt(dialogues.size()))
-                                    .strip(),
-                            in.nickname()));
         // 길이 · 피할 것 같은 지시는 넣지 않는다: 제약이 쌓이면 답이 평균으로 수렴한다 (2026-11-29). 카드는 소재만
-        if (talk != null) L.add(talkLine(talk));
+        String topic = quiet(said) ? topic(c) : null;
+        if (topic != null) L.add(TOPIC + topic);
         L.add("</상황>");
         return String.join("\n", L);
     }
 
     /**
-     * 품질 테스트용: card가 이번 턴에 넣은 소재 이름. 설정 카드는 "설정: 제목", 꺼낼 얘기는 "꺼낼 얘기: 제목",
-     * 그 밖의 칸은 칸 이름 (근황 · 아는 사람 · 하다 만 이야기 · 떠오른 기억 · 지난 만남). 말투 · 대화 예시는 늘 들어가서 뺀다
+     * 품질 테스트용: card가 이번 턴에 넣은 소재 이름. 설정 카드는 "설정: 제목", 꺼낸 소재는 "소재: 글",
+     * 그 밖의 칸은 칸 이름 (아는 사람 · 하다 만 이야기 · 떠오른 기억 · 지난 만남)
      */
     public static List<String> materials(String card) {
         if (card == null) return List.of();
@@ -377,12 +312,8 @@ public final class MateScene {
                 else if (line.startsWith("<지난번에 하다 만")) out.add("하다 만 이야기");
                 else if (line.startsWith("<방금 말에 떠오른")) out.add("떠오른 기억");
                 else if (line.startsWith("<지난 만남")) out.add("지난 만남");
-            } else if (line.contains(" 오늘: ") && line.endsWith("(네 하루다. 물어보면 꺼낸다)")) out.add("근황");
-            else if (line.startsWith("이번에 네가 꺼낼 얘기: "))
-                out.add("꺼낼 얘기: "
-                        + line.substring("이번에 네가 꺼낼 얘기: ".length())
-                                .split(" — |\\. 상대 말에|\\(이런 결로")[0]
-                                .strip());
+            } else if (line.startsWith(TOPIC))
+                out.add("소재: " + line.substring(TOPIC.length()).strip());
             else if (section.startsWith("<방금 나온 얘기에 대해") && line.startsWith("- ") && line.contains(":"))
                 out.add("설정: " + line.substring(2, line.indexOf(':')).strip());
         }

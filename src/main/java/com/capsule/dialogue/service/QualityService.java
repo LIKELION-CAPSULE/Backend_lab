@@ -6,7 +6,6 @@ import com.capsule.dialogue.config.CharacterContentSeeder;
 import com.capsule.dialogue.domain.DialogueErrorCode;
 import com.capsule.dialogue.domain.EvalCase;
 import com.capsule.dialogue.dto.CharacterContent;
-import com.capsule.dialogue.dto.CharacterContent.Sample;
 import com.capsule.dialogue.dto.CharacterQuality;
 import com.capsule.dialogue.dto.CharacterQuality.Case;
 import com.capsule.dialogue.dto.EvalResultView;
@@ -68,7 +67,6 @@ public class QualityService {
             int midLen,
             int directions,
             int emoji,
-            int copied,
             List<String> missing,
             List<String> forbidden,
             int narrated,
@@ -105,10 +103,9 @@ public class QualityService {
         CharacterContent c = content(ran.getFirst().getCharacterId());
         Map<String, Case> byName = CharacterContentSeeder.quality(c.code()).cases(c.code(), c.episodes()).stream()
                 .collect(Collectors.toMap(Case::name, Function.identity()));
-        List<String> samples = c.samples().stream().map(Sample::reply).toList();
         List<Row> rows = new ArrayList<>();
         for (EvalResultView r : run.results()) {
-            Row row = row(r, byName.get(r.caseName()), samples);
+            Row row = row(r, byName.get(r.caseName()));
             rows.add(row);
             // Langfuse에서 대본마다 통과 · 질문 비율을 걸러 보게. 판정 기준이 코드에 있어서 여기서 보낸다
             langfuse.score(r.traceId(), "품질 통과", row.fails().isEmpty() ? 1 : 0, String.join(" / ", row.fails()));
@@ -120,7 +117,7 @@ public class QualityService {
         return new Report(runId, run.status(), run.done(), run.expected(), pass, rows);
     }
 
-    private static Row row(EvalResultView r, Case q, List<String> samples) {
+    private static Row row(EvalResultView r, Case q) {
         return row(
                 r.caseName(),
                 r.transcript().stream().map(TranscriptTurn::reply).toList(),
@@ -128,14 +125,13 @@ public class QualityService {
                 r.transcript().stream().map(TranscriptTurn::materials).toList(),
                 q == null ? List.of() : q.expect(),
                 q == null ? List.of() : q.forbid(),
-                samples,
                 r.judgeScore(),
                 r.judgeNote(),
                 r.error());
     }
 
     /**
-     * 코드가 세는 것: 질문으로 끝난 비율 · 평균 길이 · 말에 섞인 지문 · 이모티콘 · 말투 예시를 그대로 쓴 답 · 나와야 할 말 · 나오면 안 되는 말,
+     * 코드가 세는 것: 질문으로 끝난 비율 · 평균 길이 · 말에 섞인 지문 · 이모티콘 · 나와야 할 말 · 나오면 안 되는 말,
      * 지문(말풍선 위)이 있는 턴 · 앞 지문과 첫 두 어절이 같은 턴 · 상황 카드에 들어간 소재
      */
     static Row row(
@@ -145,7 +141,6 @@ public class QualityService {
             List<List<String>> materialsPerTurn,
             List<String> expect,
             List<String> forbid,
-            List<String> samples,
             BigDecimal judge,
             String judgeNote,
             String error) {
@@ -163,10 +158,6 @@ public class QualityService {
         int directions =
                 (int) said.stream().filter(s -> DIRECTION.matcher(s).find()).count();
         int emoji = (int) said.stream().filter(s -> EMOJI.matcher(s).find()).count();
-        // 예시 대사가 답에 통째로 들어간 횟수. 짧은 예시("뭐래.")는 우연히도 겹치니 8자부터
-        int copied = (int) said.stream()
-                .filter(s -> samples.stream().anyMatch(x -> x.length() >= 8 && s.contains(x.strip())))
-                .count();
         String all = String.join("\n", said);
         List<String> missing = expect.stream().filter(w -> !all.contains(w)).toList();
         List<String> forbidden = forbid.stream().filter(all::contains).toList();
@@ -191,7 +182,6 @@ public class QualityService {
             fails.add("질문으로 끝난 답 " + Math.round(questionEnd * 100) + "%");
         if (directions > 0) fails.add("지문 " + directions);
         if (emoji > 0) fails.add("이모티콘 " + emoji);
-        if (copied > 0) fails.add("말투 예시를 그대로 씀 " + copied);
         long breaks = said.stream().filter(s -> s.contains("\n")).count();
         if (breaks > 0) fails.add("줄바꿈이 든 답 " + breaks);
         if (!missing.isEmpty()) fails.add("장면 말이 안 나옴 " + missing);
@@ -206,7 +196,6 @@ public class QualityService {
                 midLen,
                 directions,
                 emoji,
-                copied,
                 missing,
                 forbidden,
                 told.size(),

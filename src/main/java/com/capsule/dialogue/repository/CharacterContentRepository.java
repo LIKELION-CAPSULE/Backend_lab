@@ -5,7 +5,6 @@ import com.capsule.dialogue.config.DialogueProperties.ScoreRule;
 import com.capsule.dialogue.dto.CharacterContent;
 import com.capsule.dialogue.dto.CharacterContent.Line;
 import com.capsule.dialogue.dto.CharacterContent.Lore;
-import com.capsule.dialogue.dto.CharacterContent.Sample;
 import com.capsule.relation.api.RelationTypes.SignalType;
 import java.sql.Array;
 import java.sql.ResultSet;
@@ -30,7 +29,6 @@ import tools.jackson.core.type.TypeReference;
 public class CharacterContentRepository {
 
     private static final TypeReference<Map<String, String>> STRING_MAP = new TypeReference<>() {};
-    private static final TypeReference<List<Sample>> SAMPLES = new TypeReference<>() {};
     private static final TypeReference<List<Lore>> LORE = new TypeReference<>() {};
     private static final TypeReference<List<CharacterContent.Episode>> EPISODES = new TypeReference<>() {};
 
@@ -76,12 +74,11 @@ public class CharacterContentRepository {
                 List<String> expressions,
                 String guide,
                 String tones,
-                String samples,
                 String lore) {}
         Optional<Row> profile = jdbc.sql("""
                         SELECT code, content_version, speaker, bible, rules, safety, expressions,
                                expression_guide::text AS guide, stage_tones::text AS tones,
-                               samples::text AS samples, lore::text AS lore
+                               lore::text AS lore
                         FROM character_profiles WHERE character_id = ?""")
                 .param(characterId)
                 .query((rs, n) -> new Row(
@@ -94,7 +91,6 @@ public class CharacterContentRepository {
                         strings(rs, "expressions"),
                         rs.getString("guide"),
                         rs.getString("tones"),
-                        rs.getString("samples"),
                         rs.getString("lore")))
                 .optional();
         if (profile.isEmpty()) return Optional.empty();
@@ -143,7 +139,6 @@ public class CharacterContentRepository {
                 LlmJson.JSON.readValue(p.guide(), STRING_MAP),
                 tones,
                 lines,
-                LlmJson.JSON.readValue(p.samples(), SAMPLES),
                 scores,
                 habits,
                 LlmJson.JSON.readValue(p.lore(), LORE),
@@ -152,13 +147,7 @@ public class CharacterContentRepository {
                                 .param(characterId)
                                 .query(String.class)
                                 .single(),
-                        EPISODES),
-                LlmJson.JSON.readValue(
-                        jdbc.sql("SELECT mate::text FROM character_profiles WHERE character_id = ?")
-                                .param(characterId)
-                                .query(String.class)
-                                .single(),
-                        CharacterContent.Mate.class)));
+                        EPISODES)));
     }
 
     /**
@@ -173,15 +162,13 @@ public class CharacterContentRepository {
         jdbc.sql("DELETE FROM character_profiles WHERE character_id = ? OR code = ?")
                 .params(id, c.code())
                 .update(); // 하위 행은 CASCADE
-        // 옛 칸 study_style · break_style은 NOT NULL이라 빈 값을 넣는다 (읽지 않음, 지우는 마이그레이션은 따로)
+        // 옛 칸 study_style · break_style은 NOT NULL이라 빈 값을 넣는다. samples · mate는 기본값 (넷 다 읽지 않음, 지우는 마이그레이션은 따로)
         jdbc.sql("""
                         INSERT INTO character_profiles
                             (character_id, code, content_version, speaker, bible, rules, safety, expressions,
-                             expression_guide, stage_tones, study_style, break_style, samples, lore, episodes,
-                             mate, lab_edited_at)
+                             expression_guide, stage_tones, study_style, break_style, lore, episodes, lab_edited_at)
                         VALUES (?, ?, ?, ?, ?, ?, ?, ARRAY(SELECT jsonb_array_elements_text(CAST(? AS jsonb))),
-                                CAST(? AS jsonb), CAST(? AS jsonb), '', '', CAST(? AS jsonb), CAST(? AS jsonb),
-                                CAST(? AS jsonb), CAST(? AS jsonb), ?)""")
+                                CAST(? AS jsonb), CAST(? AS jsonb), '', '', CAST(? AS jsonb), CAST(? AS jsonb), ?)""")
                 .params(
                         id,
                         c.code(),
@@ -193,10 +180,8 @@ public class CharacterContentRepository {
                         LlmJson.write(c.expressions()),
                         LlmJson.write(c.expressionGuide()),
                         LlmJson.write(c.stageTones()),
-                        LlmJson.write(c.samples() == null ? List.of() : c.samples()),
                         LlmJson.write(c.lore()),
                         LlmJson.write(c.episodes()),
-                        LlmJson.write(c.mate()),
                         labEditedAt == null ? null : java.sql.Timestamp.from(labEditedAt))
                 .update();
         for (Line l : c.lines()) {

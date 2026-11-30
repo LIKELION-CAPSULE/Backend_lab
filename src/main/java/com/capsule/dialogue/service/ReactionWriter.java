@@ -13,7 +13,6 @@ import com.capsule.dialogue.dto.ChatLine;
 import com.capsule.dialogue.dto.LlmContext;
 import com.capsule.dialogue.dto.LlmPurpose;
 import com.capsule.dialogue.dto.ReactionLine;
-import java.time.Clock;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -38,12 +37,9 @@ public class ReactionWriter {
     private final PromptService prompts;
     private final FixedLines fixed;
     private final RuntimeSettings<DialogueProperties> props;
-    /** 오늘 근황을 넣는 상태 변화: 연결 첫 인사만 (다른 상태 변화에도 넣었더니 한마디마다 근황을 꺼냈다) */
-    private static final List<String> TODAY_TRIGGERS = List.of("GREETING");
 
     private final CharacterContents contents;
     private final ExpressionPicker expressionPicker;
-    private final Clock clock;
     private final EpisodeService episodes;
 
     public boolean usesLlm(String trigger) {
@@ -136,11 +132,10 @@ public class ReactionWriter {
                                         nickname,
                                         summary,
                                         recent,
-                                        TODAY_TRIGGERS.contains(trigger) ? SceneChatPipeline.today(c, clock) : null,
                                         c.toneFor(stage),
                                         examples(c, trigger, intensity, stage, nickname),
-                                        // 말 걸기는 지금 장면의 얘깃거리를 하나 던진다 (2026-11-29)
-                                        "IDLE".equals(trigger) ? MateScene.idleTalk(c, stage) : null),
+                                        // 말 걸기는 지금 장면의 소재를 하나 던진다 (할 말이 없을 때, ADR 0042)
+                                        "IDLE".equals(trigger) ? MateScene.idleTalk(c) : null),
                                 false)),
                 messages,
                 ctx.withPrompts(List.of(system.getId())),
@@ -172,25 +167,16 @@ public class ReactionWriter {
                 .toList();
     }
 
-    /** 상태 반응의 상황 카드. 지난 연결 흐름 ·오늘 근황이 있으면 다시 만난 사이처럼 (연결 첫 인사) */
+    /**
+     * 상태 반응의 상황 카드. 지난 연결 흐름이 있으면 다시 만난 사이처럼
+     *
+     * @param talk 말 걸기에서 메이트가 먼저 꺼낼 얘기 줄(MateScene.idleTalk). 있으면 '이번 말' 줄 대신
+     */
     public static String card(
             CharacterContent c,
             String nickname,
             String summary,
             List<ChatLine> recent,
-            String today,
-            String tone,
-            List<String> examples) {
-        return card(c, nickname, summary, recent, today, tone, examples, null);
-    }
-
-    /** @param talk 말 걸기에서 메이트가 먼저 꺼낼 얘기 줄(MateScene.idleTalk). 있으면 '이번 말' 줄 대신 */
-    public static String card(
-            CharacterContent c,
-            String nickname,
-            String summary,
-            List<ChatLine> recent,
-            String today,
             String tone,
             List<String> examples,
             String talk) {
@@ -199,7 +185,6 @@ public class ReactionWriter {
         L.add("사용자: " + nickname);
         // 관계 설명 한 줄: 예시 두 줄만 주면 단계 4도 단계 1처럼 차가웠다 (2026-11-06 품질 테스트, haiku)
         if (tone != null && !tone.isBlank()) L.add("지금 이 사람과의 사이: " + tone.replace("\n", " "));
-        if (today != null) L.add(c.speaker() + " 오늘: " + today);
         if (summary != null && !summary.isBlank()) L.add("<지난 연결 흐름 (최근 것이 아래)>\n" + summary + "\n</지난 연결 흐름>");
         if (!examples.isEmpty())
             L.add("<이럴 때 말투 예시 (분위기만, 그대로 쓰지 않는다)>\n- " + String.join("\n- ", examples) + "\n</이럴 때 말투 예시>");
