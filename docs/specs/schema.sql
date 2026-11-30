@@ -159,6 +159,10 @@
 -- 2026-11-29 변경 (운영 지급 크레딧, ADR 0049)
 --   - credit_grants.kind · credit_ledger.type에 BUSINESS(운영 지급) 추가
 --   - credit_business_grants 추가: 누구에게 · 얼마 · 왜 · 누가 줬는지 (Supabase에서 그대로 보는 기록)
+--
+-- 2026-11-30 변경 (옛 대화 경로 삭제, ADR 0051. 주석만, 구조 변경 없음)
+--   - chat_messages.signal, character_scores, character_habits, character_profiles.study_style · break_style: 읽고 쓰는 코드 없음
+--     (컬럼 · 테이블 지우기는 운영 배포 뒤 새 마이그레이션). prompt_versions의 옛 키 행(chat.system · chat.context · reaction.system · closing.system)도 읽지 않음
 -- =====================================================================
 
 BEGIN;
@@ -717,7 +721,7 @@ CREATE TABLE chat_messages (
     request_id      uuid        NOT NULL,                 -- 사용자 메시지와 그 답변이 같은 값
     sender          text        NOT NULL CHECK (sender IN ('USER', 'CHARACTER')),
     content         text        NOT NULL,
-    signal          text,                                 -- USER일 때 말의 종류 (같은 연결 안 반복 규칙: 고민 1번, 무례 반복, 칭찬 연타. 에피소드 없는 캐릭터만)
+    signal          text,                                 -- 안 씀(2026-11-30, ADR 0051). 옛 칸: USER일 때 말의 종류. 쓰는 코드 없음, 삭제는 운영 배포 뒤 새 마이그레이션
     created_at      timestamptz NOT NULL DEFAULT now(),
     recapped_at     timestamptz,                          -- 흐름 카드에 넣은 시각. null이면 아직 (2026-11-23)
     input_type      text CHECK (input_type IN ('TEXT', 'QUICK', 'VOICE')),  -- USER만 (2026-11-23 전 행은 null)
@@ -816,8 +820,8 @@ CREATE TABLE character_profiles (
     expressions          text[]      NOT NULL,           -- 고를 수 있는 표정 (19 · 20 응답 emotion 값)
     expression_guide     jsonb       NOT NULL DEFAULT '{}',  -- 표정 → 언제 쓰는지 (예: {"수줍음": "칭찬 · 다정한 말에"}). 대사를 다 만든 뒤 결정 모델이 이 설명을 보고 expressions 중 하나를 고른다
     stage_tones          jsonb       NOT NULL DEFAULT '{}',  -- 관계 단계 → 그 단계의 관계 설명 (거리감 · 호칭 · 챙김 수위, ADR 0022 결정 19)
-    study_style          text        NOT NULL,           -- 옛 칸 (스터디 시절 답 길이 지시, 읽는 프롬프트 없음. 지우기는 확정 필요)
-    break_style          text        NOT NULL,           -- 옛 칸 (위와 같음)
+    study_style          text        NOT NULL,           -- 안 씀(2026-11-30). 옛 칸 (스터디 시절 답 길이 지시, 읽는 프롬프트 없음. 지우기는 운영 배포 뒤 새 마이그레이션)
+    break_style          text        NOT NULL,           -- 안 씀(2026-11-30). 옛 칸 (위와 같음)
     samples              jsonb       NOT NULL DEFAULT '[]',  -- 옛 칸 (관계 단계별 말투 샘플. 2026-11-30부터 읽는 코드 없음, ADR 0042)
     lore                 jsonb       NOT NULL DEFAULT '[]',  -- 로어북 [{"title", "keys": [...], "text"}]. 방금 주고받은 말에 keys 중 하나가 있으면 그 카드만 답장 프롬프트에 (옛 구조 2장 · 메이트 구조 3장). 설정도, 그 상황에서만 필요한 규칙도 같은 모양 (ADR 0040)
     episodes             jsonb       NOT NULL DEFAULT '[]',  -- 에피소드(장면) [{"code", "title", "prompt", "unlockStage", "tone", "lore", "topics": ["할 말 없을 때 꺼내는 소재", ...], "background", "outfit", "place", "summary", "sampleLine"}]. 있으면 답장이 메이트 구조로 돈다 (ADR 0037 · 0039 · 0040 · 0042)
@@ -843,7 +847,7 @@ CREATE TABLE character_lines (
 );
 CREATE INDEX idx_character_lines_situation ON character_lines (character_id, situation, sort);
 
--- 대화 점수표 (말의 종류별). 없으면 서버 설정의 기본 표
+-- 안 씀(2026-11-30, ADR 0051). 옛 대화 점수표 (말의 종류별): 점수를 매기는 코드가 없다. 시더 · 실험실 편집기만 읽고 쓴다. 지우기는 운영 배포 뒤 새 마이그레이션
 CREATE TABLE character_scores (
     character_id     bigint  NOT NULL REFERENCES character_profiles (character_id) ON DELETE CASCADE,
     signal           text    NOT NULL,
@@ -854,7 +858,7 @@ CREATE TABLE character_scores (
     PRIMARY KEY (character_id, signal)
 );
 
--- 피할 말버릇 (예: 첫마디 금지, 연결에 한 번)
+-- 안 씀(2026-11-30, ADR 0047 · 0051). 옛 피할 말버릇 (예: 첫마디 금지, 연결에 한 번): 프롬프트에 넣지 않는다. 지우기는 운영 배포 뒤 새 마이그레이션
 CREATE TABLE character_habits (
     id           bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     character_id bigint NOT NULL REFERENCES character_profiles (character_id) ON DELETE CASCADE,
@@ -867,7 +871,7 @@ CREATE TABLE character_habits (
 -- (키, 캐릭터)마다 ACTIVE는 하나, 새 버전을 켜면 이전 ACTIVE는 ARCHIVED. 캐릭터 전용 ACTIVE가 공통(character_id NULL)보다 먼저
 CREATE TABLE prompt_versions (
     id           bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    prompt_key   text        NOT NULL,                     -- chat.system · fixed.lines · scene.system 등
+    prompt_key   text        NOT NULL,                     -- mate.system · fixed.lines · summary.system · eval.judge (PromptKey). 옛 키 행은 읽지 않음 (2026-11-30)
     character_id bigint      REFERENCES characters (id),
     version      int         NOT NULL CHECK (version > 0),
     status       text        NOT NULL CHECK (status IN ('DRAFT', 'ACTIVE', 'ARCHIVED')),
