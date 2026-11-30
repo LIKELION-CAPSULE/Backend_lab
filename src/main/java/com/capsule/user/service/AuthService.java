@@ -45,8 +45,11 @@ public class AuthService {
     private static final Pattern EMAIL = Pattern.compile("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$");
     private static final Duration CODE_TTL = Duration.ofMinutes(5);
     private static final Duration VERIFICATION_TTL = Duration.ofMinutes(10);
-    private static final Duration LOGIN_LOCK = Duration.ofMinutes(10); // 2026-11-23 5 → 10분 (피그마 SCR-51 AU-1 초안)
     private static final int MAX_FAILURES = 5;
+    /** 번호를 새로 받아도 이어지는 이메일별 틀린 횟수 (api.md 3, 2026-12-01 보안 리뷰): 24시간 15번 */
+    private static final int DAILY_CODE_FAILURES = 15;
+
+    private static final Duration DAY = Duration.ofHours(24);
     private static final int PASSWORD_MIN = 8;
     private static final int BCRYPT_MAX_BYTES = 72; // 넘으면 BCryptPasswordEncoder가 예외를 던진다
     private static final String KAKAO = "KAKAO";
@@ -62,25 +65,31 @@ public class AuthService {
     private final TransactionTemplate tx;
     private final Clock clock;
     private final SignupPolicy signupPolicy;
+    private final LoginGuard loginGuard;
+    private final MailLimits mailLimits;
+
+    /** 없는 이메일 · 비밀번호 없는 계정도 비밀번호 비교 시간을 쓰게 (응답 시간으로 가입 여부를 알 수 없게, api.md 5) */
+    private volatile String dummyHash;
 
     @Transactional(readOnly = true)
     public List<TermVersion> terms() {
         return terms.latestVersions(Instant.now(clock));
     }
 
-    /** 6자리 번호를 5분 보관하고 메일로 보낸다. 돌려주는 값 = 유효 시간(초) */
-    public int requestVerification(String rawEmail) {
+    /** 6자리 번호를 5분 보관하고 메일로 보낸다. 돌려주는 값 = 유효 시간(초). address = 요청 제한용 접속 주소 */
+    public int requestVerification(String rawEmail, String address) {
         String email = normalize(rawEmail);
         if (!isEmail(email)) {
             throw new ApiException(UserErrorCode.INVALID_EMAIL);
         }
+        mailLimits.address(address); // 409(가입 여부) 판정보다 먼저: 가입 여부 대량 조회도 같이 센다
         if (users.existsByEmail(email)) {
             throw new ApiException(UserErrorCode.EMAIL_ALREADY_USED);
         }
-        String rateKey = "rl:email-verification:" + email;
-        if (!rateLimiter.tryAcquire(rateKey, 1, Duration.ofMinutes(1))) {
-            throw new ApiException(CommonErrorCode.TOO_MANY_REQUESTS);
+        if (codeBlocked(email)) {
+            throw new ApiException(CommonErrorCode.TOO_MANY_REQUESTS); // 24시간 안에 15번 틀림 (api.md 2)
         }
+        String rateKey = mailLimits.verification(email);
         String code = "%06d".formatted(RANDOM.nextInt(1_000_000));
         redis.opsForValue().set(codeKey(email), code, CODE_TTL);
         redis.delete(codeFailKey(email));
@@ -89,27 +98,35 @@ public class AuthService {
         } catch (RuntimeException e) {
             // 메일이 안 나갔는데 1분 동안 429가 나지 않게, 보내지 못한 번호와 제한을 지우고 500으로 넘긴다
             redis.delete(codeKey(email));
-            rateLimiter.reset(rateKey);
+            mailLimits.releaseMinute(rateKey);
             throw e;
         }
         return (int) CODE_TTL.toSeconds();
     }
 
-    /** 맞으면 가입 토큰(10분, 값은 이메일). 5번째로 틀리면 번호를 버린다 */
+    /**
+     * 맞으면 가입 토큰(10분, 값은 이메일). 한 번호를 5번째로 틀리면 번호를 버린다.
+     * 같은 이메일로 24시간 안에 15번 틀리면 번호를 버리고 그 24시간 동안 확인 · 새 번호 요청을 막는다 (api.md 3)
+     */
     public String confirmVerification(String rawEmail, String code) {
         String email = normalize(rawEmail);
+        if (codeBlocked(email)) {
+            redis.delete(List.of(codeKey(email), codeFailKey(email)));
+            throw new ApiException(UserErrorCode.TOO_MANY_ATTEMPTS);
+        }
         String saved = redis.opsForValue().get(codeKey(email));
         if (saved == null) {
             throw new ApiException(UserErrorCode.CODE_EXPIRED);
         }
         if (!saved.equals(code)) {
-            if (!rateLimiter.tryAcquire(codeFailKey(email), MAX_FAILURES - 1, CODE_TTL)) {
+            if (!rateLimiter.tryAcquire(dailyCodeFailKey(email), DAILY_CODE_FAILURES - 1, DAY)
+                    || !rateLimiter.tryAcquire(codeFailKey(email), MAX_FAILURES - 1, CODE_TTL)) {
                 redis.delete(List.of(codeKey(email), codeFailKey(email)));
                 throw new ApiException(UserErrorCode.TOO_MANY_ATTEMPTS);
             }
-            // 남은 시도 횟수 (api.md 3, SCR-51 '(2/5)'): 틀린 횟수는 방금 올린 값
-            String failed = redis.opsForValue().get(codeFailKey(email));
-            int remaining = MAX_FAILURES - (failed == null ? 1 : Integer.parseInt(failed));
+            // 남은 시도 횟수 (api.md 3, SCR-51 '(2/5)'): 틀린 횟수는 방금 올린 값. 24시간 한도가 더 적게 남았으면 그쪽
+            int remaining = Math.min(
+                    MAX_FAILURES - count(codeFailKey(email)), DAILY_CODE_FAILURES - count(dailyCodeFailKey(email)));
             throw new ApiException(UserErrorCode.INVALID_CODE, Map.of("remainingAttempts", remaining));
         }
         redis.delete(List.of(codeKey(email), codeFailKey(email)));
@@ -151,33 +168,46 @@ public class AuthService {
         return new Login(user.getId(), true, true);
     }
 
-    /** 없는 이메일·틀린 비밀번호·탈퇴는 구분하지 않는다. 5번 틀리면 5분 잠금 */
+    /**
+     * 없는 이메일·틀린 비밀번호·탈퇴는 구분하지 않는다(응답도 시간도). 잠금 · 요청 제한은 {@link LoginGuard} (api.md 5).
+     * address = 요청 제한용 접속 주소
+     */
     @Transactional
-    public Login login(String rawEmail, String password) {
+    public Login login(String rawEmail, String password, String address) {
         String email = normalize(rawEmail);
-        String lockKey = loginLockKeys(email).get(0);
-        String failKey = loginLockKeys(email).get(1);
-        if (Boolean.TRUE.equals(redis.hasKey(lockKey))) {
-            throw new ApiException(UserErrorCode.LOGIN_LOCKED);
+        loginGuard.beforeAttempt(email, address);
+        Optional<User> found = users.findByEmail(email).filter(User::isActive);
+        String hash = found.map(User::passwordHash).orElse(null);
+        boolean comparable = password != null && password.getBytes(StandardCharsets.UTF_8).length <= BCRYPT_MAX_BYTES;
+        // 계정이 없어도 같은 비교를 한 번 한다: 있는 계정만 bcrypt 시간이 걸리면 응답 시간으로 가입 여부가 드러남
+        boolean matches = comparable && passwordEncoder.matches(password, hash != null ? hash : dummyHash());
+        if (hash == null || !matches) {
+            throw loginGuard.failed(email, address);
         }
-        Optional<User> user = users.findByEmail(email)
-                .filter(u -> u.isActive()
-                        && u.passwordHash() != null
-                        && password != null
-                        && password.getBytes(StandardCharsets.UTF_8).length <= BCRYPT_MAX_BYTES
-                        && passwordEncoder.matches(password, u.passwordHash()));
-        if (user.isEmpty()) {
-            // ponytail: 실패 횟수 창 = 잠금 시간(5분). 명세에 창 길이가 없음
-            if (!rateLimiter.tryAcquire(failKey, MAX_FAILURES - 1, LOGIN_LOCK)) {
-                rateLimiter.reset(failKey);
-                redis.opsForValue().set(lockKey, "1", LOGIN_LOCK);
-                throw new ApiException(UserErrorCode.LOGIN_LOCKED);
-            }
-            throw new ApiException(UserErrorCode.INVALID_CREDENTIALS);
+        loginGuard.succeeded(email, address);
+        User user = found.get();
+        user.loggedIn(Instant.now(clock));
+        return new Login(user.getId(), user.onboardingRequired(), false);
+    }
+
+    private String dummyHash() {
+        String h = dummyHash;
+        if (h == null) {
+            h = passwordEncoder.encode(TokenService.randomToken());
+            dummyHash = h;
         }
-        rateLimiter.reset(failKey);
-        user.get().loggedIn(Instant.now(clock));
-        return new Login(user.get().getId(), user.get().onboardingRequired(), false);
+        return h;
+    }
+
+    /** 이메일 인증번호를 24시간 안에 15번 틀림 (api.md 2 · 3) */
+    private boolean codeBlocked(String email) {
+        return count(dailyCodeFailKey(email)) >= DAILY_CODE_FAILURES;
+    }
+
+    /** 횟수 키 값 (없으면 0) */
+    private int count(String key) {
+        String value = redis.opsForValue().get(key);
+        return value == null ? 0 : Integer.parseInt(value);
     }
 
     /** 카카오 가입 토큰 (api.md 6 · 49, 2026-11-26): 10분, 1회용. 카카오 회원번호 · 닉네임은 Redis에만 */
@@ -303,9 +333,8 @@ public class AuthService {
         return EMAIL.matcher(normalizedEmail).matches();
     }
 
-    /** 로그인 5회 실패 잠금 키 (비밀번호를 바꾸면 푼다) */
-    public static List<String> loginLockKeys(String normalizedEmail) {
-        return List.of("auth:login-lock:" + normalizedEmail, "auth:login-fail:" + normalizedEmail);
+    private static String dailyCodeFailKey(String email) {
+        return "auth:email-code-fail-day:" + email;
     }
 
     private static String codeKey(String email) {
