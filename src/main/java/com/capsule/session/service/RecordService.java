@@ -9,10 +9,12 @@ import com.capsule.content.api.UnlockQuery;
 import com.capsule.relation.api.RelationQuery;
 import com.capsule.relation.api.RelationTypes.IntimacyNow;
 import com.capsule.session.domain.MateConnection;
+import com.capsule.session.dto.ConnectionListResponse;
 import com.capsule.session.dto.MyMatesResponse;
 import com.capsule.session.dto.RecordsResponse;
 import com.capsule.session.repository.MateConnectionRepository;
 import com.capsule.session.repository.MateTotals;
+import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.DayOfWeek;
 import java.time.Instant;
@@ -21,6 +23,7 @@ import java.time.YearMonth;
 import java.time.format.DateTimeParseException;
 import java.time.temporal.TemporalAdjusters;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -34,13 +37,26 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** 내 메이트 (api.md 37) · 내 기록 (api.md 38). 끝난 연결(connections)만 모은다 */
+/** 내 메이트 (api.md 37) · 내 기록 (api.md 38) · 끝난 연결 목록 (api.md 54). 끝난 연결(connections)만 모은다 */
 @Service
 @RequiredArgsConstructor
 public class RecordService {
 
     private static final int RECENT_SIZE = 5;
     private static final Set<String> RANGES = Set.of("DAY", "WEEK", "MONTH", "YEAR");
+
+    /**
+     * 짧은 연결 기준 (api.md 37 '짧은 연결', 2026-12-01 프론트 요청): 연결 시간이 이보다 짧으면 횟수 · 함께한 날 · 목록에서 뺀다.
+     * 시간 합계에는 넣는다. 프론트는 60초 미만 연결을 목록에 보이지 않고 캡슐도 주지 않는다
+     */
+    public static final int COUNTED_MIN_SECONDS = 60;
+
+    /** 54 목록 한 번에 받을 개수: 기본 · 최대 */
+    private static final int PAGE_DEFAULT = 20;
+
+    private static final int PAGE_MAX = 50;
+    private static final Instant NO_LOWER = Instant.parse("1970-01-01T00:00:00Z");
+    private static final Instant NO_UPPER = Instant.parse("9999-01-01T00:00:00Z");
 
     private final MateConnectionRepository sessions;
     private final MateQuery mates;
@@ -52,7 +68,7 @@ public class RecordService {
 
     @Transactional(readOnly = true)
     public MyMatesResponse myMates(long userId) {
-        List<MateTotals> totals = sessions.mateTotals(userId);
+        List<MateTotals> totals = sessions.mateTotals(userId, COUNTED_MIN_SECONDS);
         if (totals.isEmpty()) {
             return new MyMatesResponse(List.of());
         }
@@ -74,7 +90,13 @@ public class RecordService {
                     t.getConnectedSeconds().intValue(),
                     relationOf(mate, relations.intimacyNow(userId, mateId)),
                     unlocksOf(mate, unlocked),
-                    sessions.recentEnded(userId, mateId).stream()
+                    sessions
+                            .recentEnded(
+                                    userId,
+                                    mateId,
+                                    COUNTED_MIN_SECONDS,
+                                    org.springframework.data.domain.Limit.of(RECENT_SIZE))
+                            .stream()
                             .map(s -> new MyMatesResponse.Recent(
                                     s.getId(),
                                     s.getStartedAt(),
@@ -164,19 +186,22 @@ public class RecordService {
         Set<LocalDate> days = new HashSet<>();
         int present = 0;
         int connected = 0;
+        int count = 0;
         for (MateConnection s : list) {
             LocalDate day = ConnectionDay.dayOf(s.getStartedAt());
-            days.add(day);
+            boolean counted = counted(s); // 짧은 연결은 시간 합계에만 (api.md 37 '짧은 연결')
+            if (counted) days.add(day);
             int[] b = buckets.get(byMonth ? YearMonth.from(day).toString() : day.toString());
             b[0] += s.getPresentSeconds();
             b[1] += s.getConnectedSeconds();
-            b[2]++;
+            if (counted) b[2]++;
             int[] m = byMate.computeIfAbsent(s.characterId(), k -> new int[3]);
             m[0] += s.getPresentSeconds();
             m[1] += s.getConnectedSeconds();
-            m[2]++;
+            if (counted) m[2]++;
             present += s.getPresentSeconds();
             connected += s.getConnectedSeconds();
+            if (counted) count++;
         }
 
         Map<Long, String> names = new HashMap<>();
@@ -197,6 +222,7 @@ public class RecordService {
                         .thenComparingLong(RecordsResponse.MateSummary::mateId))
                 .toList();
         List<RecordsResponse.Recent> recent = list.stream()
+                .filter(RecordService::counted) // 짧은 연결이 최근 5개 자리를 차지하지 않게
                 .sorted(Comparator.comparing(MateConnection::getEndedAt)
                         .thenComparing(MateConnection::getId)
                         .reversed())
@@ -216,13 +242,94 @@ public class RecordService {
                 present,
                 connected,
                 days.size(),
-                list.size(),
+                count,
                 buckets.entrySet().stream()
                         .map(e -> new RecordsResponse.Bucket(
                                 e.getKey(), e.getValue()[0], e.getValue()[1], e.getValue()[2]))
                         .toList(),
                 mateList,
                 recent);
+    }
+
+    // ---- 54 끝난 연결 목록
+
+    /**
+     * 조건은 모두 선택: mateId, date 또는 from · to(양끝 포함), cursor, size. 시작 시각 최신순 키셋 페이지.
+     * date와 from · to를 같이 주거나, from > to, size 범위 밖, 잘못된 cursor는 400 INVALID_REQUEST
+     */
+    @Transactional(readOnly = true)
+    public ConnectionListResponse connections(
+            long userId, Long mateId, String date, String from, String to, String cursor, Integer size) {
+        if (date != null && (from != null || to != null)) {
+            throw new ApiException(CommonErrorCode.INVALID_REQUEST);
+        }
+        int pageSize = size == null ? PAGE_DEFAULT : size;
+        if (pageSize < 1 || pageSize > PAGE_MAX) {
+            throw new ApiException(CommonErrorCode.INVALID_REQUEST);
+        }
+        LocalDate fromDay = date != null ? parseDate(date) : from == null ? null : parseDate(from);
+        LocalDate toDay = date != null ? fromDay : to == null ? null : parseDate(to);
+        if (fromDay != null && toDay != null && fromDay.isAfter(toDay)) {
+            throw new ApiException(CommonErrorCode.INVALID_REQUEST);
+        }
+        Cursor after = cursor == null ? new Cursor(NO_UPPER, Long.MAX_VALUE) : Cursor.decode(cursor);
+
+        // 한 개 더 읽어서 다음 페이지가 있는지 본다
+        List<MateConnection> page = sessions.endedPage(
+                userId,
+                COUNTED_MIN_SECONDS,
+                mateId == null,
+                mateId == null ? 0 : mateId,
+                fromDay == null ? NO_LOWER : ConnectionDay.startOf(fromDay),
+                toDay == null ? NO_UPPER : ConnectionDay.startOf(toDay.plusDays(1)),
+                after.startedAt(),
+                after.id(),
+                org.springframework.data.domain.Limit.of(pageSize + 1));
+        boolean more = page.size() > pageSize;
+        List<MateConnection> shown = more ? page.subList(0, pageSize) : page;
+
+        Map<Long, String> names = new HashMap<>();
+        List<ConnectionListResponse.Item> items = shown.stream()
+                .map(s -> new ConnectionListResponse.Item(
+                        s.getId(),
+                        s.characterId(),
+                        names.computeIfAbsent(
+                                s.characterId(),
+                                k -> mates.find(k).map(MateInfo::name).orElse(null)),
+                        s.getStartedAt(),
+                        s.getEndedAt(),
+                        s.getConnectedSeconds(),
+                        s.getPresentSeconds()))
+                .toList();
+        MateConnection last = shown.isEmpty() ? null : shown.getLast();
+        String next = more ? new Cursor(last.getStartedAt(), last.getId()).encode() : null;
+        return new ConnectionListResponse(items, next);
+    }
+
+    /** 다음 페이지 자리: 마지막 항목의 (시작 시각, id). 화면에는 뜻 없는 문자열로 (base64url) */
+    record Cursor(Instant startedAt, long id) {
+
+        String encode() {
+            return Base64.getUrlEncoder()
+                    .withoutPadding()
+                    .encodeToString((startedAt + "|" + id).getBytes(StandardCharsets.UTF_8));
+        }
+
+        static Cursor decode(String value) {
+            try {
+                String raw = new String(Base64.getUrlDecoder().decode(value), StandardCharsets.UTF_8);
+                int bar = raw.indexOf('|');
+                if (bar < 0) throw new IllegalArgumentException("no separator");
+                return new Cursor(Instant.parse(raw.substring(0, bar)), Long.parseLong(raw.substring(bar + 1)));
+            } catch (IllegalArgumentException | DateTimeParseException e) { // NumberFormatException 포함
+                throw new ApiException(CommonErrorCode.INVALID_REQUEST);
+            }
+        }
+    }
+
+    /** 횟수 · 함께한 날 · 목록에 넣는 연결 (짧은 연결 제외) */
+    static boolean counted(MateConnection s) {
+        return s.getConnectedSeconds() >= COUNTED_MIN_SECONDS;
     }
 
     private static LocalDate parseDate(String date) {
