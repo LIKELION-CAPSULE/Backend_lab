@@ -228,8 +228,11 @@ class RecordApiTest {
                 .andExpect(jsonPath("$.data.buckets[0].key").value("2026-11-02"))
                 .andExpect(jsonPath("$.data.buckets[0].connectedSeconds").value(1000))
                 .andExpect(jsonPath("$.data.buckets[0].presentSeconds").value(800))
+                .andExpect(jsonPath("$.data.buckets[0].connectionCount").value(1))
                 .andExpect(jsonPath("$.data.buckets[1].connectedSeconds").value(2000))
                 .andExpect(jsonPath("$.data.buckets[2].connectedSeconds").value(0))
+                .andExpect(jsonPath("$.data.buckets[2].connectionCount").value(0))
+                .andExpect(jsonPath("$.data.buckets[3].connectionCount").value(0)) // 취소한 연결은 횟수에도 안 셈
                 .andExpect(jsonPath("$.data.buckets[6].key").value("2026-11-08"))
                 .andExpect(jsonPath("$.data.buckets[6].connectedSeconds").value(3000))
                 .andExpect(jsonPath("$.data.mates", hasSize(1)))
@@ -249,6 +252,32 @@ class RecordApiTest {
         records("range=WEEK&date=2026-11-08")
                 .andExpect(jsonPath("$.data.from").value("2026-11-02"))
                 .andExpect(jsonPath("$.data.connectionCount").value(3));
+    }
+
+    @Test
+    void dayReturnsEveryConnectionOfThatDay() throws Exception {
+        for (int i = 0; i < 7; i++) { // KST 11/4 05:00부터 1시간마다 7번
+            connection(
+                    1,
+                    java.time.Instant.parse("2026-11-03T20:00:00Z")
+                            .plusSeconds(3600L * i)
+                            .toString(),
+                    60,
+                    60);
+        }
+        connection(1, "2026-11-04T20:00:00Z", 60, 60); // KST 11/5 05:00 → 다음 날
+
+        records("range=DAY&date=2026-11-04")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.from").value("2026-11-04"))
+                .andExpect(jsonPath("$.data.to").value("2026-11-04"))
+                .andExpect(jsonPath("$.data.connectionCount").value(7))
+                .andExpect(jsonPath("$.data.buckets", hasSize(1)))
+                .andExpect(jsonPath("$.data.buckets[0].connectionCount").value(7))
+                .andExpect(jsonPath("$.data.recent", hasSize(7))); // 5개 제한 없음
+        records("range=WEEK&date=2026-11-04")
+                .andExpect(jsonPath("$.data.buckets[2].connectionCount").value(7))
+                .andExpect(jsonPath("$.data.recent", hasSize(5)));
     }
 
     @Test
@@ -321,7 +350,7 @@ class RecordApiTest {
 
     @Test
     void recordsRejectsMissingOrInvalidQuery() throws Exception {
-        for (String q : List.of("", "range=DAY", "range=week", "range=WEEK&date=2026-13-01", "range=WEEK&mateId=x")) {
+        for (String q : List.of("", "range=HOUR", "range=week", "range=WEEK&date=2026-13-01", "range=WEEK&mateId=x")) {
             records(q)
                     .andExpect(status().isBadRequest())
                     .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));

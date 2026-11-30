@@ -40,7 +40,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class RecordService {
 
     private static final int RECENT_SIZE = 5;
-    private static final Set<String> RANGES = Set.of("WEEK", "MONTH", "YEAR");
+    private static final Set<String> RANGES = Set.of("DAY", "WEEK", "MONTH", "YEAR");
 
     private final MateConnectionRepository sessions;
     private final MateQuery mates;
@@ -124,6 +124,10 @@ public class RecordService {
         LocalDate from;
         LocalDate to;
         switch (range) {
+            case "DAY" -> {
+                from = base;
+                to = base;
+            }
             case "WEEK" -> {
                 from = base.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
                 to = from.plusDays(6);
@@ -144,15 +148,15 @@ public class RecordService {
                 .filter(s -> mateId == null || s.characterId() == mateId)
                 .toList();
 
-        // 빈 칸도 0으로: 기간의 칸을 먼저 다 만든다
+        // 빈 칸도 0으로: 기간의 칸을 먼저 다 만든다 (present · connected · count)
         Map<String, int[]> buckets = new LinkedHashMap<>();
         if (byMonth) {
             for (YearMonth m = YearMonth.from(from); !m.isAfter(YearMonth.from(to)); m = m.plusMonths(1)) {
-                buckets.put(m.toString(), new int[2]);
+                buckets.put(m.toString(), new int[3]);
             }
         } else {
             for (LocalDate d = from; !d.isAfter(to); d = d.plusDays(1)) {
-                buckets.put(d.toString(), new int[2]);
+                buckets.put(d.toString(), new int[3]);
             }
         }
         Map<Long, int[]> byMate = new LinkedHashMap<>(); // present · connected · count
@@ -165,6 +169,7 @@ public class RecordService {
             int[] b = buckets.get(byMonth ? YearMonth.from(day).toString() : day.toString());
             b[0] += s.getPresentSeconds();
             b[1] += s.getConnectedSeconds();
+            b[2]++;
             int[] m = byMate.computeIfAbsent(s.characterId(), k -> new int[3]);
             m[0] += s.getPresentSeconds();
             m[1] += s.getConnectedSeconds();
@@ -194,7 +199,7 @@ public class RecordService {
                 .sorted(Comparator.comparing(MateConnection::getEndedAt)
                         .thenComparing(MateConnection::getId)
                         .reversed())
-                .limit(RECENT_SIZE)
+                .limit("DAY".equals(range) ? Long.MAX_VALUE : RECENT_SIZE) // DAY는 그날 연결 전부
                 .map(s -> new RecordsResponse.Recent(
                         s.getId(),
                         s.characterId(),
@@ -212,7 +217,8 @@ public class RecordService {
                 days.size(),
                 list.size(),
                 buckets.entrySet().stream()
-                        .map(e -> new RecordsResponse.Bucket(e.getKey(), e.getValue()[0], e.getValue()[1]))
+                        .map(e -> new RecordsResponse.Bucket(
+                                e.getKey(), e.getValue()[0], e.getValue()[1], e.getValue()[2]))
                         .toList(),
                 mateList,
                 recent);

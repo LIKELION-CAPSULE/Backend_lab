@@ -30,7 +30,7 @@ public class RecordController {
     @Tag(name = ApiTags.CONNECTION)
     @Operation(
             summary = "38. 내 기록",
-            description = "기간별(WEEK · MONTH · YEAR) 함께한 시간 · 연결 시간, 달력, 메이트별 요약, 최근 연결 (명세: api.md 38)")
+            description = "기간별(DAY · WEEK · MONTH · YEAR) 함께한 시간 · 연결 시간, 달력, 메이트별 요약, 최근 연결 (명세: api.md 38)")
     @GetMapping("/api/records")
     public ApiResponse<RecordsResponse> records(
             @LoginUser long userId,
