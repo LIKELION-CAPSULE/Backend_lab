@@ -42,7 +42,7 @@ public final class MateScene {
         vars.put("speaker", c.speaker());
         vars.put("relation", PromptVars.orNone(c.toneFor(stage), "보통"));
         vars.put("episode", c.episode().prompt().strip());
-        vars.put("format", format(c.expressions()));
+        vars.put("format", format(c));
         return vars;
     }
 
@@ -51,14 +51,26 @@ public final class MateScene {
 
     public static final String SPOKEN = "말:";
 
-    /** 답 형식 (답장 mate.system · 상태 반응 scene.reaction의 {{format}}): 표정 키 · 대사 위 지문 · 말 */
-    public static String format(List<String> expressions) {
+    /**
+     * 답 형식 (답장 mate.system · 상태 반응 scene.reaction의 {{format}}): 표정 키 · 대사 위 지문 · 말.
+     * 표정은 언제 쓰는지(expressionGuide)까지 한 줄씩: 이름만 주면 고르는 기준이 없다. 고정 블록이라 캐시는 그대로
+     */
+    public static String format(CharacterContent c) {
+        String faces = c.expressionChoices().entrySet().stream()
+                .map(e -> e.getKey().equals(e.getValue()) ? "- " + e.getKey() : "- " + e.getKey() + ": " + e.getValue())
+                .collect(Collectors.joining("\n"));
         return """
                 # 답하는 형식
                 세 줄로 쓴다.
-                표정: %s 중 하나
+                표정: 아래 중 하나 (이름만)
+                %s
                 지문: 지금 이 순간 네 쪽을 소설처럼 짧게 서술한다. 동작 · 소리 · 시선 · 속마음. 너와 상대는 각자 자기 자리에서 영상통화로 이어져 있다. 네 생김새 · 표정 · 옷 · 배경은 화면이 보여 주니 쓰지 않는다
-                말: 입으로 하는 말. 메신저처럼 한두 문장, 길어도 세 문장 (따옴표 없이)""".formatted(String.join(" · ", expressions));
+                말: 입으로 하는 말. 메신저처럼 한두 문장, 길어도 세 문장 (따옴표 없이)""".formatted(faces);
+    }
+
+    /** 답의 표정 줄 → 화면 표정. 없거나 목록 밖이면 null: 표정을 바꾸지 않는다 (명세 19 · 20, 답장 · 반응 같은 규칙) */
+    public static String expression(CharacterContent c, String picked) {
+        return picked != null && c.expressions().contains(picked) ? picked : null;
     }
 
     /** 앞 답의 숨긴 칸에서 지문 줄을 뺀 것 (표정 줄만). 남는 게 없으면 null */

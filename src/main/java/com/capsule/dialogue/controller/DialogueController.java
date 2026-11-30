@@ -90,7 +90,8 @@ public class DialogueController {
                 send(emitter, "done", done);
                 if (voice != null && done.voice()) {
                     // 남은 글(대체 · 거절 대사는 전부)을 음성으로 보내고, 다 보내면 audio_end
-                    voice.finish(done.content());
+                    if (done.fallback()) voice.finishInstead(done.content());
+                    else voice.finish(done.content());
                     send(emitter, "audio_end", voice.await(dialogue.voiceWait()));
                 } else if (voice != null) {
                     voice.cancel(); // 먼저 온 같은 요청의 답장으로 바뀜: 이 글의 음성은 보내지 않는다 (명세 28: voice false면 audio_end 없음)

@@ -445,8 +445,6 @@ const SET = {
   },
   llm: {
     _groups: ['공급자', '용도별 모델', '모델 표', '가격'],
-    provider: {g: 0, name: '기본 AI 공급자', kind: 'provider', desc: '모든 용도의 기본 공급자. 용도별 표에서 공급자를 따로 정한 용도(예: 결정 → jev)만 예외예요. 키가 없는 공급자는 서버가 받지 않아요.'},
-    fallbackProvider: {g: 0, name: '실패하면 다시 보낼 공급자', kind: 'provider', blank: '없음', desc: '기본 공급자가 실패하면 같은 요청을 이 공급자로 한 번 더 보내요.'},
     maxRetries: {g: 0, name: '같은 공급자 재시도', kind: 'int', unit: '번', min: 0, max: 3, desc: '429 · 5xx · 연결 오류일 때만 같은 공급자로 다시 보내요.'},
     retryBackoff: {g: 0, name: '재시도 전 기다리는 시간', kind: 'dur', unit: '초', max: 2, desc: '0~2초.'},
     routes: {g: 1, name: '용도별 모델 등급 · 출력 한도', kind: 'routes', desc: '용도마다 모델 등급(아래 모델 표의 이름)과 출력 토큰 한도. 공급자를 비우면 기본 공급자. 출력 한도는 상한일 뿐 쓴 만큼만 내요 (Claude 5.5는 숨은 생각 토큰도 여기서 빠져요).'},

@@ -578,7 +578,7 @@ public class DialogueService {
                         reaction.expression(),
                         affinity,
                         violation.isEmpty() && outcome.isEmpty(),
-                        audio(request.tts()),
+                        null, // audioBase64: 답장 음성은 28 스트리밍 audio 이벤트로만 (명세 28 '음성')
                         mode,
                         charged,
                         credits,
@@ -609,6 +609,8 @@ public class DialogueService {
                 PromptVars.tail(history, props.current().signalContextLines()),
                 LlmContext.app(userId, sessionId, null));
         if (!props.current().memoryEnabled() || violation.isPresent()) return response; // 위반한 말은 기억하지 않는다
+        // "ㅇㅇ" · "ㅋㅋ"에는 기억할 게 없고, 대체 대사 턴은 LLM이 이미 실패한 때라 기억 정리(LLM 1~3번)를 또 부르지 않는다
+        if (response.fallback() || MateScene.quiet(request.content())) return response;
         if (props.current().memoryAsync()) LLM_THREADS.execute(remember);
         else remember.run();
         return response;
@@ -691,8 +693,8 @@ public class DialogueService {
 
     /**
      * 이미 답한 requestId면 저장된 답장. mode는 저장된 답장의 모드(요청 값이 아니라), safety는 위반 기록으로,
-     * charged는 처음 답할 때와 같게: 고급 모드이고 위반 턴이 아니고 LLM 답장이었으면(사용자 말에 종류가 남음 = fallback 아님) 30.
-     * credits는 고급 모드면 지금 크레딧 (재전송은 다시 깎지 않는다)
+     * charged는 처음 답할 때와 같게: 이 requestId로 실제로 깎인 크레딧(원장). 옛 추정(사용자 말에 종류가 남음 = LLM 답장)은
+     * 종류를 고르지 않는 메이트에서 늘 0이었다 (2026-11-30). credits는 고급 모드 · 음성이면 지금 크레딧 (재전송은 다시 깎지 않는다)
      */
     private Optional<MessageResponse> answered(Conversation conversation, SessionInfo session, MessageRequest request) {
         // ponytail: 재전송 때 원래 delta(와 감정·모션·표정·fallback)는 다시 보여주지 않음 (명세 20). 필요하면 chat_messages에 같이 저장
@@ -705,11 +707,7 @@ public class DialogueService {
                     Credits credits = null;
                     boolean advanced = mode == ChatMode.ADVANCED;
                     if (advanced || m.isVoiceCharged()) {
-                        boolean llmReply = !warned
-                                && question(conversation, request)
-                                        .map(q -> q.getSignal() != null)
-                                        .orElse(false);
-                        if (llmReply) charged = (advanced ? ADVANCED_COST : 0) + (m.isVoiceCharged() ? VOICE_COST : 0);
+                        charged = creditQuery.spentFor(userId, request.requestId());
                         credits = tx.execute(s -> creditQuery.current(userId));
                     }
                     return new MessageResponse(
@@ -722,7 +720,7 @@ public class DialogueService {
                             null,
                             unchanged(userId, session.characterId()),
                             false,
-                            audio(request.tts()),
+                            null, // audioBase64: 답장 음성은 28 스트리밍 audio 이벤트로만 (명세 28 '음성')
                             mode,
                             charged,
                             credits,
@@ -899,14 +897,6 @@ public class DialogueService {
 
     private <T> Optional<T> withinBudget(Supplier<T> call) {
         return await(start(call));
-    }
-
-    /**
-     * 20 응답의 audioBase64는 늘 null: 답장 음성은 28 스트리밍의 audio 이벤트로만 (명세 28 '음성', ADR 0034).
-     * 상태 반응(19) 음성은 {@link #reactionVoice}
-     */
-    private static String audio(Boolean tts) {
-        return null;
     }
 
     /** 크레딧 내역 문구 (명세 33 · 34): "고급 모드 · 채린" · "보이스 대화 · 채린" · "고급 모드 · 보이스 대화 · 채린" */

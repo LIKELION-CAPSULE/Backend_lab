@@ -54,6 +54,13 @@ public class CreditService implements CreditQuery, CreditCommands {
     }
 
     @Override
+    public int spentFor(long userId, UUID requestId) {
+        return ledger.findByUserIdAndRequestId(userId, requestId)
+                .map(e -> Math.max(0, -e.getChange()))
+                .orElse(0);
+    }
+
+    @Override
     public SpendResult spend(long userId, int amount, String title, UUID requestId) {
         if (amount <= 0) throw new IllegalArgumentException("amount must be positive");
         if (title == null || title.isBlank()) throw new IllegalArgumentException("title is required");

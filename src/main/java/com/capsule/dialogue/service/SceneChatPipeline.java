@@ -55,8 +55,7 @@ public class SceneChatPipeline implements ChatPipeline {
     public ChatOutcome reply(ChatInput in, LlmContext ctx, Consumer<String> onText) {
         long characterId = in.character().id();
         // 에피소드가 있는 캐릭터 설정이 없으면 공통 프롬프트(SIMPLE)로 말한다: 새 캐릭터 행만 넣어도 대화는 된다
-        java.util.Optional<CharacterContent> found =
-                contents.find(characterId).filter(x -> !x.episodes().isEmpty());
+        java.util.Optional<CharacterContent> found = contents.mate(characterId);
         if (found.isEmpty()) return generic.reply(in, ctx, onText);
         // 장면: in.episode() 그대로 (서비스 = 이 연결에 고정한 장면, 실험실 = 고른 값). 없으면 친밀도로 열린 것 중 마지막
         CharacterContent c =
@@ -74,13 +73,12 @@ public class SceneChatPipeline implements ChatPipeline {
         Llm.Result r =
                 llm.complete(LlmPurpose.CHAT, blocks, messages, ctx.withPrompts(List.of(system.getId())), onText);
 
-        // 표정 · 지문 · 말: 말은 말풍선, 지문은 그 위에, 표정은 답이 고른 것. 목록 밖 표정이면 첫 표정(기본)
+        // 표정 · 지문 · 말: 말은 말풍선, 지문은 그 위에, 표정은 답이 고른 것 (없거나 목록 밖이면 null = 얼굴 그대로)
         MateScene.Reply parsed = MateScene.parse(spoken(r)); // spoken: 옛 JSON 모양 답이면 reply 글만
         // 대사가 없는 답(표정 · 지문만)은 실패로: 서비스가 대체 대사로 넘긴다 (칸 이름이 화면 · 음성으로 나가지 않게)
         if (parsed.line().isBlank()) throw new IllegalStateException("메이트 답에 대사가 없음: " + r.text());
         String reply = MateScene.spoken(parsed.line());
-        List<String> open = c.expressions();
-        String emotion = open.contains(parsed.emotion()) ? parsed.emotion() : open.isEmpty() ? null : open.getFirst();
+        String emotion = MateScene.expression(c, parsed.emotion());
 
         Map<String, Object> trace = new LinkedHashMap<>();
         trace.put("episode", c.episode().code());

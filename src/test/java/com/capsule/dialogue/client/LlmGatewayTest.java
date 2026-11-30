@@ -121,6 +121,33 @@ class LlmGatewayTest {
         assertThat(rows.get(1).getRequest()).isNull(); // 서비스 호출은 원문을 남기지 않음 (log-content=false)
     }
 
+    /** B9: 글이 한 조각이라도 흘러간 스트림이 끊기면 재시도 · 대체 공급자 없이 실패 (화면 글이 되감기고 비용이 두 배였다) */
+    @Test
+    void streamThatAlreadySentTextIsNotRetried() {
+        Scripted openai = new Scripted("openai", OK);
+        LlmProvider halfway = new Scripted("anthropic") {
+            @Override
+            public Llm.Result complete(ProviderRequest request, Consumer<String> onText) {
+                requests.add(request);
+                onText.accept("표정: 웃음\n말: 그러");
+                throw LlmCallException.http("anthropic", 529, "overloaded");
+            }
+        };
+        List<String> shown = new ArrayList<>();
+
+        assertThatThrownBy(() -> gateway("openai", false, halfway, openai)
+                        .complete(
+                                LlmPurpose.CHAT,
+                                List.of(new Llm.SystemBlock("s", true)),
+                                List.of(new Llm.ChatTurn("user", "u")),
+                                LlmContext.app(1, 2, null),
+                                shown::add))
+                .isInstanceOf(LlmCallException.class);
+        assertThat(((Scripted) halfway).requests).hasSize(1);
+        assertThat(openai.requests).isEmpty();
+        assertThat(shown).containsExactly("표정: 웃음\n말: 그러");
+    }
+
     @Test
     void fallsBackToOtherProviderWithItsOwnModel() {
         Scripted anthropic = new Scripted("anthropic", LlmCallException.http("anthropic", 401, "bad key"));

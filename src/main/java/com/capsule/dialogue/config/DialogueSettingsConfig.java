@@ -25,10 +25,12 @@ public class DialogueSettingsConfig {
 
     private static final String TABLE = "dialogue_settings";
 
-    /** 새 칸을 열 때는 그 값을 매번 읽는지(시작할 때 한 번 읽어 들고 있지 않은지) 먼저 본다 */
+    /**
+     * 새 칸을 열 때는 그 값을 매번 읽는지(시작할 때 한 번 읽어 들고 있지 않은지) 먼저 본다.
+     * 기본 · 대체 공급자(provider · fallbackProvider)는 열지 않는다: 환경변수(Railway) 하나로 정한다 (2026-11-30 승희).
+     * 실험실 저장값이 환경변수를 말없이 덮어 장애 원인을 못 찾았다. 예전에 저장한 값은 RuntimeSettings가 경고하고 무시한다
+     */
     private static final List<String> LLM_PATHS = List.of(
-            "provider",
-            "fallbackProvider",
             "maxRetries",
             "retryBackoff",
             "routes",
@@ -116,6 +118,8 @@ public class DialogueSettingsConfig {
                                 && (!"fake".equals(fallback) || fallback.equals(yml.fallbackProvider())),
                 "fallbackProvider",
                 "비움 · anthropic · openai");
+        // 같으면 대체가 없는 것과 같다 (LlmGateway가 겹치는 공급자를 한 번만 부름. 2026-11-30 장애: 둘 다 openai, 키가 틀림)
+        require(blank(fallback) || !fallback.equals(v.provider()), "fallbackProvider", "기본 공급자와 다른 공급자 (같으면 대체가 없음)");
         require(v.maxRetries() >= 0 && v.maxRetries() <= 3, "maxRetries", "0~3");
         require(
                 v.retryBackoff() != null
@@ -161,9 +165,12 @@ public class DialogueSettingsConfig {
             });
     }
 
-    /** 키는 환경변수로만 들어오므로 yml(시작 때) 값으로 본다 */
+    /**
+     * 키는 환경변수로만 들어오므로 yml(시작 때) 값으로 본다. 시작 때 yml 값 자체도 검사한다(예전엔 yml 값이면 건너뛰어
+     * 기본 · 대체 공급자 키가 없어도 떴다). 키가 있는지만 본다 (맞는 키인지는 첫 호출에서)
+     */
     private static void requireKey(String provider, String ymlValue, LlmProperties yml, String path) {
-        if (blank(provider) || provider.equals(ymlValue)) return;
+        if (blank(provider)) return;
         LlmProperties.Provider s = yml.providerSettings(provider);
         require(s == null || s.hasKey(), path, provider + " API 키가 이 서버에 없음 (Railway 변수)");
     }

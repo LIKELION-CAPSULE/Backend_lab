@@ -39,7 +39,6 @@ public class ReactionWriter {
     private final RuntimeSettings<DialogueProperties> props;
 
     private final CharacterContents contents;
-    private final ExpressionPicker expressionPicker;
     private final EpisodeService episodes;
 
     public boolean usesLlm(String trigger) {
@@ -59,8 +58,7 @@ public class ReactionWriter {
             Map<String, Long> pinned,
             LlmContext ctx) {
         // 에피소드가 있는 캐릭터 설정(메이트)만 장면 반응. 없으면 공통 반응 프롬프트
-        Optional<CharacterContent> content =
-                contents.find(character.id()).filter(x -> !x.episodes().isEmpty());
+        Optional<CharacterContent> content = contents.mate(character.id());
         if (content.isPresent()) {
             // 답장과 같은 장면: 이 연결에서 처음 정한 에피소드 (다음 접속에서 바뀜). 실험실(연결 없음)은 친밀도로 열린 것 중 마지막
             CharacterContent base = content.get();
@@ -124,7 +122,7 @@ public class ReactionWriter {
                                                 "speaker",
                                                 c.speaker(),
                                                 "format",
-                                                MateScene.format(c.expressions()))),
+                                                MateScene.format(c))),
                                 true),
                         new Llm.SystemBlock(
                                 card(
@@ -146,11 +144,8 @@ public class ReactionWriter {
         MateScene.Reply mate = MateScene.parse(said);
         if (mate.line().isBlank()) throw new IllegalStateException("메이트 반응에 대사가 없음: " + said); // 부르는 쪽이 미리 쓴 대사로
         String line = SceneChatPipeline.dropOpening(c, mate.line());
-        String emotion = c.expressions().contains(mate.emotion())
-                ? mate.emotion()
-                // 목록 밖이면 다 쓴 대사를 보고 결정 모델이 그 캐릭터 표정 목록에서 (ADR 0028)
-                : expressionPicker.pick(c, "(방금 일어난 일: " + situation + ")", line, ctx);
-        return new ReactionLine(line, emotion, mate.narration());
+        // 답장과 같은 규칙: 표정 줄이 없거나 목록 밖이면 null (결정 모델로 다시 고르지 않는다, 명세 19 · 20)
+        return new ReactionLine(line, MateScene.expression(c, mate.emotion()), mate.narration());
     }
 
     /**
@@ -190,7 +185,7 @@ public class ReactionWriter {
             L.add("<이럴 때 말투 예시 (분위기만, 그대로 쓰지 않는다)>\n- " + String.join("\n- ", examples) + "\n</이럴 때 말투 예시>");
         List<String> avoid = SceneChatPipeline.avoid(c, recent);
         if (!avoid.isEmpty()) L.add("피할 것: " + String.join(" / ", avoid));
-        L.add(talk != null ? talk : "이번 말: 방금 일어난 일에 바로 반응하는 한마디. 한두 문장으로 짧게. 예시 문장은 그대로 쓰지 않는다. 사용자를 탓하거나 다그치지 않는다");
+        L.add(talk != null ? talk : "이번 말: 방금 일어난 일에 바로 반응하는 한마디. 한두 문장으로 짧게");
         L.add("</상황>");
         return String.join("\n", L);
     }

@@ -97,6 +97,9 @@ class DialogueModeSafetyTest {
     @MockitoSpyBean
     LlmGateway llm;
 
+    @MockitoSpyBean // 메이트(에피소드 있는 설정)로 돌리는 테스트만 채린 설정을 준다. 나머지는 설정 없음 = 공통 프롬프트
+    com.capsule.dialogue.service.CharacterContents characterContents;
+
     @Autowired
     MockMvc mvc;
 
@@ -160,6 +163,23 @@ class DialogueModeSafetyTest {
                 .andExpect(jsonPath("$.data.charged").value(30))
                 .andExpect(jsonPath("$.data.credits.todayRemaining").value(1470));
         assertThat(usedCount()).isEqualTo(1);
+    }
+
+    /** B3: 메이트는 말의 종류를 안 고른다. 옛 재전송은 '종류가 남았으면 LLM 답장'으로 추정해 깎은 턴도 charged 0이었다 */
+    @Test
+    void mateAdvancedResendShowsTheChargeFromTheLedger() throws Exception {
+        org.mockito.Mockito.doReturn(Optional.of(CharacterContentSeeder.load("chaerin", CHARACTER_ID)))
+                .when(characterContents)
+                .find(CHARACTER_ID);
+        UUID requestId = UUID.randomUUID();
+        send(requestId, "오늘 과제 때문에 바빠", "TEXT", "ADVANCED")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.fallback").value(false))
+                .andExpect(jsonPath("$.data.charged").value(30));
+        send(requestId, "오늘 과제 때문에 바빠", "TEXT", "ADVANCED")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.charged").value(30))
+                .andExpect(jsonPath("$.data.credits.todayRemaining").value(1470));
     }
 
     @Test

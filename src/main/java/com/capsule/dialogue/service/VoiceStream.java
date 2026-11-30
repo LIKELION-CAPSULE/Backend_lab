@@ -83,6 +83,15 @@ public class VoiceStream {
         for (String piece : segmenter.flush(finalText)) enqueue(piece);
     }
 
+    /**
+     * 흘러온 답이 실패해 대체 대사로 바뀌었을 때: 대체 대사를 처음부터 읽는다. 안 그러면 이미 읽은 글자 수만큼 건너뛰어
+     * "원래 답 앞부분 + 대체 대사 중간 이후"가 됐다. 이미 보낸 음성 조각은 되돌릴 수 없다
+     */
+    public synchronized void finishInstead(String fallbackText) {
+        segmenter.restart();
+        finish(fallbackText);
+    }
+
     /** 멈춘다 (오류 · 다른 답장으로 바뀜). 이미 보내는 중인 조각도 더 보내지 않는다 */
     public void cancel() {
         synchronized (sendLock) {
