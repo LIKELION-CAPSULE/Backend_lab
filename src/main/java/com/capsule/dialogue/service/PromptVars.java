@@ -116,6 +116,25 @@ public final class PromptVars {
         }
     }
 
+    /**
+     * 질문으로 끝나는 말인지 (되묻기 힌트 · 소재 조건 · 품질 '질문 끝' 비율이 같은 셈을 쓴다, ADR 0053): '?'로 끝나거나,
+     * 문장부호 · 공백을 뗀 끝이 냐 · 니("왔냐." · "뭐 하니"), 또는 -(으)ㄹ까 · -(으)ㄹ래("갈까" · "할래": 앞 글자 받침이 ㄹ일 때만.
+     * "그러니까" · "뭐래" · "품절이래"는 평서문). "아니"와 는데 · 지 · 나도 평서문에 흔해 세지 않는다
+     */
+    public static boolean isQuestion(String said) {
+        if (said == null) return false;
+        String s = said.strip();
+        if (s.endsWith("?") || s.endsWith("？")) return true;
+        String bare = s.replaceAll("[\\p{P}\\p{S}\\s]+$", "");
+        if (bare.length() < 2) return false;
+        char last = bare.charAt(bare.length() - 1);
+        char before = bare.charAt(bare.length() - 2);
+        if (last == '냐') return true;
+        if (last == '니') return !bare.endsWith("아니");
+        boolean rieul = before >= 0xAC00 && before <= 0xD7A3 && (before - 0xAC00) % 28 == 8; // 받침 ㄹ
+        return (last == '까' || last == '래') && rieul;
+    }
+
     /** 대사의 {name} 자리를 이름으로 */
     public static String named(String text, String nickname) {
         return text.replace("{name}", name(nickname));
@@ -129,7 +148,7 @@ public final class PromptVars {
     private static final java.util.regex.Pattern SUBJECT = java.util.regex.Pattern.compile("사용자(은|는|이|가|을|를|과|와)?");
 
     /**
-     * 기억 · 로어북 문장의 주어 '사용자'를 상대 이름으로 (ADR 0052). 바로 붙은 조사는 이름의 받침에 맞춘다:
+     * 기억 · 로어북 문장의 주어 '사용자'를 상대 이름으로 (ADR 0053). 바로 붙은 조사는 이름의 받침에 맞춘다:
      * "사용자는 고2" → "민수는 고2" · "채린은 고2". 그 밖의 조사(의 · 도 · 한테)는 그대로 이어 붙인다
      */
     public static String subject(String text, String name) {

@@ -57,19 +57,21 @@ public final class MateScene {
 
     /**
      * 답 형식 (mate.system의 {{format}}, 답장 · 상태 반응 공통): 표정 키 · 대사 위 지문 · 말.
-     * 표정 · 말투 · 소리는 이름만 (ADR 0052: 설명 줄을 뺐다. 고를 값은 스키마 enum이 막는다). 고정 블록이라 캐시는 그대로
+     * 표정 · 말투 · 소리는 이름만 (ADR 0053: 설명 줄을 뺐다. 고를 값은 스키마 enum이 막는다). 고정 블록이라 캐시는 그대로
      */
     public static String format(CharacterContent c) {
         String faces = c.expressions().stream().map(e -> "- " + e).collect(Collectors.joining("\n"));
         // 구조화 출력 (ADR 0050): 칸 · 고를 값은 스키마가 막는다. 여기는 칸마다 무엇을 쓰는지만.
-        // 지문은 코드가 정한 턴에만 (schema(c, withNarration), ADR 0052): 다른 턴은 스키마가 지문 칸을 빈 값으로 막는다
+        // 지문은 코드가 정한 턴에만 (schema(c, withNarration), ADR 0053): 다른 턴은 스키마가 지문 칸을 빈 값으로 막는다.
+        // 지문 정의는 한 줄 (독립 심사 2026-12-01): "소설처럼" · "왜 이렇게 말하는지"는 방금 한 말을 설명하는 메타 지문을 만들었고,
+        // "앞 지문을 다시 쓰지 않는다"는 코드가 간격을 둬서 필요 없고, 영상통화 전제는 mate.system 첫 줄과 겹쳤다
         return """
                 # 답하는 형식
                 칸이 정해진 형식으로 답한다.
                 expression: 지금 네 표정. 아래 중 하나
                 %s%s
                 line: 입으로 하는 말. 메신저처럼 짧게 (따옴표 없이)
-                narration: 위 '지금 장면' 안에서 이 말을 하는 네 속마음과 처한 상황을 소설처럼 서술한다(무슨 생각 · 기분인지, 왜 이렇게 말하는지, 장면에서 지금 무슨 일이 있는지). 근거는 지금 장면과 이 대화에 나온 것뿐이다. 눈에 보이는 것(손 · 입꼬리 · 시선 같은 동작, 표정, 옷, 배경)은 화면이 보여 주니 쓰지 않는다. 앞 지문에 쓴 생각을 다시 쓰지 않는다. 너와 상대는 각자 자기 자리에서 영상통화로 이어져 있다""".formatted(faces, voiceFormat(c.voice()));
+                narration: 이 말을 하는 지금 네 속마음과 처한 상황. 근거는 지금 장면과 이 대화에 나온 것뿐이다. 눈에 보이는 것(손 · 시선 같은 동작, 표정, 옷, 배경)은 화면이 보여 주니 쓰지 않는다""".formatted(faces, voiceFormat(c.voice()));
     }
 
     /** 목소리 칸 안내 (ADR 0045 · 0050). 태그가 없는 메이트는 칸 자체가 없다 */
@@ -79,7 +81,7 @@ public final class MateScene {
                 + "\nsound: 말 앞에 내는 소리. 아래 중 하나, 없으면 빈 값\n" + tags(v.sounds());
     }
 
-    /** 태그 이름만 (when은 파일에만 둔다, ADR 0052) */
+    /** 태그 이름만 (when은 파일에만 둔다, ADR 0053) */
     private static String tags(List<CharacterContent.Voice.Tag> tags) {
         return tags.stream().map(t -> "- " + t.tag()).collect(Collectors.joining("\n"));
     }
@@ -88,7 +90,7 @@ public final class MateScene {
      * 메이트 답 스키마 (구조화 출력, ADR 0050): 표정 · 말투 · 소리는 목록 안(enum)에서만, 말 · 지문은 글.
      * 칸 순서 = 만들어지는 순서: 목소리가 말보다 앞이라 첫 음성 조각에 태그가 붙고, 말이 지문보다 앞이라 첫 대사가 빨리 나온다.
      *
-     * @param withNarration 지문을 쓸 턴인지 (ADR 0052: 답장은 {@link #narrate}가 정한 턴에만, 반응은 늘). false면 지문 칸은 빈 값만
+     * @param withNarration 지문을 쓸 턴인지 (ADR 0053: 답장은 {@link #narrate}가 정한 턴에만, 반응은 늘). false면 지문 칸은 빈 값만
      *     허용한다(enum [""]). 칸을 아예 빼면 답 형식 글과 스키마가 어긋나 모델이 지문을 말 칸에 "(narration: …)" · "지문:" ·
      *     "}"로 밀어 넣었다 (v5 1차 실제 키, 세 대본)
      */
@@ -346,20 +348,20 @@ public final class MateScene {
         return LABEL.matcher(first).matches() || PARTIAL_LABEL.matcher(first).matches() ? "" : null;
     }
 
-    // 그날의 기분(MOODS, PRD 8 M-1~5 임시값)은 v5에서 뺐다 (ADR 0052): 이유 없는 기분을 매 턴 지시하던 줄
+    // 그날의 기분(MOODS, PRD 8 M-1~5 임시값)은 v5에서 뺐다 (ADR 0053): 이유 없는 기분을 매 턴 지시하던 줄
 
-    // --- 코드가 세서 정하는 것 (ADR 0052): 지문을 둘 턴 · 그 턴에만 넣는 한 줄 ---
+    // --- 코드가 세서 정하는 것 (ADR 0053): 지문을 둘 턴 · 그 턴에만 넣는 한 줄 ---
 
     /**
-     * 이번 답에 지문 칸을 둘지: 이번 연결에 메이트 답이 아직 없거나, 마지막 메이트 줄이 19 반응(숨긴 칸에 상황 줄)이거나,
-     * 최근 메이트 답 두 개에 지문이 없을 때만. 지문은 많아야 세 답에 하나 (매 답마다 쓰면 같은 생각 · 소품을 되풀이했다)
+     * 이번 답에 지문 칸을 둘지: 이번 연결에 메이트 답이 아직 없거나, 최근 메이트 줄 두 개(19 반응 포함)에 지문이 없을 때만.
+     * 지문은 많아야 세 답에 하나 (매 답마다 쓰면 같은 생각 · 소품을 되풀이했다). 반응 직후를 늘 지문으로 치던 조건은 뺐다:
+     * 반응은 늘 지문까지 써서 지문이 연달아 나오고 같은 생각이 겹쳤다 (독립 심사 2026-12-01)
      */
     static boolean narrate(List<ChatLine> history) {
         List<ChatLine> mate = history.stream()
                 .filter(l -> !ChatMessage.USER.equals(l.sender()))
                 .toList();
-        if (mate.isEmpty() || situationOf(mate.getLast().aside()) != null) return true;
-        return PromptVars.tail(mate, 2).stream().allMatch(l -> narration(l.aside()) == null);
+        return mate.isEmpty() || PromptVars.tail(mate, 2).stream().allMatch(l -> narration(l.aside()) == null);
     }
 
     /** 세는 창: 최근 메이트 답 수 */
@@ -369,9 +371,9 @@ public final class MateScene {
     static final String VARY_ENDING = "이번 답: 말끝을 바꾼다";
 
     /**
-     * 그 턴에만 넣는 한 줄 (카드 끝, 조건이 맞을 때만): 최근 {@link #RECENT}개 메이트 답 중 '?'로 끝나는 게 둘 이상이면 묻지 말라고
-     * (셋이면 다섯 턴 대본에서 네 답이 연속 되묻고 나서야 걸렸다, v5 1차 측정), 말끝(문장부호를 뺀 끝 두 글자)이 같은 답이 셋 이상이면
-     * 말끝을 바꾸라고. 늘 넣는 규칙은 답을 평균으로 눌렀다 (ADR 0042 · 0052)
+     * 그 턴에만 넣는 한 줄 (카드 끝, 조건이 맞을 때만): 최근 {@link #RECENT}개 메이트 답 중 질문({@link PromptVars#isQuestion})으로
+     * 끝나는 게 둘 이상이면 묻지 말라고 (셋이면 다섯 턴 대본에서 네 답이 연속 되묻고 나서야 걸렸다, v5 1차 측정), 말끝(문장부호를 뺀
+     * 끝 두 글자)이 같은 답이 셋 이상이면 말끝을 바꾸라고. 늘 넣는 규칙은 답을 평균으로 눌렀다 (ADR 0042 · 0053)
      */
     static List<String> hints(List<ChatLine> history) {
         List<String> said = PromptVars.tail(
@@ -381,7 +383,7 @@ public final class MateScene {
                         .toList(),
                 RECENT);
         List<String> out = new ArrayList<>();
-        if (said.stream().filter(s -> s.endsWith("?") || s.endsWith("？")).count() >= 2) out.add(NO_ASKING);
+        if (said.stream().filter(PromptVars::isQuestion).count() >= 2) out.add(NO_ASKING);
         Map<String, Long> endings = said.stream()
                 .map(MateScene::ending)
                 .filter(e -> !e.isEmpty())
@@ -440,11 +442,23 @@ public final class MateScene {
     }
 
     /**
-     * 할 말이 떨어졌다는 말: 자음 · 말줄임뿐("ㅇㅇ", "ㅋㅋㅋ", "…")이거나, 심심하다 · 아무 얘기나 해 달라는 말.
-     * 이때만 메이트가 소재를 꺼낸다 (ADR 0042). 정해진 턴마다 꺼내던 때는 하던 얘기가 끊겼다 (PM 테스트 2026-11-30)
+     * 할 말이 떨어졌다는 말: 심심하다 · 아무 얘기나 해 달라는 말이거나, 자음 · 말줄임뿐인 말("ㅇㅇ", "ㅋㅋㅋ", "…")이 두 턴 연속이고
+     * 그 사이 메이트 말이 질문이 아닐 때. 이때만 메이트가 소재를 꺼낸다 (ADR 0042). 정해진 턴마다 꺼내던 때는 하던 얘기가 끊겼고
+     * (PM 테스트 2026-11-30), "ㅇㅇ" 한 번에 꺼내던 때도 끊겼다: 질문에 "ㅇㅇ"은 답이고, 얘기 듣다 "ㅋㅋ" 한 번은 할 말이 없는 게
+     * 아니다 (독립 심사 2026-12-01, 잇기 대본의 소재 이름과 심사 평이 1:1로 맞았다)
      */
-    static boolean quiet(String said) {
-        return reactionOnly(said) || hit(BORED, said);
+    static boolean quiet(String said, List<ChatLine> history) {
+        if (hit(BORED, said)) return true;
+        if (!reactionOnly(said)) return false;
+        String lastUser = null;
+        String lastMate = null;
+        for (ChatLine l : history.reversed()) {
+            if (ChatMessage.USER.equals(l.sender())) {
+                if (lastUser == null) lastUser = l.content();
+            } else if (lastMate == null) lastMate = l.content();
+            if (lastUser != null && lastMate != null) break;
+        }
+        return lastUser != null && reactionOnly(lastUser) && (lastMate == null || !PromptVars.isQuestion(lastMate));
     }
 
     /** 자음 · 말줄임뿐인 말("ㅇㅇ", "ㅋㅋㅋ", "…"): 뜻이 없어 기억할 것도 없다 */
@@ -480,7 +494,7 @@ public final class MateScene {
 
     /**
      * 이번 턴의 사실 (기억 · 로어북) + 할 말이 없을 때만 소재 하나 + 코드가 센 조건이 맞을 때만 한 줄 (맨 끝).
-     * 칸 제목은 이름뿐, 지시문은 없다 (ADR 0052). 기억 · 로어북의 '사용자'는 상대 이름으로
+     * 칸 제목은 이름뿐, 지시문은 없다 (ADR 0053). 기억 · 로어북의 '사용자'는 상대 이름으로
      */
     public static String card(CharacterContent c, ChatInput in) {
         List<ChatLine> history = in.history();
@@ -518,9 +532,9 @@ public final class MateScene {
                             .collect(Collectors.joining("\n")));
         if (in.summary() != null && !in.summary().isBlank()) L.add(PAST + in.summary());
         // 길이 · 피할 것 같은 지시는 넣지 않는다: 제약이 쌓이면 답이 평균으로 수렴한다 (2026-11-29). 카드는 소재만
-        String topic = quiet(said) ? topic(c) : null;
+        String topic = quiet(said, history) ? topic(c) : null;
         if (topic != null) L.add(TOPIC + topic);
-        L.addAll(hints(history)); // 코드가 센 조건이 맞는 턴에만 (ADR 0052)
+        L.addAll(hints(history)); // 코드가 센 조건이 맞는 턴에만 (ADR 0053)
         L.add("</상황>");
         return String.join("\n", L);
     }

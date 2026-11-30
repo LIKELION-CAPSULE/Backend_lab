@@ -78,7 +78,7 @@ class VoiceTagsTest {
     @Test
     void theFormatHasAVoiceLineOnlyForMatesWithTags() {
         String with = MateScene.format(mate(VOICE));
-        // 태그 이름만, when은 안 나간다 (ADR 0052)
+        // 태그 이름만, when은 안 나간다 (ADR 0053)
         assertThat(with)
                 .contains("voice:", "- [whispers]\n", "- [excited]\n", "sound:", "- [chuckles]")
                 .doesNotContain("조용히", "살짝 웃을 때");
@@ -116,7 +116,7 @@ class VoiceTagsTest {
                         .map(v -> v.asString())
                         .toList())
                 .containsExactly("", "[chuckles]");
-        // 태그가 없는 메이트는 목소리 칸이 없다. 지문을 안 쓰는 턴도 칸 순서는 같다 (빈 값만 허용, ADR 0052)
+        // 태그가 없는 메이트는 목소리 칸이 없다. 지문을 안 쓰는 턴도 칸 순서는 같다 (빈 값만 허용, ADR 0053)
         assertThat(MateScene.schema(mate(Voice.NONE), true).path("properties").propertyNames())
                 .containsExactly("expression", "line", "narration");
         assertThat(MateScene.schema(mate(VOICE), false).path("properties").propertyNames())

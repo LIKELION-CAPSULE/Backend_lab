@@ -64,7 +64,7 @@ class CharacterContentTest {
         assertThat(c.expressions()).containsExactly("삐짐", "행복", "경멸", "하품", "화남", "웃음", "수줍음", "집중");
         assertThat(c.expressionGuide()).containsKeys("웃음", "수줍음"); // 결정 모델 보기 설명이 DB까지 간다
         assertThat(c.episodes()).hasSize(5);
-        // 목소리 태그 (ADR 0045): DB까지 가서 이름 → 태그로 찾힌다. 말투 8 · 소리 6 (ADR 0052)
+        // 목소리 태그 (ADR 0045): DB까지 가서 이름 → 태그로 찾힌다. 말투 8 · 소리 6 (ADR 0053)
         assertThat(c.voice().delivery()).hasSize(8);
         assertThat(c.voice().sounds()).hasSize(6);
         assertThat(c.voice().pick("피식, 퉁명")).isEqualTo(new CharacterContent.Voice.Picked("[curtly]", "[chuckles]"));

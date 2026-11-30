@@ -417,7 +417,7 @@ class DialogueTest {
     }
 
     @Test
-    void connectionStartFixesTheSceneAndGivesItsBackground() {
+    void connectionStartFixesTheSceneAndGivesItsBackground() throws Exception {
         // 16 연결 시작이 부르는 자리 (ADR 0041): 장면을 이 연결에 고정하고 그 장면의 배경 · 의상. 친밀도 1이면 EP01
         when(relationQuery.stage(userId, CHARACTER_ID)).thenReturn(1);
 
@@ -430,12 +430,50 @@ class DialogueTest {
                         String.class,
                         sessionId))
                 .isEqualTo("EP01");
+        // 첫마디는 대화에 남는다 (19 반응과 같은 꼴, ADR 0053): 안 남기면 첫 사용자 말에 다시 인사했다. 32 기록에는 안 나간다
+        assertThat(jdbc.queryForList(
+                        "SELECT content, aside FROM chat_messages WHERE connection_id = ? AND reaction = 'GREETING'",
+                        sessionId))
+                .singleElement()
+                .satisfies(row -> {
+                    assertThat(row.get("content")).isEqualTo("…왔냐. 늦었잖아. 빨리 앉기나 해.");
+                    assertThat(row.get("aside")).isEqualTo("상황: 사용자와 영상통화가 막 연결됐다");
+                });
+        mvc.perform(get("/api/mates/" + CHARACTER_ID + "/messages")
+                        .with(jwt().jwt(j -> j.subject(String.valueOf(userId)))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.messages.length()").value(0));
         // 연결 중에 친밀도가 올라도 이어하기(17)에서 다시 부르면 같은 장면 (다음 연결부터 바뀜)
         when(relationQuery.stage(userId, CHARACTER_ID)).thenReturn(5);
         ConnectionOpeningHandler.Opening again = openingHandler.open(sessionId, userId, CHARACTER_ID);
         assertThat(again.episode()).isEqualTo("EP01");
         // 친밀도가 5여도 장면이 EP01이면 EP01의 인사 (다음 줄로 돌아감)
         assertThat(again.greeting()).isEqualTo("…왔냐. 교실에 나 혼자 남은 거 안 보여?");
+        // 이어하기가 다시 불러도 첫마디 행은 하나 (연결마다 고정 requestId), 처음 것 그대로
+        assertThat(jdbc.queryForList(
+                        "SELECT content FROM chat_messages WHERE connection_id = ? AND reaction = 'GREETING'",
+                        sessionId))
+                .singleElement()
+                .extracting(row -> row.get("content"))
+                .isEqualTo("…왔냐. 늦었잖아. 빨리 앉기나 해.");
+        // 첫 답장의 LLM 대화는 "(방금 일어난 일: 막 연결됐다)" 사용자 차례 + 메이트 첫마디로 시작한다: 다시 인사하지 않게
+        UUID requestId = UUID.randomUUID();
+        when(relationCommands.applyChatScore(eq(userId), eq(CHARACTER_ID), eq(sessionId), eq(requestId), any()))
+                .thenReturn(change(0, 80));
+        send(requestId, "나 왔어").andExpect(status().isOk());
+        verify(llm)
+                .complete(
+                        eq(LlmPurpose.CHAT),
+                        any(),
+                        argThat((List<Llm.ChatTurn> turns) -> turns.get(0)
+                                        .text()
+                                        .equals(com.capsule.dialogue.service.PromptVars.SITUATION_PREFIX
+                                                + "사용자와 영상통화가 막 연결됐다)")
+                                && turns.get(1).role().equals("assistant")
+                                && turns.get(1).text().equals("…왔냐. 늦었잖아. 빨리 앉기나 해.")),
+                        any(),
+                        any(),
+                        any());
         // 50 에피소드 목록: 장면마다 등록된 배경 · 의상만 (등록 전이면 null)
         when(backgroundQuery.backgrounds(CHARACTER_ID))
                 .thenReturn(List.of(

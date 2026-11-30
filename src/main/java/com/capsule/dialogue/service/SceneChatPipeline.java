@@ -71,7 +71,7 @@ public class SceneChatPipeline implements ChatPipeline {
         PromptVars.cacheHistory(messages);
         messages.add(new Llm.ChatTurn("user", card + "\n\n" + in.userMessage()));
         // 구조화 출력 (ADR 0050): 표정 · 말투 · 소리는 이 메이트 목록 안에서만 (공급자가 막음).
-        // 지문은 코드가 정한 턴에만 (ADR 0052): 다른 턴은 스키마가 지문 칸을 빈 값으로 막아 답에 지문이 없다 (aside · narration null)
+        // 지문은 코드가 정한 턴에만 (ADR 0053): 다른 턴은 스키마가 지문 칸을 빈 값으로 막아 답에 지문이 없다 (aside · narration null)
         Llm.Result r = llm.complete(
                 LlmPurpose.CHAT,
                 blocks,
