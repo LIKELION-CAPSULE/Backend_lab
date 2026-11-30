@@ -24,7 +24,7 @@ import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 
-/** 공용 보안 설정 (ADR 0051): 요청 본문 상한, actuator, CORS 허용 주소 검사 */
+/** 공용 보안 설정 (ADR 0052): 요청 본문 상한, actuator, CORS 허용 주소 검사 */
 @SpringBootTest
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
