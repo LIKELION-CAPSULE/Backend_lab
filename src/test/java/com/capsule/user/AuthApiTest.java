@@ -246,12 +246,11 @@ class AuthApiTest extends UserApiTestSupport {
                         kakaoSignupToken("fake-kakao:%s:마케팅".formatted(UUID.randomUUID())), agreed)
                 .andExpect(status().isOk())
                 .andReturn();
-        assertThat(jdbc.queryForList(
-                                "SELECT term_version_id FROM user_terms WHERE user_id = ? ORDER BY term_version_id",
-                                Long.class,
-                                (Integer) read(withMarketing, "$.data.userId"))
-                        .toString())
-                .isEqualTo(agreed);
+        List<String> recorded = jdbc.queryForList(
+                "SELECT term_version_id::text FROM user_terms WHERE user_id = ?", String.class, (Integer)
+                        read(withMarketing, "$.data.userId"));
+        assertThat(recorded)
+                .containsExactlyInAnyOrder(agreed.replaceAll("[\\[\\] ]", "").split(","));
         // 필수 하나(수집 · 이용 동의)가 빠지면 가입 안 됨
         kakaoSignup(
                         kakaoSignupToken("fake-kakao:%s:빠짐".formatted(UUID.randomUUID())),

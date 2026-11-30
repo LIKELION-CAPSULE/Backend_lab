@@ -8,15 +8,12 @@
 -- 노션 내보내기에서 생긴 것만 고침: 번호 목록이 표 · 문단 뒤에서 1로 다시 시작한 것(이어지는 번호로), 처리방침 첫 문단에 잘못 붙은 링크,
 -- 동의서 제목의 '(필수 동의 방식 채택 시)' 메모. 그 밖의 문구는 그대로이고 [운영 주체 주소] 등 자리 표시는 남아 있다 (확정 필요)
 -- 마케팅은 둘로 나뉨: MARKETING = 마케팅 목적 개인정보 수집 및 이용, ADVERTISING = 광고성 정보 수신 (이메일)
+-- 기존 4종의 terms 행(이름 · 필수 · 순서)은 건드리지 않는다: name은 버전이 없어 바꾸면 12/1 전 옛 본문과 이름이 어긋난다.
+-- MARKETING 이름은 12/1 뒤 새 마이그레이션으로 바꾼다 (api.md 1, 2026-11-30)
 
 INSERT INTO terms (code, name, is_required, sort_order)
-VALUES ('SERVICE', '서비스 이용약관', true, 1),
-       ('PRIVACY', '개인정보 처리방침', true, 2),
-       ('PRIVACY_COLLECTION', '개인정보 수집 및 이용 동의', true, 3),
-       ('MARKETING', '마케팅 목적 개인정보 수집 및 이용 동의', false, 4),
-       ('ADVERTISING', '광고성 정보 수신 동의', false, 5)
-ON CONFLICT (code) DO UPDATE SET name = EXCLUDED.name, is_required = EXCLUDED.is_required,
-    sort_order = EXCLUDED.sort_order;
+VALUES ('ADVERTISING', '광고성 정보 수신 동의', false, 5)
+ON CONFLICT (code) DO NOTHING;
 
 -- 1. 서비스 이용약관
 INSERT INTO term_versions (term_id, version, content, requires_reconsent, effective_at)
