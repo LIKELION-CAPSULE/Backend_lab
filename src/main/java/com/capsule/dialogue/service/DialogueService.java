@@ -51,6 +51,7 @@ import com.capsule.session.api.SessionTypes.SessionEventInfo;
 import com.capsule.session.api.SessionTypes.SessionInfo;
 import com.capsule.user.api.UserQuery;
 import com.capsule.user.api.UserTypes.UserProfile;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -256,7 +257,7 @@ public class DialogueService {
         // 감정 후보는 캐릭터 표정 목록(character_profiles.expressions): 답의 표정 줄, 없거나 목록 밖이면 null (ADR 0044).
         // 설정이 없는 캐릭터만 공통 후보(capsule.dialogue.emotions)
         Reaction reaction = emotionReaction(characterId, line.emotion());
-        ReactionVoice voice = reactionVoice(userId, characterId, requestId, line.content(), tts);
+        ReactionVoice voice = reactionVoice(userId, characterId, requestId, line, tts);
         // 뼈대는 세션당 캐릭터 1명
         return new ReactionResponse(
                 requestId,
@@ -279,13 +280,18 @@ public class DialogueService {
      * 19 '음성' (2026-11-25, 말 걸기 목소리): tts + 설정 voiceEnabled + 크레딧 20이면 대사 전체를 mp3 하나로.
      * 음성을 만들었을 때만 깎는다(보이스 20, 같은 requestId는 한 번). 아니면 글만 (에러 아님, 28과 같은 규칙)
      */
-    private ReactionVoice reactionVoice(long userId, long characterId, UUID requestId, String content, Boolean tts) {
+    private ReactionVoice reactionVoice(long userId, long characterId, UUID requestId, ReactionLine line, Boolean tts) {
         if (!Boolean.TRUE.equals(tts)) return new ReactionVoice(null, 0, null);
         Credits now = creditQuery.current(userId);
         if (!voices.enabled(userId) || now.todayRemaining() < VOICE_COST) return new ReactionVoice(null, 0, now);
         byte[] mp3;
         try {
-            mp3 = voices.speakOnce(userId, characterId, content).orElse(null);
+            mp3 = voices.speakOnce(
+                            userId,
+                            characterId,
+                            line.content(),
+                            voiceTags(characterId).pick(line.voice()))
+                    .orElse(null);
         } catch (RuntimeException e) {
             log.warn("반응 음성 만들기 실패 (사용자 {}, 캐릭터 {}): {}", userId, characterId, e.toString());
             mp3 = null;
@@ -351,7 +357,13 @@ public class DialogueService {
 
     /** 이 턴의 음성 스트림 (withVoice가 켠 요청만). 받은 음성 조각을 sink로 (false를 돌려주면 음성을 멈춤) */
     public VoiceStream voiceStream(Accepted a, java.util.function.Predicate<VoiceStream.AudioChunk> sink) {
-        return voices.open(a.session().userId(), a.session().characterId(), sink);
+        long mateId = a.session().characterId();
+        return voices.open(a.session().userId(), mateId, voiceTags(mateId), sink);
+    }
+
+    /** 메이트의 목소리 태그 (ADR 0045). 설정이 없으면 빈 값 (태그 없이 읽음) */
+    private CharacterContent.Voice voiceTags(long characterId) {
+        return characterContents.find(characterId).map(CharacterContent::voice).orElse(CharacterContent.Voice.NONE);
     }
 
     public Duration voiceWait() {
@@ -645,8 +657,17 @@ public class DialogueService {
      * 첫 대사를 llm-budget 안에 못 보내면 대체 대사(20과 같은 시간). 첫 대사를 보낸 뒤에는 끝까지 기다린다:
      * 이미 보인 글을 대체 대사로 바꾸지 않으려고. 끝까지의 상한은 LLM http-timeout이다
      */
-    /** 명세 28 reply 이벤트: 지금까지의 대사(아직 없으면 "")와 지문(메이트 답만, 없으면 null). 지문이 대사보다 먼저 온다 */
-    public record Partial(String content, String narration) {}
+    /**
+     * 명세 28 reply 이벤트: 지금까지의 대사(아직 없으면 "")와 지문(메이트 답만, 없으면 null). 지문이 대사보다 먼저 온다.
+     * voice는 답의 '목소리:' 줄(ADR 0045): 음성 태그에만 쓰고 화면에는 안 보낸다
+     */
+    public record Partial(
+            String content, String narration, @JsonIgnore String voice) {
+
+        public Partial(String content, String narration) {
+            this(content, narration, null);
+        }
+    }
 
     private Optional<ChatOutcome> streamed(ChatInput input, LlmContext ctx, Consumer<Partial> onReply) {
         // 0 = 첫 대사 전, 1 = 흘려 보내는 중, 2 = 대체 대사로 넘어감 (넘어간 뒤 온 글은 보내지 않는다)
@@ -657,7 +678,8 @@ public class DialogueService {
             @Override
             public void accept(String raw) {
                 String content = ReplyStream.partial(raw);
-                Partial part = new Partial(content == null ? "" : content, MateScene.narration(raw));
+                Partial part =
+                        new Partial(content == null ? "" : content, MateScene.narration(raw), MateScene.voiceLine(raw));
                 if ((part.content().isBlank() && part.narration() == null) || part.equals(last[0])) return;
                 if (state.compareAndSet(0, 1) || state.get() == 1) {
                     last[0] = part;

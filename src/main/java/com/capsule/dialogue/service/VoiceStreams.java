@@ -5,6 +5,7 @@ import com.capsule.content.api.VoiceQuery;
 import com.capsule.dialogue.client.TtsClient;
 import com.capsule.dialogue.client.TtsClient.Speech;
 import com.capsule.dialogue.config.TtsProperties;
+import com.capsule.dialogue.dto.CharacterContent;
 import com.capsule.user.api.UserSettingsQuery;
 import java.io.ByteArrayOutputStream;
 import java.time.Duration;
@@ -32,30 +33,37 @@ public class VoiceStreams {
      * 목소리 · 모델 · 말투 지시는 메이트 데이터(ADR 0036, '목소리 듣기' 샘플과 같은 값). 비어 있는 칸은 운영 설정 capsule.tts.
      * 말 빠르기(29)는 말투 지시 뒤에 붙인다
      */
-    public VoiceStream open(long userId, long mateId, Predicate<VoiceStream.AudioChunk> sink) {
-        Speech s = speech(userId, mateId, null);
-        return new VoiceStream(tts, s.voice(), s.model(), s.speed(), s.instructions(), props.firstClauseMin(), sink);
+    /** @param tags 메이트의 목소리 태그 (ADR 0045). 답의 '목소리:' 줄 이름 → 태그 */
+    public VoiceStream open(
+            long userId, long mateId, CharacterContent.Voice tags, Predicate<VoiceStream.AudioChunk> sink) {
+        Speech s = speech(userId, mateId, null, null);
+        return new VoiceStream(
+                tts, s.voice(), s.model(), s.speed(), s.instructions(), tags, props.firstClauseMin(), sink);
     }
 
     /**
      * 짧은 대사 한 번에 (api.md 19 '음성', 반응 대사 · 말 걸기): 28과 같은 목소리 · 빠르기 · 읽기용 정리로 mp3 전체.
      * 읽을 게 없으면(지문 · 이모지뿐) 빈 값, 공급자가 실패하면 예외
+     *
+     * @param picked 답의 '목소리:' 줄로 고른 태그 (한 문장이라 말투 · 소리 둘 다 앞에)
      */
-    public Optional<byte[]> speakOnce(long userId, long mateId, String text) {
+    public Optional<byte[]> speakOnce(long userId, long mateId, String text, CharacterContent.Voice.Picked picked) {
         String spoken = SpeechText.clean(text);
         if (spoken == null || spoken.isBlank()) return Optional.empty();
+        String t = picked == null ? "" : (picked.sound() + " " + picked.delivery()).strip();
         ByteArrayOutputStream out = new ByteArrayOutputStream();
-        tts.speak(speech(userId, mateId, spoken), out::writeBytes);
+        tts.speak(speech(userId, mateId, spoken, t.isEmpty() ? null : t), out::writeBytes);
         return out.size() == 0 ? Optional.empty() : Optional.of(out.toByteArray());
     }
 
-    private Speech speech(long userId, long mateId, String text) {
+    private Speech speech(long userId, long mateId, String text, String tags) {
         String speed = settings.settings(userId).voiceSpeed();
-        VoiceInfo mate = mates.voice(mateId).orElse(NONE);
+        // 다른 공급자의 메이트 목소리(공급자를 바꾼 직후)는 통째로 무시하고 지금 공급자의 기본 목소리 (ADR 0045)
+        VoiceInfo mate = mates.voice(mateId).filter(v -> tts.accepts(v.model())).orElse(NONE);
         String voice = blank(mate.voice()) ? props.voiceFor(mateId) : mate.voice();
         String base = blank(mate.instructions()) ? props.instructions() : mate.instructions();
         return new Speech(
-                text, voice, speed(speed), instructions(base, speed), blank(mate.model()) ? null : mate.model());
+                text, voice, speed(speed), instructions(base, speed), blank(mate.model()) ? null : mate.model(), tags);
     }
 
     private static final VoiceInfo NONE = new VoiceInfo(null, null, null);

@@ -61,11 +61,25 @@ public final class MateScene {
                 .collect(Collectors.joining("\n"));
         return """
                 # 답하는 형식
-                세 줄로 쓴다.
+                %s 줄로 쓴다.
                 표정: 아래 중 하나 (이름만)
-                %s
+                %s%s
                 지문: 지금 이 순간 네 쪽을 소설처럼 짧게 서술한다. 동작 · 소리 · 시선 · 속마음. 너와 상대는 각자 자기 자리에서 영상통화로 이어져 있다. 네 생김새 · 표정 · 옷 · 배경은 화면이 보여 주니 쓰지 않는다
-                말: 입으로 하는 말. 메신저처럼 한두 문장, 길어도 세 문장 (따옴표 없이)""".formatted(faces);
+                말: 입으로 하는 말. 메신저처럼 한두 문장, 길어도 세 문장 (따옴표 없이)""".formatted(c.voice().isEmpty() ? "세" : "네", faces, voiceFormat(c.voice()));
+    }
+
+    /** '목소리:' 줄 안내 (ADR 0045). 태그가 없는 메이트는 줄 자체가 없다 */
+    private static String voiceFormat(CharacterContent.Voice v) {
+        if (v.isEmpty()) return "";
+        return "\n목소리: 이 말을 어떤 목소리로 할지. 말투 하나 · 소리 하나까지 이름만 쉼표로, 평소 목소리면 비운다"
+                + "\n- 말투: " + names(v.delivery())
+                + "\n- 소리: " + names(v.sounds());
+    }
+
+    private static String names(List<CharacterContent.Voice.Tag> tags) {
+        return tags.stream()
+                .map(t -> t.when() == null || t.when().isBlank() ? t.name() : t.name() + "(" + t.when() + ")")
+                .collect(Collectors.joining(", "));
     }
 
     /** 답의 표정 줄 → 화면 표정. 없거나 목록 밖이면 null: 표정을 바꾸지 않는다 (명세 19 · 20, 답장 · 반응 같은 규칙) */
@@ -73,25 +87,43 @@ public final class MateScene {
         return picked != null && c.expressions().contains(picked) ? picked : null;
     }
 
-    /** 앞 답의 숨긴 칸에서 지문 줄을 뺀 것 (표정 줄만). 남는 게 없으면 null */
+    /** 앞 답의 숨긴 칸에서 지문 · 목소리 줄을 뺀 것 (표정 줄만). 남는 게 없으면 null */
     static String withoutNarration(String aside) {
         if (aside == null) return null;
-        String kept = aside.lines().filter(r -> !r.strip().startsWith("지문")).collect(Collectors.joining("\n"));
+        String kept = aside.lines()
+                .filter(r -> !r.strip().startsWith("지문") && !r.strip().startsWith("목소리"))
+                .collect(Collectors.joining("\n"));
         return kept.isBlank() ? null : kept;
     }
 
-    private static final Pattern LABEL = Pattern.compile("^\\s*(속|행동|표정|지문|말)\\s*[:：]\\s*(.*)$");
+    private static final Pattern LABEL = Pattern.compile("^\\s*(속|행동|표정|목소리|지문|말)\\s*[:：]\\s*(.*)$");
     private static final Pattern NARRATION =
-            Pattern.compile("(?ms)^\\s*지문\\s*[:：]\\s*(.*?)(?=^\\s*(?:속|행동|표정|말)\\s*[:：]|\\z)");
+            Pattern.compile("(?ms)^\\s*지문\\s*[:：]\\s*(.*?)(?=^\\s*(?:속|행동|표정|목소리|말)\\s*[:：]|\\z)");
+    /** 다 온 목소리 줄 (줄바꿈까지 와야 이름이 끝난 것) */
+    private static final Pattern VOICE_LINE = Pattern.compile("(?m)^\\s*목소리\\s*[:：][ \\t]*(.*?)[ \\t]*\\R");
+
     private static final Pattern INLINE_NARRATION = Pattern.compile("\\*([^*\\n]{1,300})\\*");
-    /** 스트리밍 중에 칸 이름이 다 오기 전 ("지", "표정", "말") */
-    private static final Pattern PARTIAL_LABEL = Pattern.compile("(속|행|행동|표|표정|지|지문|말)\\s*");
+    /** 스트리밍 중에 칸 이름이 다 오기 전 ("지", "표정", "목소", "말") */
+    private static final Pattern PARTIAL_LABEL = Pattern.compile("(속|행|행동|표|표정|목|목소|목소리|지|지문|말)\\s*");
 
     /**
      * @param narration 지문 (대사 위에 보임). 없으면 null
-     * @param aside 대사 밖의 칸(표정 · 지문 줄, 다음 턴 프롬프트용). 없으면 null @param emotion 표정 줄. 없으면 null
+     * @param aside 대사 밖의 칸(표정 · 목소리 · 지문 줄, 다음 턴 프롬프트용). 없으면 null @param emotion 표정 줄. 없으면 null
+     * @param voice 목소리 줄 (ADR 0045, 음성 태그 이름). 없으면 null
      */
-    public record Reply(String line, String narration, String aside, String emotion) {}
+    public record Reply(String line, String narration, String aside, String emotion, String voice) {
+
+        public Reply(String line, String narration, String aside, String emotion) {
+            this(line, narration, aside, emotion, null);
+        }
+    }
+
+    /** 스트리밍 중인 답에서 다 온 목소리 줄 (ADR 0045). 아직 없으면 null */
+    public static String voiceLine(String raw) {
+        if (raw == null) return null;
+        java.util.regex.Matcher m = VOICE_LINE.matcher(raw);
+        return m.find() ? m.group(1) : null;
+    }
 
     /**
      * 모델 답을 칸으로 나눈다. '말:' 뒤가 대사, '지문:' 뒤가 지문(여러 줄이면 이어 붙임). '말:'이 없으면 칸 이름이 붙은 줄을 뺀
@@ -104,6 +136,7 @@ public final class MateScene {
         List<String> told = new ArrayList<>();
         List<String> loose = new ArrayList<>();
         String emotion = null;
+        String voice = null;
         List<String> open = null; // 다음 줄을 이어 붙일 칸 (말 · 지문)
         for (String row : raw.strip().split("\\R")) {
             java.util.regex.Matcher m = LABEL.matcher(row);
@@ -113,6 +146,7 @@ public final class MateScene {
                 if (open != null) open.add(m.group(2));
                 else aside.add(label + ": " + m.group(2).strip());
                 if (label.equals("표정")) emotion = m.group(2).strip();
+                if (label.equals("목소리")) voice = m.group(2).strip();
             } else if (open != null) open.add(row);
             else if (!row.isBlank()) loose.add(row);
         }
@@ -145,7 +179,8 @@ public final class MateScene {
                 line,
                 narration.isEmpty() ? null : narration,
                 aside.isEmpty() ? null : String.join("\n", aside),
-                emotion);
+                emotion,
+                voice == null || voice.isEmpty() ? null : voice);
     }
 
     private static String joined(List<String> rows) {
@@ -172,7 +207,7 @@ public final class MateScene {
             String rest = raw.substring(m.end());
             // 순서를 어겨 말 뒤에 다른 칸이 오면 거기서 끊고, 칸 이름이 오는 중인 마지막 줄("표", "지문")은 기다린다
             java.util.regex.Matcher next =
-                    Pattern.compile("(?m)^\\s*(?:속|행동|표정|지문)\\s*[:：]").matcher(rest);
+                    Pattern.compile("(?m)^\\s*(?:속|행동|표정|목소리|지문)\\s*[:：]").matcher(rest);
             if (next.find()) rest = rest.substring(0, next.start());
             String[] rows = rest.split("\\R", -1);
             if (rows.length > 1

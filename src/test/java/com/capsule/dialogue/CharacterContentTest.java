@@ -58,6 +58,9 @@ class CharacterContentTest {
         assertThat(c.expressions()).containsExactly("삐짐", "행복", "경멸", "하품", "화남", "웃음", "수줍음", "집중");
         assertThat(c.expressionGuide()).containsKeys("웃음", "수줍음"); // 결정 모델 보기 설명이 DB까지 간다
         assertThat(c.episodes()).hasSize(5);
+        // 목소리 태그 (ADR 0045): DB까지 가서 이름 → 태그로 찾힌다
+        assertThat(c.voice().delivery().size() + c.voice().sounds().size()).isBetween(30, 40);
+        assertThat(c.voice().pick("피식, 속삭임")).isEqualTo(new CharacterContent.Voice.Picked("[whispers]", "[chuckles]"));
         assertThat(contents.find(2).orElseThrow().code()).isEqualTo("dohyun");
     }
 
@@ -210,6 +213,7 @@ class CharacterContentTest {
                 c.scores(),
                 c.habits(),
                 c.lore(),
-                c.episodes());
+                c.episodes(),
+                c.voice());
     }
 }

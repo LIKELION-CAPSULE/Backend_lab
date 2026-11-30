@@ -32,7 +32,7 @@ Spring Boot 모듈러 모놀리스다. 앱은 하나지만 `com.capsule` 아래 
 | API 문서 | springdoc(Swagger), local 프로필에서만(개발 서버 프로필도 local을 포함해 켜짐) | ADR 0019 |
 | 배포 | Railway(Dockerfile) 개발 서버, 운영 DB·에셋은 Supabase, 메일은 Brevo HTTPS | ADR 0016~0020, 0024 |
 | LLM | SDK 없이 RestClient·JDK HttpClient로 Anthropic·OpenAI·Jev 호출, 프롬프트는 DB 버전 | ADR 0022 |
-| 음성 | TTS는 OpenAI 음성 API(기본은 가짜 무음), 28 스트리밍에 문장 단위 `audio` 이벤트 | ADR 0034, 0036 |
+| 음성 | TTS 공급자는 운영 설정으로 갈아 끼움(가짜 무음 기본 · OpenAI · ElevenLabs), 28 스트리밍에 문장 단위 `audio` 이벤트, 답의 `목소리:` 줄 → 공급자 태그 | ADR 0034, 0036, 0045 |
 | 스트리밍 | Spring MVC `SseEmitter` (명세 28) | ADR 0025 |
 | 운영 설정 | yml 값 위에 실험실 '운영 설정'에서 바꾼 칸만 DB에서 덮어씀 (`RuntimeSettings`) | ADR 0026 |
 | 콘텐츠 등록 | 모델 · 메이트 · 목소리는 관리용 API로(마이그레이션으로 넣지 않음) | ADR 0033 |
@@ -236,7 +236,7 @@ flowchart LR
 | `Llm` | 공통 타입 `SystemBlock(text, cache)`, `ChatTurn`, `Result`, `Usage`, `Price`, `DEFAULT_PRICES`(Claude 가격) |
 | `LlmHttp`, `LlmJson`, `LlmCallException` | HTTP·SSE 읽기, JSON, 재시도 가능 여부 |
 | `LangfuseExporter` | 호출마다 Langfuse로 generation 하나 (ADR 0038, `LlmGateway`의 기록 자리에서). 키가 없으면 아무것도 안 함. 서비스 호출은 `capsule.llm.langfuse.app=true`일 때만 |
-| `TtsClient` | 글 → 음성. 구현: `FakeTtsClient`(기본, 글자 수만큼 무음 mp3, 비용 없음), `OpenAiTtsClient`(`/audio/speech`, 받는 대로 넘김, 키는 `OPENAI_API_KEY`) |
+| `TtsClient` | 글 → 음성. 구현: `FakeTtsClient`(기본, 글자 수만큼 무음 mp3, 비용 없음), `OpenAiTtsClient`(`/audio/speech`, 받는 대로 넘김, 키는 `OPENAI_API_KEY`), `ElevenLabsTtsClient`(`/v1/text-to-speech/{voice}/stream`, 키는 `ELEVENLABS_API_KEY`, v3 · v4 모델이면 목소리 태그를 글 앞에, ADR 0045). `accepts(model)`: 메이트 목소리가 이 공급자 것인지(아니면 기본 목소리) |
 
 **config**
 
@@ -244,7 +244,7 @@ flowchart LR
 |---|---|
 | `DialogueProperties` | `capsule.dialogue.*` |
 | `LlmProperties` | `capsule.llm.*` (routes, models, prices, thinking) |
-| `TtsProperties`, `TtsConfig` | `capsule.tts.*`(yml에 없고 기본값은 코드: `provider` fake · `model` gpt-4o-mini-tts · `voice` coral · `wait-after-done` 30s). 켜려면 환경변수 `CAPSULE_TTS_PROVIDER=openai`. 시작할 때 정해진다(운영 설정 아님) |
+| `TtsProperties`, `TtsConfig` | `capsule.tts.*`(yml에 없고 기본값은 코드: `provider` fake · `model` gpt-4o-mini-tts · `voice` coral · `wait-after-done` 30s). 켜려면 환경변수 `CAPSULE_TTS_PROVIDER=openai`, ElevenLabs는 `=elevenlabs` + `ELEVENLABS_API_KEY` + `CAPSULE_TTS_ELEVENLABS_VOICE`(`capsule.tts.elevenlabs.*`: 모델 eleven_v4_turbo · stability 0.5 · similarity-boost 0.75). 시작할 때 정해진다(운영 설정 아님) |
 | `PromptSeeder` | 시작할 때 `prompts/` 파일 본문이 DB에 없으면 새 ACTIVE 버전으로 |
 | `CharacterContentSeeder` | 시작할 때 `characters/<code>/profile.yml`의 `version`이 DB보다 높으면 다시 불러옴. 실험실에서 고친 설정(`lab_edited_at`)은 덮지 않고 실험실에 "파일에 새 버전"을 띄운다 |
 | `LabSecurityConfig` | 실험실 보안: `X-Lab-Token`에 관리자 로그인 토큰 또는 고정 토큰. 둘 다 설정이 없을 때만 이 컴퓨터(loopback)에서. 프록시 뒤에서 둘 다 없이 켜면 시작 실패 |
@@ -384,6 +384,8 @@ sequenceDiagram
 
 음성(ADR 0034 · 0036): `VoiceStreams`가 설정(빠르기)과 메이트 목소리(`VoiceQuery`: `tts_voice` · `tts_model` · `tts_instructions`, 비면 `capsule.tts.*` 기본값)로 `VoiceStream`을 연다. `TtsSegmenter`가 흘러오는 글을 문장 끝(. ! ? … ~ 줄바꿈)에서 자르고 첫 조각만 쉼표에서도 자른다. `SpeechText`가 지문 · 이모지 · 자모만 있는 말을 뺀다. 조각은 한 줄로 TTS에 넘긴다. `done` 뒤 `wait-after-done`(30초)까지 남은 음성을 기다린다. 스트림 도중 실패해 `done`이 대체 대사(`fallback`)면 `VoiceStream.finishInstead`: 아직 안 만든 원래 답 조각은 버리고 대체 대사를 처음부터 읽는다(이미 보낸 조각은 되돌릴 수 없음, ADR 0044). 19 상태 반응도 `tts`면 대사 전체를 mp3 하나로(`speakOnce`, 20 크레딧).
 
+목소리 태그(ADR 0045): 메이트 설정에 `voice`(말투 · 소리 이름 → 태그)가 있으면 답 형식에 `목소리:` 줄이 붙는다(표정 줄 다음, 이름만). 스트리밍 중 `MateScene.voiceLine`이 다 온 줄을 꺼내 `Partial.voice`(화면에는 안 나감)로 넘기고, `VoiceStream`이 처음 온 줄로 한 번 `Voice.pick`(말투 하나 · 소리 하나, 목록 밖 이름은 버림)해 말투는 모든 조각, 소리는 첫 조각의 `Speech.tags`에 싣는다. 태그를 붙일지는 공급자가 정한다(ElevenLabs v3 · v4만). 대체 대사로 바뀌면 태그를 버린다. 다음 턴 프롬프트의 앞 답에는 목소리 줄을 넣지 않는다(같은 목소리를 되풀이하지 않게). 메이트 목소리 행이 지금 공급자 것이 아니면(`TtsClient.accepts`) 통째로 기본값.
+
 `DialogueService.streamed`의 상태 규칙 (`state`: 0 = 첫 대사 전, 1 = 흘려 보내는 중, 2 = 대체 대사로 넘어감):
 - 공급자가 스트리밍으로 원문을 넘길 때마다 `ReplyStream.partial`로 지금까지의 대사를 꺼낸다(대사 글 그대로, 옛 형식 JSON이면 `"reply"` 값). 표정은 `done`에서(답의 `표정:` 줄). 비었거나 직전과 같으면 보내지 않는다.
 - 첫 대사가 오면 0 → 1. 1이면 계속 보낸다.
@@ -391,7 +393,7 @@ sequenceDiagram
 - 마감 안에 첫 대사가 왔으면(1) 끝까지 기다린다. 이미 보인 글을 대체 대사로 바꾸지 않기 위해서다. 상한은 LLM `http-timeout`(30초).
 - 화면 쓰기 실패는 LLM 실패로 바꾸지 않는다(다른 공급자 재호출 비용 방지).
 - 재전송·처리 중 대기는 `onReply`를 부르지 않는다: `reply` 이벤트 없이 `done`만 간다.
-- 알려진 경계: 원래 요청의 스트림이 10초(`in-flight-wait`)를 넘기면 그사이 온 재전송이 LLM을 한 번 더 부른다. 데이터는 하나만 남고 비용만 한 번 더 든다(실측 전체 1.8~2.5초라 드묾).
+- 알려진 경계: 원래 요청의 스트림이 35초(`in-flight-wait`, #301)를 넘기면 그사이 온 재전송이 LLM을 한 번 더 부른다. 데이터는 하나만 남고 비용만 한 번 더 든다(실측 전체 1.8~2.5초라 드묾).
 
 ### 16 연결 시작 · 18 상태 이벤트 · 19 반응 · 21 heartbeat
 

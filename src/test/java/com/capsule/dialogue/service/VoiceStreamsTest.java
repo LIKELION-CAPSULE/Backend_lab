@@ -7,6 +7,7 @@ import com.capsule.content.api.VoiceQuery;
 import com.capsule.dialogue.client.TtsClient;
 import com.capsule.dialogue.client.TtsClient.Speech;
 import com.capsule.dialogue.config.TtsProperties;
+import com.capsule.dialogue.dto.CharacterContent;
 import com.capsule.user.api.UserTypes.SettingsInfo;
 import java.time.Duration;
 import java.util.List;
@@ -26,6 +27,11 @@ class VoiceStreamsTest {
         }
 
         @Override
+        public boolean accepts(String model) {
+            return !"tts-other".equals(model);
+        }
+
+        @Override
         public void speak(Speech speech, java.util.function.Consumer<byte[]> onChunk) {
             spoken.add(speech);
             onChunk.accept(new byte[] {1});
@@ -38,7 +44,7 @@ class VoiceStreamsTest {
         spoken.clear();
         VoiceStreams streams = new VoiceStreams(
                 tts, props, userId -> new SettingsInfo("NORMAL", true, 80, speed, true, "BASIC", "M"), mates);
-        VoiceStream v = streams.open(1, mateId, chunk -> true);
+        VoiceStream v = streams.open(1, mateId, CharacterContent.Voice.NONE, chunk -> true);
         v.finish("안녕.");
         v.await(Duration.ofSeconds(5));
         assertThat(spoken).hasSize(1);
@@ -65,5 +71,14 @@ class VoiceStreamsTest {
         Speech unknown = speak(id -> Optional.empty(), 3, "SLOW");
         assertThat(unknown.voice()).isEqualTo("coral");
         assertThat(unknown.instructions()).isEqualTo("또박또박 말한다. 조금 천천히 말한다.");
+    }
+
+    @Test
+    void aMateVoiceOfAnotherProviderIsIgnoredWhole() {
+        // 공급자를 바꾼 직후 (ADR 0045): 다른 공급자의 목소리 이름 · 모델 · 말투를 보내면 매 턴 실패하니 통째로 기본값
+        Speech s = speak(id -> Optional.of(new VoiceInfo("nova", "tts-other", "다정하게 말한다.")), 1, "NORMAL");
+        assertThat(s.voice()).isEqualTo("coral");
+        assertThat(s.model()).isNull();
+        assertThat(s.instructions()).isEqualTo("또박또박 말한다.");
     }
 }

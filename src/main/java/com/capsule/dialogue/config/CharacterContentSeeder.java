@@ -62,6 +62,7 @@ public class CharacterContentSeeder implements ApplicationRunner {
             Map<String, List<LineFile>> lines,
             List<CharacterContent.Lore> lore,
             List<CharacterContent.Episode> episodes,
+            CharacterContent.Voice voice,
             com.capsule.dialogue.dto.CharacterQuality quality) {}
 
     public record LineFile(String text, String expression, Integer minStage) {}
@@ -209,6 +210,17 @@ public class CharacterContentSeeder implements ApplicationRunner {
         if (!unknown.isEmpty())
             throw new IllegalStateException("characters/" + code + "/profile.yml: expressions에 없는 표정 "
                     + unknown.stream().distinct().toList());
+        if (p.voice() != null) {
+            // 이름이 겹치거나 태그가 비면 '목소리:' 줄의 이름이 엉뚱한 태그로 가거나 아무것도 안 붙는다
+            List<CharacterContent.Voice.Tag> all =
+                    new java.util.ArrayList<>(p.voice().delivery());
+            all.addAll(p.voice().sounds());
+            List<String> names =
+                    all.stream().map(CharacterContent.Voice.Tag::name).toList();
+            if (names.stream().distinct().count() != names.size()
+                    || all.stream().anyMatch(t -> blank(t.name()) || blank(t.tag())))
+                throw new IllegalStateException("characters/" + code + "/profile.yml: voice 이름이 겹치거나 이름 · 태그가 비었음");
+        }
         return new CharacterContent(
                 characterId,
                 code,
@@ -224,7 +236,12 @@ public class CharacterContentSeeder implements ApplicationRunner {
                 p.scores() == null ? Map.of() : p.scores(),
                 p.habits() == null ? Map.of() : p.habits(),
                 p.lore(),
-                p.episodes());
+                p.episodes(),
+                p.voice());
+    }
+
+    private static boolean blank(String s) {
+        return s == null || s.isBlank();
     }
 
     /** classpath:characters/<code>/profile.yml → code */
