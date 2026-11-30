@@ -50,7 +50,7 @@ Spring Boot 모듈러 모놀리스다. 앱은 하나지만 `com.capsule` 아래 
 
 ```mermaid
 flowchart LR
-  dialogue -->|SessionQuery, ConnectionBackgrounds, ConnectionMessageCounter| session
+  dialogue -->|SessionQuery, ConnectionMessageCounter| session
   dialogue -->|CharacterQuery, MateQuery, ReactionQuery, BackgroundQuery, OutfitQuery, VoiceQuery| content
   dialogue -->|RelationQuery, RelationCommands| relation
   dialogue -->|UserQuery, UserSettingsQuery, ActiveSessionLookup| user
@@ -193,25 +193,20 @@ flowchart LR
 
 | 클래스 | 하는 일 |
 |---|---|
-| `DialogueService` | 19·20·28·22의 API 규칙: 검증, 재전송, 정지 · 고급 모드 잔액 확인, 사용자 말 저장, 속도 제한, 마감(7초) 대체 대사, 저장 트랜잭션(대화 수 · 호감도 · 크레딧 차감), 끊기 초안·저장 |
+| `DialogueService` | 19·20·28·22의 API 규칙: 검증, 재전송, 정지 · 고급 모드 잔액 확인, 사용자 말 저장, 속도 제한, 마감(7초) 대체 대사, 저장 트랜잭션(대화 수 · 그날 대화 턴 · 크레딧 차감), 끊기 초안·저장. 베타는 메이트만 쓴다: 옛 경로(공통 프롬프트 · 말의 종류 · 점수 · 배경 고르기 · LLM 완료 대사)는 2026-11-30에 지웠다 (ADR 0051) |
 | `ChatRoomService` | 대화방 = 사용자 × 메이트 하나. 32 기록(커서), 31 `hasConversation`, 47 초기화 |
 | `MessageFeedbackService` | 40 답장 평가 · 41 신고(신고한 답장은 가림) |
 | `SafetyGuard` | 안전: 판정(`SafetyChecker`) · 위반 기록(`safety_strikes`) · 대화 정지(24시간 안 3번 → 24시간, J-17 임시) · 거절 대사 |
 | `SafetyChecker` / `PassingSafetyChecker` | 사용자 말 안전 판정 자리. 기본 구현은 아무것도 잡지 않는다 (J-17, 탐지 기준 확정 전) |
-| `ChatPipeline` | 답장 만드는 방법 인터페이스. 구현은 `SceneChatPipeline`(기본), `SimpleChatPipeline` |
-| `SceneChatPipeline` | DB 캐릭터 설정으로 고정 블록(시스템, 캐시) + 이번 사용자 말 앞의 상황 카드를 만들어 LLM 한 번. 지난 대화에도 캐시 지점(ADR 0047) |
-| `SimpleChatPipeline` | 캐릭터 설정이 없을 때: `chat.system`(캐시) + `chat.context`로 LLM 한 번 |
-| `ChatReplier` | 파이프라인 답장 + 사용자 말의 종류(SignalType) 판정을 묶음. 종류 판정은 에피소드가 없는 캐릭터만, 결정 모델을 답장과 동시에 부름 |
-| `ChatScorer` | 결정 모델이 고른 종류에 점수표·연결 안 반복 규칙으로 호감도 점수(`score`). 메이트(에피소드가 있는 캐릭터)는 종류가 없어 0점 |
-| `FactPicker` | 설정 없는 캐릭터(SIMPLE): 아는 사실 중 이번 말에 꺼낼 것 하나를 결정 모델로 고름 (1.5초 안) |
+| `ChatPipeline` | 답장 만드는 방법 인터페이스. 구현은 `SceneChatPipeline` 하나 (`SIMPLE`은 2026-11-30에 지움, ADR 0051) |
+| `SceneChatPipeline` | DB 캐릭터 설정(에피소드가 있는 메이트)으로 고정 블록(시스템, 캐시) + 이번 사용자 말 앞의 상황 카드를 만들어 LLM 한 번. 지난 대화에도 캐시 지점(ADR 0047). 에피소드 설정이 없는 캐릭터는 예외 → 서비스가 LLM 없이 대체 대사 |
 | `MateScene` | 메이트 답장 프롬프트 조립(고정 블록 변수 · 상황 카드 · 할 말 없을 때의 장면 소재), 답 스키마(`schema`: 구조화 출력, 표정 · 말투 · 소리는 enum, ADR 0050)와 답 나누기(`reply`: JSON 칸, 못 하는 공급자면 옛 세 줄). LLM을 부르지 않는 순수 함수 |
 | `EpisodeService` | 에피소드 목록 · 고르기(50 · 51). `open`: 16 연결 시작 · 17 이어하기 때 장면을 연결에 고정하고 그 장면의 배경 · 의상 code를 돌려줌(`ConnectionOpeningAdapter`, ADR 0041). `forConnection`: 이 연결의 장면. 50 항목마다 `background` · `outfit` · `place` · `summary` · `sampleLine` · `unlockedAt`(`RelationQuery.stageReachedAt`). 테이블 `mate_episode_choices`(51 고른 장면) · `mate_connection_episodes`(연결 장면) |
 | `MemoryKeeper` | 매 턴 뒤 기억 정리: 무시·추가·고치기·지우기 결정 + 한 줄 쓰기, 20개 넘으면 하나 버림 |
 | `ReplyStream` | 스트리밍 중 지금까지의 대사 (`partial`). 대사 글 그대로, 옛 형식 JSON이면 `"reply"` 값 |
-| `BackgroundPicker` | 답장을 다 쓴 뒤 결정 모델이 "그대로" 또는 메이트 배경 중 하나를 고름, 바뀌면 연결의 배경을 바꿈 (ADR 0032). 에피소드에 배경이 있는 메이트(`CharacterContent.episodeBackgrounds`, 채린 · 서도현)는 부르지 않고 장면 배경을 연결 내내 씀 (ADR 0041) |
 | `VoiceStreams` · `VoiceStream` · `TtsSegmenter` · `SpeechText` | 음성: 설정 `voiceEnabled` · 말 빠르기 · 메이트 목소리를 모아 스트림을 열고, 흘러오는 글을 문장(첫 조각은 쉼표) 단위로 잘라 읽기용으로 다듬어 TTS에 넘기고 순서대로 `audio` 이벤트로 보냄 (ADR 0034) |
-| `ReactionWriter` | 상태 반응 대사를 LLM으로 (`usesLlm`, `generate`) |
-| `ClosingWriter` | 끊기 때 연결 흐름 카드(`recap`)와 마무리 한마디(`closingLine`) |
+| `ReactionWriter` | 상태 반응 대사를 LLM으로 (`usesLlm`: 설정의 trigger이고 메이트 설정이 있는 캐릭터만, `generate`) |
+| `ClosingWriter` | 끊기 때 연결 흐름 카드(`recap`). 마무리 한마디는 LLM이 아니라 미리 쓴 대사(`DialogueService.draft`) |
 | `FixedLines` | `fixed.lines.yml`의 공통 고정 대사·상황 설명·대체 대사 |
 | `CharacterContents` | DB 캐릭터 설정 읽기(30초 캐시), 상황 대사를 순서대로 돌려 쓰기(`next`) |
 | `PromptService` | 프롬프트 레지스트리: 실험 고정 버전 → 캐릭터 전용 ACTIVE → 공통 ACTIVE, `{{변수}}` 채우기 |
@@ -259,13 +254,13 @@ flowchart LR
 | 테이블 | 엔티티·리포지토리 | 내용 |
 |---|---|---|
 | `conversations` | `Conversation` | 사용자 × 메이트 대화방 하나 |
-| `chat_messages` | `ChatMessage` | 대화방 원문. 연결이 끝나도 남는다(32). `request_id` UNIQUE, 사용자 말에 `signal` · `input_type`(TEXT · QUICK · VOICE), 답장에 `mode`(BASIC · ADVANCED) · `rating` · `voice_charged` · `aside`(표정 · 지문, 다음 턴 LLM 메시지에 그대로). 카드에 넣으면 `recapped_at`, 신고 · 초기화로 가리면 `hidden_at` |
+| `chat_messages` | `ChatMessage` | 대화방 원문. 연결이 끝나도 남는다(32). `request_id` UNIQUE, 사용자 말에 `input_type`(TEXT · QUICK · VOICE. 옛 `signal` 칸은 안 씀), 답장에 `mode`(BASIC · ADVANCED) · `rating` · `voice_charged` · `aside`(표정 · 지문, 다음 턴 LLM 메시지에 그대로). 카드에 넣으면 `recapped_at`, 신고 · 초기화로 가리면 `hidden_at` |
 | `conversation_recaps` | `ConversationRecap` | 지난 연결 흐름 카드 (최근 2장) |
 | `character_memories` | `CharacterMemory` | 메이트가 아는 사실 (최대 20개, 1~80자) |
 | `chat_reports` | `ChatReport` | 답장 신고 (41) |
 | `safety_strikes` | `SafetyStrike` | 안전 위반 기록 (사용자 · 연결 · 요청 · 종류) |
 | `mate_episode_choices`, `mate_connection_episodes` | `EpisodeChoiceRepository` (JDBC) | 사용자가 고른 장면(51) / 연결마다 고정한 장면(16 · 17) |
-| `character_profiles`, `character_lines`, `character_scores`, `character_habits` | `CharacterContentRepository` (JDBC, 문서 하나처럼 읽고 씀) → `CharacterContent` DTO | 캐릭터 설정: 페르소나·규칙·표정·관계 단계별 말투·샘플·로어북(`lore` jsonb) / 상황별 미리 쓴 대사 / 점수표 / 피할 말버릇 |
+| `character_profiles`, `character_lines`, `character_scores`, `character_habits` | `CharacterContentRepository` (JDBC, 문서 하나처럼 읽고 씀) → `CharacterContent` DTO | 캐릭터 설정: 페르소나·규칙·표정·관계 단계별 말투·로어북(`lore` jsonb)·에피소드 / 상황별 미리 쓴 대사 / 점수표 · 피할 말버릇(둘 다 읽기만 하고 쓰는 코드 없음, 삭제는 운영 배포 뒤 마이그레이션, ADR 0047 · 0051) |
 | `prompt_versions` | `PromptVersion`, `PromptKey` | 프롬프트 본문 버전 (DRAFT·ACTIVE·ARCHIVED) |
 | `dialogue_settings` | `RuntimeSettings` (JDBC) | 운영 설정 `dialogue` · `llm`에서 바꾼 칸 (ADR 0026) |
 | `llm_usages` | `LlmUsage` | LLM 호출 기록: 용도·공급자·모델·토큰·비용·지연·TTFT·프롬프트 버전 |
@@ -276,15 +271,14 @@ flowchart LR
 | 파일 | 프롬프트 키 | 쓰는 곳 |
 |---|---|---|
 | `prompts/mate.system.md` | `MATE_SYSTEM` | 메이트 답장 · 상태 반응(19)의 고정 블록 틀(정체성 · 지금 장면 · 장면 말투 · 규칙 · 답 형식). 둘이 같은 블록이라 캐시를 같이 쓴다 (ADR 0047) |
-| `prompts/chat.system.md`, `chat.context.md` | `CHAT_SYSTEM`, `CHAT_CONTEXT` | SIMPLE 답장 (캐릭터 설정이 없을 때) |
-| `prompts/reaction.system.md` | `REACTION_SYSTEM` | 캐릭터 설정이 없는 메이트의 상태 반응 |
 | `prompts/summary.system.md` | `SUMMARY_SYSTEM` | 끊기 때 연결 흐름 카드 |
-| `prompts/closing.system.md` | `CLOSING_SYSTEM` | 마무리 한마디 (캐릭터 설정에 완료 대사가 없을 때만) |
 | `prompts/eval.judge.md` | `EVAL_JUDGE` | 실험실 평가 심사관 |
 | `prompts/fixed.lines.yml` | `FIXED_LINES` | 공통 고정 대사(`reactions`), 대체 대사(`fallbacks.reply`, `fallbacks.closing`) |
 
+옛 프롬프트 `chat.system` · `chat.context`(설정 없는 캐릭터의 답장), `reaction.system`(설정 없는 캐릭터의 반응), `closing.system`(LLM 완료 대사)은 2026-11-30에 지웠다 (ADR 0051). DB `prompt_versions`에 남은 그 키의 행은 읽지 않는다.
+
 `characters/<code>/profile.yml`(채린 · 서도현)의 키: `version`, `characterName`, `speaker`, `safety`, `expressions`, `expressionGuide`(표정마다 언제 쓰는지), `bible`, `episodes`(에피소드마다 `code` · `title` · `unlockStage` · `prompt` · `tone` · `lore` · `topics`(할 말 없을 때 꺼내는 소재, ADR 0042) · `background` · `outfit`(장면의 배경 · 의상 code, ADR 0041) · `place` · `summary` · `sampleLine`(50 화면 문구)), `quality`(품질 테스트 대본. `turns`의 `@IDLE` · `@AWAY` · `@RETURN`은 19 반응 턴), `rules`(늘 켜 두는 것 + 그 상황에서 하는 식: AI 질문 · 만남 · 고백 · 알려 달라는 말), `stageTones`(서도현만), `lore`(설정 카드만), `lines`(단계마다 첫마디 · 마무리 3줄). 말투 · 대화 예시 · 말버릇(`habits`) 칸은 없다(ADR 0042 · 0047). 칸 설명은 `characters/chaerin/profile.yml` 머리 주석.
-문구를 git에서 고치면 앱 시작 때 파일 본문 해시(`content_hash`)가 달라 다시 들어간다(`version`은 내력 메모, ADR 0047). 실험실 저장은 해시를 비우고 `lab_edited_at`을 찍는다: 실험실이 켜진 서버에서만 파일로 안 덮는다. `stageTones`는 에피소드에 `tone`이 없을 때만 쓴다. `scores`는 두 메이트 파일 모두 없다(점수는 에피소드 없는 캐릭터만).
+문구를 git에서 고치면 앱 시작 때 파일 본문 해시(`content_hash`)가 달라 다시 들어간다(`version`은 내력 메모, ADR 0047). 실험실 저장은 해시를 비우고 `lab_edited_at`을 찍는다: 실험실이 켜진 서버에서만 파일로 안 덮는다. `stageTones`는 에피소드에 `tone`이 없을 때만 쓴다. `scores` 칸은 두 메이트 파일 모두 없고 점수를 매기는 코드도 없다(ADR 0051).
 
 ---
 
@@ -294,12 +288,12 @@ flowchart LR
 
 | 용도 (`LlmPurpose`) | 등급 | Anthropic | OpenAI | max-tokens | 부르는 곳 |
 |---|---|---|---|---|---|
-| CHAT | smart | claude-sonnet-5-5 | gpt-5 | 800 | `SceneChatPipeline`, `SimpleChatPipeline`. 고급 모드는 `capsule.llm.advanced-model`(비면 같은 모델, J-16) |
+| CHAT | smart | claude-sonnet-5-5 | gpt-5 | 800 | `SceneChatPipeline`. 고급 모드는 `capsule.llm.advanced-model`(비면 같은 모델, J-16) |
 | REACTION | fast | claude-haiku-5-5 | gpt-5-mini | 800 | `ReactionWriter` |
 | SUMMARY | fast | 〃 | 〃 | 600 | `ClosingWriter.recap` |
-| CLOSING | fast | 〃 | 〃 | 400 | `ClosingWriter.closingLine` |
+| CLOSING | fast | 〃 | 〃 | 400 | 부르는 곳 없음 (LLM 완료 대사는 2026-11-30에 지움, ADR 0051. 용도 값은 `llm_usages` CHECK · 저장된 운영 설정 `routes` 때문에 남김) |
 | MEMORY | fast | 〃 | 〃 | 300 | `MemoryKeeper` 한 줄 쓰기 |
-| DECIDE | fast (또는 Jev `jev-1.13.0`) | 〃 | 〃 | 200 | `Decider` ← `MemoryKeeper`, 그리고 에피소드 없는 캐릭터 · 장면 배경 없는 메이트만 `FactPicker`, `ChatReplier`, `BackgroundPicker` |
+| DECIDE | fast (또는 Jev `jev-1.13.0`) | 〃 | 〃 | 200 | `Decider` ← `MemoryKeeper` (기억 정리). 답장 앞뒤의 결정 호출(`FactPicker` · `ChatReplier` · `BackgroundPicker`)은 2026-11-30에 지움 |
 | EVAL_JUDGE | judge | claude-opus-5-5 | gpt-5 | 600 | `EvalService` (`QualityService`도 이걸로) |
 
 `LlmGateway.complete` 순서:
@@ -317,7 +311,6 @@ flowchart LR
 sequenceDiagram
   participant C as DialogueController
   participant S as DialogueService
-  participant R as ChatReplier
   participant P as SceneChatPipeline
   participant G as LlmGateway
   participant Ses as session.api
@@ -326,15 +319,12 @@ sequenceDiagram
   C->>S: send = accept + reply
   S->>S: accept: 연결 검증, 재전송 확인, 정지 · 고급 모드 잔액, 사용자 말 저장, 속도 제한
   S->>S: SafetyGuard.violation (위반이면 LLM 없이 거절 대사)
-  S->>R: reply (7초 안, 가상 스레드)
-  R->>P: reply
+  S->>P: reply (7초 안, 가상 스레드. 에피소드 설정이 없는 캐릭터면 예외 → 대체 대사)
   P->>G: CHAT [mate.system] + 이번 연결 30개(19 반응 대사 포함) + [상황 카드 + 이번 말] + 스키마 → {표정, 말투, 소리, 말, 지문}
-  R-->>S: ChatOutcome (대사, 표정, 지문은 trace aside)
-  S->>G: DECIDE (BackgroundPicker, 장면 배경이 없는 메이트만)
-  S->>S: ChatScorer.score
+  P-->>S: ChatOutcome (대사, 표정, 지문은 trace aside)
   S->>Ses: countReply (트랜잭션, 연결 행 잠금)
-  S->>Rel: applyChatScore (relation 행 잠금, 그날 대화 턴 +1)
-  S->>S: 답장 저장, 위반 기록, 배경 저장, 감정 → 모션·표정
+  S->>Rel: applyChatScore(0점) (relation 행 잠금, 그날 대화 턴 +1)
+  S->>S: 답장 저장, 위반 기록, 감정 → 모션·표정
   S->>Cr: spend (고급 30 · 보이스 20 · 둘 다 50, LLM 답장일 때만)
   S-->>C: MessageResponse
   S-)S: MemoryKeeper.afterTurn (따로, 마감 없음)
@@ -352,25 +342,23 @@ sequenceDiagram
 **② 답하기 — `DialogueService.reply` → `answer`**
 1. 입력(`ChatInput`) 모으기: 메이트, 닉네임, 친밀도 단계(`RelationQuery.stage`, 1~5), 지난 연결 카드(최근 2장), 아는 사실 · 기억 후보(`MemoryKeeper`), 이번 대화, 이번 말, 이 연결의 에피소드(`EpisodeService.forConnection`: 16 연결 시작(`ConnectionOpeningHandler.open` → `EpisodeService.open`)이 정하고 끝날 때까지 그대로, `mate_connection_episodes`. 행이 없는 옛 연결만 첫 인사 · 답장이 정함).
 2. 안전: `SafetyGuard.violation(content)`. 위반이면 LLM을 부르지 않고 거절 대사(`capsule.dialogue.safety.refusal-line`)로 답하고, 저장 때 `safety_strikes`에 남긴다. 기본 판정(`PassingSafetyChecker`)은 아무것도 잡지 않는다(J-17).
-3. `ChatReplier.reply`를 `llm-budget`(7초) 안에서 부른다. 이때 DB 트랜잭션은 열지 않는다. 고급 모드면 `withChatModel(advanced-model)`.
-   - 말 종류(옛 호감도): 에피소드가 없는 캐릭터만 결정 모델이 답장과 동시에 `SignalType`을 고른다(`ChatReplier`). 메이트(에피소드가 있는 캐릭터)는 고르지 않는다(I-1, ADR 0039).
-4. `SceneChatPipeline.reply` (에피소드가 있는 캐릭터 설정이 없으면 `SimpleChatPipeline`, 2026-11-29 옛 장면 구조 삭제):
+3. `SceneChatPipeline.reply`를 `llm-budget`(7초) 안에서 부른다. 이때 DB 트랜잭션은 열지 않는다. 고급 모드면 `withChatModel(advanced-model)`. 말의 종류 · 점수는 매기지 않는다(I-1, ADR 0039. 그 코드는 2026-11-30에 지움, ADR 0051).
+4. `SceneChatPipeline.reply` (에피소드가 있는 캐릭터 설정이 없으면 예외 → 5의 대체 대사. 2026-11-29 옛 장면 구조, 2026-11-30 공통 프롬프트 `SimpleChatPipeline` 삭제):
    - 프롬프트 `MATE_SYSTEM`을 `PromptService.resolve`로 고른다. 답장 전에 도는 LLM은 없다: 기억 · 로어북은 코드가 키워드로 고른다(`MateScene`).
    - 시스템 블록 1 (캐시 O): `mate.system`에 `MateScene.systemVars` — 정체성(`bible`), 지금 장면(`episodes[].prompt`), 장면 말투(`tone`), '대화' 한 문단(사용자가 꺼낸 얘기를 잇는다, ADR 0042), 규칙(안전 · 사실만), 답 형식(`MateScene.format`: 칸마다 무엇을 쓰는지 · 고를 값과 언제). 답은 구조화 출력(`MateScene.schema`, ADR 0050): `{expression, voice, sound, line, narration}`, 표정 · 말투 · 소리는 그 메이트 목록 안(enum, 공급자가 막음), 말이 지문보다 먼저 만들어진다. Anthropic `output_config.format`, OpenAI `response_format`(strict).
    - 상황 카드 (`MateScene.card`, 이번 사용자 말 앞에 붙임): 지시 없이 사실만 — 상대 이름 · 오늘 기분 / 아는 사람 · 하다 만 이야기 · 떠오른 기억(날짜엔 오늘과의 거리 "11/30(오늘)") / 로어북(상대 말에 키워드가 걸린 설정 카드 최대 3장. 한 글자 키는 낱말로 홀로 있거나 조사가 붙었을 때만) / 지난 만남 / 할 말이 없을 때만 장면 소재 하나(`MateScene.quiet`: 자음만 · 심심하다는 말). 말투 · 대화 예시는 없다(ADR 0042). 시스템 블록에 두면 매 턴 바뀌어 그 뒤 대화가 캐시되지 않아 사용자 말 앞으로 옮겼다(ADR 0047).
    - 이번 연결 대화(`PromptVars.turns`, 최근 30줄): 19 반응 대사도 CHARACTER 줄로 들어간다(메이트가 건 말을 안다). 메이트 말이 첫 줄이면 "(연결됨)" 사용자 차례를 앞에. 끝에서 두 번째 메이트 턴에 캐시 지점(`cacheHistory`): 그 앞은 다음 턴에도 같아서 고정 블록 + 지난 대화를 캐시에서 읽는다(마지막 메이트 턴만 지문이 들어가 다음 턴에 달라짐).
    - 메시지: 이번 연결 최근 `max(MateScene.HISTORY 30, history-lines)`개(앞 답장은 표정 · 말, 바로 앞 답만 지문까지, `chat_messages.aside`) + 이번 말. `LlmPurpose.CHAT`.
    - 결과 해석(`MateScene.parse`): `말`은 대사(`content`), `지문`은 말풍선 위(`narration`, 칸 이름 없이 `*…*`로 섞어 써도 옮긴다), `표정`은 목록 안이면 그대로 · 없거나 밖이면 null(얼굴 그대로, `MateScene.expression`, 반응과 같음, ADR 0044). 대사가 없으면 예외 → 대체 대사. 스트리밍(28)은 `reply {content, narration}`.
-5. 마감 초과·실패면 대체 대사: 캐릭터 설정의 `REPLY_FALLBACK` 대사(순서대로) → 없으면 `fixed.lines.yml`의 `fallbacks.reply`. 이때 signal은 없고 호감도 · 배경 · 크레딧은 바뀌지 않는다.
-6. 배경(`BackgroundPicker`, ADR 0032): LLM 답장일 때만 결정 모델이 "그대로" 또는 메이트 배경(`character_backgrounds`, 보기 설명 = `guide`) 중 하나를 고른다. 트랜잭션 밖. 에피소드에 배경이 있는 메이트(채린 · 서도현)는 고르지 않고 16에서 정한 장면 배경 그대로다(ADR 0041).
-7. 점수(에피소드 없는 캐릭터만, 메이트는 종류가 없어 0점): `ChatScorer.score` — 캐릭터 `scores` 표(없으면 `capsule.dialogue.chat-scores`). 연결당 한 번(`once-per-session`), 반복 점수(`repeat-points`), 최근 10턴에 같은 종류가 이미 2번이면 오르는 점수는 0.
-8. 저장 트랜잭션 하나 (잠금 순서 연결 → relation → 대화 → credit, 끊기와 같음):
+5. 마감 초과·실패·에피소드 설정 없음이면 대체 대사: 캐릭터 설정의 `REPLY_FALLBACK` 대사(순서대로) → 없으면 `fixed.lines.yml`의 `fallbacks.reply`. 이때 크레딧은 깎지 않는다.
+6. 배경은 16에서 정한 장면 배경 그대로다(ADR 0041). 답장마다 결정 모델이 고르던 `BackgroundPicker`(ADR 0032)는 지웠고 응답 `background`는 늘 null(ADR 0051).
+7. 저장 트랜잭션 하나 (잠금 순서 연결 → relation → 대화 → credit, 끊기와 같음):
    - `ConnectionMessageCounter.countReply`부터: 진행 중이면 연결의 대화 수 +1(연결 행 잠금). 그사이 연결이 끝났으면 롤백하고 409 `CONNECTION_ENDED`.
-   - `RelationCommands.applyChatScore`(0점이어도): 그날 대화 턴 +1(`relation_daily.chat_turns`, 친밀도 절반 규칙), 호감도 반영.
-   - 사용자 말에 `signal` 표시, 답장을 `chat_messages`에 저장(`mode`), 위반이면 `safety_strikes`, 배경이 바뀌었으면 `connections.background_code`.
+   - `RelationCommands.applyChatScore`(늘 0점): 그날 대화 턴 +1(`relation_daily.chat_turns`, 친밀도 절반 규칙). 호감도는 바뀌지 않는다.
+   - 답장을 `chat_messages`에 저장(`mode`), 위반이면 `safety_strikes`.
    - 크레딧(`CreditCommands.spend`): LLM 답장일 때만 고급 30 · 보이스 20 · 둘 다 50을 한 줄로. 둘 다인데 모자라면 고급 몫만, 고급인데 모자라졌으면 409로 되돌림, 보이스만 모자라면 깎지 않는다.
    - 감정 → 모션·표정: `ReactionQuery.pick(characterId, 감정)`(`live2d_reaction_maps`). 행이 없으면 동작 없음.
-9. 응답 뒤 기억 정리(`MemoryKeeper.afterTurn`)를 별도 가상 스레드에서 돈다(`memory-async`, `memory-enabled`).
+8. 응답 뒤 기억 정리(`MemoryKeeper.afterTurn`)를 별도 가상 스레드에서 돈다(`memory-async`, `memory-enabled`).
 
 같은 `requestId`가 처리 중이면(`awaitAnswer`): 먼저 온 요청이 사용자 말을 저장한 시각부터 `in-flight-wait`(35초, #301)까지 `in-flight-poll`(200ms)마다 답장이 저장됐는지 본다. 지나도 없으면 이 요청이 이어서 답한다. 둘 다 답하면 먼저 저장된 답장 하나만 남는다(UNIQUE). 재전송 응답에는 감정·모션·delta를 다시 싣지 않는다.
 
@@ -414,11 +402,10 @@ sequenceDiagram
 **19 상태 반응 (`DialogueService.react`)**
 - trigger: `IDLE_TALK` → `IDLE`, 나머지(`PRESENT` · `AWAY` · `RETURN`)는 그대로(`DialogueService.triggerOf`). 서비스 19에서 `GREETING`은 나오지 않는다(16 응답의 인사 표정과 실험실만 씀). `intensity`는 `AWAY`에만(없으면 1, 1~`away-intensity-max` 3, 넘으면 400). 강도 2·3은 상황 칸 `AWAY_2`·`AWAY_3`.
 - 친밀도 단계(`RelationQuery.stage`, 1~5)를 읽어 말투를 고른다.
-- AI 대사: `reaction-llm-triggers` = `GREETING`, `AWAY`, `RETURN`, `IDLE`. `ReactionWriter.generate`를 마감(7초) 안에(`LlmPurpose.REACTION`).
-  - 캐릭터 설정이 있으면 답장과 같은 고정 블록(`mate.system` + `MateScene.systemVars`, 캐시를 같이 씀) + 최근 `reaction-context-lines`(6)줄(앞 반응 대사 포함) + 사용자 차례 [반응 카드(`ReactionWriter.card`: 상대 이름, 지난 만남, IDLE이면 장면 소재 하나(`MateScene.idleTalk`), "한두 문장") + `(방금 일어난 일: …)`]. 말투 예시 · 말버릇은 없다(ADR 0047). 표정 · 지문 · 말 세 줄로 쓰고, 표정은 답장과 같은 규칙(`MateScene.expression`: 없거나 목록 밖이면 null).
+- AI 대사: `reaction-llm-triggers` = `GREETING`, `AWAY`, `RETURN`, `IDLE`이고 메이트 설정이 있는 캐릭터만(`ReactionWriter.usesLlm`). `ReactionWriter.generate`를 마감(7초) 안에(`LlmPurpose.REACTION`).
+  - 답장과 같은 고정 블록(`mate.system` + `MateScene.systemVars`, 캐시를 같이 씀) + 최근 `reaction-context-lines`(6)줄(앞 반응 대사 포함) + 사용자 차례 [반응 카드(`ReactionWriter.card`: 상대 이름, 지난 만남, IDLE이면 장면 소재 하나(`MateScene.idleTalk`), "한두 문장") + `(방금 일어난 일: …)`]. 말투 예시 · 말버릇은 없다(ADR 0047). 표정 · 지문 · 말 세 줄로 쓰고, 표정은 답장과 같은 규칙(`MateScene.expression`: 없거나 목록 밖이면 null).
   - 반응 대사(LLM이든 미리 쓴 대사든)는 `chat_messages`에 `reaction` = trigger로 남긴다(`DialogueService.saveReaction`): 다음 답장 · 반응 · 흐름 카드가 메이트가 방금 한 말을 안다. 32 대화방 기록에는 안 나간다(ADR 0047).
-  - 설정이 없으면 `reaction.system` 공통 프롬프트, 감정 후보는 `capsule.dialogue.emotions`.
-- 미리 쓴 대사: LLM이 마감을 넘기거나 실패한 경우. `CharacterContents.next`(그 상황·단계 대사를 연결 단위로 순서대로) → 없으면 `FixedLines.reaction`(공통 `fixed.lines.yml`). 이때 감정은 비우고(`fallback: true`) 동작도 없다(TODO J-12).
+- 미리 쓴 대사: 에피소드 설정이 없는 캐릭터(`fallback: false`), LLM이 마감을 넘기거나 실패한 경우(`fallback: true`). `CharacterContents.next`(그 상황·단계 대사를 연결 단위로 순서대로) → 없으면 `FixedLines.reaction`(공통 `fixed.lines.yml`). 이때 감정은 비우고(`fallback: true`) 동작도 없다(TODO J-12).
 - 음성: 요청 `tts` + 설정 `voiceEnabled` + 20 크레딧이면 대사 mp3를 같이 준다(ADR 0034, 2026-11-25).
 - 감정 → 모션·표정은 20과 같은 `emotionReaction`.
 
@@ -434,7 +421,7 @@ sequenceDiagram
   participant U as user.api
   SS->>SS: tx1 짧게: 연결 읽기, 시간 4개 검증 (잠금 없음)
   SS->>D: draft (트랜잭션 밖, DB 쓰기 없음)
-  D->>D: recap (SUMMARY, 7초) ∥ 마무리 한마디 (미리 쓴 대사 또는 CLOSING, 7초)
+  D->>D: recap (SUMMARY, 7초) ∥ 마무리 한마디 (미리 쓴 대사, LLM 없음)
   SS->>SS: tx2: 연결 잠금, 다시 검증, close (자리 비움 · 복귀 수)
   SS->>Rel: settleIntimacy (그날 인정 시간 · 단계)
   SS->>Rel: recordUnlocks (단계가 올랐으면)
@@ -447,8 +434,8 @@ sequenceDiagram
 1. `SessionService.end`: `endType`은 `NORMAL`(기본) · `AUTO_AWAY`(10분 자리 비움, 판단은 프론트) · `MINOR_LIMIT`(청소년 3시간) · `CANCELLED`(전화 받기 연출 중 취소: 끝난 것으로만 저장하고 친밀도 정산 · 해금 · 알림 · 마무리 한마디 · 초대 보상 없음)만 받는다. 짧은 트랜잭션으로 연결을 읽고 시간 4개를 검증한다. 틀린 요청에는 LLM을 부르지 않는다.
 2. `SessionClosingHandler.draft` → `DialogueService.draft` (트랜잭션 밖, 개발 서버 DB 풀 2개를 잡지 않으려고):
    - 아직 카드에 안 들어간 메시지 전부(`recapped_at` 없음, 앞선 끊기에서 카드 쓰기에 실패한 것 포함)를 `ClosingWriter.recap`으로 카드 한 장으로. 머리말은 코드가 붙인다(`11/03 52분, …`), 본문 150자로 자름. 아는 사실은 되풀이하지 않게 같이 넣는다.
-   - 마무리 한마디: 캐릭터 설정에 `CLOSING` 대사가 있으면 그것(사용자 단위로 순서대로). 설정이 없으면 `ClosingWriter.closingLine`(LLM).
-   - 둘 다 마감(7초) 안. 실패하면 카드는 없음, 마무리 한마디는 `fallbacks.closing`.
+   - 마무리 한마디: 캐릭터 설정에 `CLOSING` 대사가 있으면 그것(사용자 단위로 순서대로), 없으면 `fallbacks.closing`. LLM으로 쓰지 않는다(`closing.system`은 2026-11-30에 지움, ADR 0051).
+   - 카드는 마감(7초) 안. 실패하면 카드 없음.
 3. 두 번째 트랜잭션 `endLocked`: 연결을 잠그고, 이미 끝났으면 그 연결 기록을 돌려준다. 아니면 `close`:
    - 자리 비움은 이벤트로 센다(`AwayTime.awaySeconds`: AWAY부터 다음 PRESENT · RETURN까지, 카메라 켠 시간 − 함께한 시간을 넘지 않게).
    - `RelationCommands.settleIntimacy`(아래 친밀도 표). 단계가 오르면 `UnlockQuery.between`으로 열린 콘텐츠를 `recordUnlocks`, `NotificationCommands.stageUp`으로 알림(같은 트랜잭션).
@@ -477,12 +464,12 @@ sequenceDiagram
 
 ### 호감도 (relation, 베타 화면에는 없음)
 
-베타 화면은 친밀도만 쓰지만 호감도는 대화 때 계속 계산된다. 남은 곳은 20 · 28 응답 `affinity`와 `relation_logs`뿐이다. 대화 · 반응의 말투는 친밀도 단계를 쓴다. 점수가 붙는 것은 에피소드 없는 캐릭터뿐이라 메이트(채린 · 서도현)는 0점이다.
+베타 화면은 친밀도만 쓰지만 호감도 코드는 relation에 남아 있다. 남은 곳은 20 · 28 응답 `affinity`와 `relation_logs`뿐이다. 대화 · 반응의 말투는 친밀도 단계를 쓴다. 대화 점수는 매기지 않는다: dialogue가 `applyChatScore`를 늘 0점으로 불러 그날 대화 턴만 센다(말의 종류 · 점수표 코드는 2026-11-30에 지움, ADR 0051).
 
 | 규칙 | 값 | 코드 |
 |---|---|---|
 | 범위·시작 | 0~100, 처음 만나면 50 (`meet`, 연결 시작 때) | `RelationTypes.START_POINTS`, DB CHECK |
-| 대화 점수 | 기본 표 `chat-scores`(캐릭터 `scores`가 있으면 그 표): 애정 · 고민(연결 1번) +3, 칭찬 · 고마움 +2, 근황 · 관심 +1, 단답 반복 −1, 불평 −1, 놀림 −2, 무례 −4(반복 −6), 혐오·성적 −10 또는 지금 값의 30%(올림, 큰 쪽) | `ChatScorer.score`, `AffinityPolicy.chatDelta` |
+| 대화 점수 | 늘 0 (relation의 `chatDelta`는 점수가 오면 받을 수 있게 남아 있음) | `AffinityPolicy.chatDelta` |
 | 대화 한 번 최대 오름 | +5 (상수, DB CHECK와 같음) | `AffinityPolicy.CHAT_MAX_GAIN` |
 | 대화 하루 오름 상한 | +25 (내려가는 쪽은 상한 없음) | `chat-daily-gain-cap` |
 | 심한 말 뒤 | 그날 오름 0 (`last_severe_at`) | `RelationService.applyChatScore` |
@@ -517,9 +504,9 @@ sequenceDiagram
 
 | 겹 | 저장 | 크기 | 답장에 넣는 법 |
 |---|---|---|---|
-| ① 아는 사실 · 기억 | `character_memories` | 최대 `memory-max` 20개, 한 줄 1~80자 | 메이트는 `MateScene`이 종류(PROFILE · EVENT · THREAD) · 키워드로 고름. 설정 없는 캐릭터(SIMPLE)는 `FactPicker`가 하나만 |
+| ① 아는 사실 · 기억 | `character_memories` | 최대 `memory-max` 20개, 한 줄 1~80자 | `MateScene`이 종류(PROFILE · EVENT · THREAD) · 키워드로 고름 (결정 모델로 하나 고르던 `FactPicker`는 2026-11-30에 지움) |
 | ② 지난 연결 흐름 | `conversation_recaps` | 최근 `recap-max` 2장 | 상황 카드에 다 넣음 |
-| ③ 대화 원문 | `chat_messages` | 메이트는 최근 `max(MateScene.HISTORY 30, history-lines)`줄, 설정 없는 캐릭터(SIMPLE)는 `history-lines` 15줄 | LLM 메시지로 |
+| ③ 대화 원문 | `chat_messages` | 최근 `max(MateScene.HISTORY 30, history-lines)`줄 | LLM 메시지로 |
 
 `MemoryKeeper.afterTurn` (답장 저장 뒤, 기본 비동기. 마감 20초 · 동시 8개 · 같은 사용자는 차례로(ADR 0047), 실패하거나 자리가 없으면 이번 턴은 기억 안 함):
 1. 빈 말이나 전화번호·주민번호·계좌처럼 긴 숫자가 있으면 건너뛴다.
@@ -567,21 +554,15 @@ sequenceDiagram
 | `capsule.llm.langfuse.host` / `public-key` / `secret-key` / `app` / `environment` | (yml에 없음) cloud.langfuse.com / 비움 / 비움 / false / local | Langfuse 기록 (ADR 0038). 키가 없으면 끔, 서비스 호출은 `app=true`일 때만 |
 | `capsule.tts.provider` | (yml에 없음) fake, 환경변수 `CAPSULE_TTS_PROVIDER` | 음성 공급자 fake · openai |
 | `capsule.tts.model` / `voice` / `wait-after-done` | gpt-4o-mini-tts / coral / 30s | 메이트 목소리가 비었을 때 기본값, `done` 뒤 남은 음성 기다림 |
-| `capsule.dialogue.chat-pipeline` | SCENE | 답장 파이프라인 |
 | `capsule.dialogue.reaction-llm-triggers` | GREETING, AWAY, RETURN, IDLE | 19에서 LLM으로 만들 trigger |
-| `emotions` | HAPPY, SHY, ANGRY, SAD, SURPRISED, NEUTRAL | 설정 없는 캐릭터의 답장 · 반응 감정 후보 |
-| `signal-min-confidence` / `severe-min-confidence` | 0.6 / 0.8 | 결정 확신도 기준 |
-| `chat-scores` | 위 호감도 표 | 캐릭터 `scores`가 없을 때 쓰는 기본 점수표 |
-| `chat-repeat-window` / `chat-repeat-limit` | 10 / 2 | 칭찬 연타 방지 |
+| `signal-min-confidence` | 0.6 | 결정 모델(기억 정리의 고치기 · 지우기) 확신도 기준 |
 | `memory-max` / `recap-max` | 20 / 2 | 기억 크기 |
 | `memory-async` / `memory-enabled` | true / true | 기억 정리를 따로 / 아예 끄기 |
-| `reply-min-sentences` / `reply-max-sentences` | 3 / 6 | 명세 20: 채팅 답장 길이 'N~M문장 안팎' |
 | `llm-budget` | 7s | 명세 19·20·22: 이 안에 못 만들면 대체 대사 (28은 첫 대사 기준) |
 | `in-flight-wait` / `in-flight-poll` | 35s / 200ms | 같은 requestId 처리 중일 때 기다림 (스트리밍 최대 30초보다 길게, #301) |
 | `message-limit` / `message-limit-window` | 30 / 1m | 사용자당 메시지 한도(20 · 28 합침), 넘으면 429 |
 | `away-intensity-max` | 3 | 19 AWAY 강도 상한 |
-| `history-lines` / `signal-context-lines` / `reaction-context-lines` | 15 / 4 / 6 | LLM에 넣는 대화 줄 수 |
-| `fact-pick-wait` | 1500ms | 사실 고르기 대기 한도 |
+| `history-lines` / `signal-context-lines` / `reaction-context-lines` | 15 / 4 / 6 | LLM에 넣는 대화 줄 수 (`signal-context-lines`는 기억 정리의 앞 대화 수, 이름은 옛것) |
 | `content-cache-ttl` | 30s | DB 캐릭터 설정 메모리 캐시 |
 | `content-max-cursors` | 10000 | 순서대로 돌려 쓰는 상황 대사의 다음 자리를 몇 개까지 들고 있을지 |
 | `capsule.dialogue.safety.strike-limit` / `window` / `suspension` / `refusal-line` | (yml에 없음) 3 / PT24H / PT24H / "그런 얘기는 하지 않을래. 우리 다른 얘기 하자." | 안전 정지 · 거절 대사 (J-17 임시) |
@@ -601,25 +582,22 @@ sequenceDiagram
 | 메이트 페르소나 · 에피소드(장면 · 말투 · 로어북 · 소재) | `characters/<code>/profile.yml` (`bible`, `episodes`, `rules`) → `version` 올리기. 지금은 `chaerin` · `dohyun`. 로컬에서 바로 보려면 실험실 캐릭터 설정. 실험실에서 고친 적이 있는 DB에는 실험실 [파일 값으로 바꾸기]를 눌러야 들어감 |
 | 상황별 미리 쓴 대사(첫마디, 자리 비움, 말 걸기, 대체, 완료) | `profile.yml`의 `lines` |
 | 로어북 카드 | `profile.yml`의 `lore`(공통) · `episodes[].lore`(그 장면만). 한 턴 최대 `MateScene.LORE`장 |
-| 캐릭터별 호감도 점수표 (에피소드 없는 캐릭터만, 지금 메이트는 안 씀) | `profile.yml`의 `scores` (없으면 `capsule.dialogue.chat-scores`) |
 | 표정 이름 · 표정 고르는 기준 | `profile.yml`의 `expressions`, `expressionGuide` (답 형식에 한 줄씩 들어감, `MateScene.format`. 목록 밖 이름이 대사 · 설명에 있으면 불러오지 않음) |
 | 표정 → Live2D 모션 매핑 | `live2d_reaction_maps` (content, 예시 데이터는 `db/seed/R__demo_content.sql`) |
 | 메이트 화면 칸 · 모델 · 이미지 · 목소리 | 관리용 API `/internal/content/**` (ADR 0033 · 0036). 세계관 · 내 역할 · 연령 등급 · 단계 이름은 등록 API에 없어 DB에 직접 |
 | 메이트 배경 · 의상 목록 | 관리용 API `PUT /internal/content/mates/{mateId}/backgrounds` · `/outfits` (`character_backgrounds` · `character_outfits`) |
-| 장면마다 배경 · 의상 | `profile.yml`의 `episodes[].background` · `outfit` (ADR 0041). 장면 배경이 없는 메이트만 `BackgroundPicker`가 대화 중에 고름(`guide`가 보기 설명) |
+| 장면마다 배경 · 의상 | `profile.yml`의 `episodes[].background` · `outfit` (ADR 0041). 연결 내내 고정, 대화 중에 바꾸지 않음 |
 | 메이트 하나 (정체성 · 에피소드 · 로어북 · 소재 · 미리 쓴 대사) | `characters/<code>/profile.yml` (바꾸면 해시로 다시 들어간다. 맨 위 `version`엔 내력을 적는다. 캐릭터 행은 `characterName`으로 찾는다) |
-| 답장 · 반응 틀 | `prompts/mate.system.md` (둘 다, ADR 0047. 설정 없는 메이트는 `chat.system.md`·`chat.context.md`·`reaction.system.md`) |
-| 연결 카드·마무리 한마디 프롬프트 | `prompts/summary.system.md`, `prompts/closing.system.md` |
+| 답장 · 반응 틀 | `prompts/mate.system.md` (둘 다, ADR 0047) |
+| 연결 카드 프롬프트 | `prompts/summary.system.md` (마무리 한마디는 LLM이 아니라 `profile.yml`의 `lines` CLOSING) |
 | 공통 고정 대사·대체 대사 | `prompts/fixed.lines.yml` |
 | 상황 카드에 넣는 내용 | `MateScene.card`, 반응은 `ReactionWriter.card` |
-| 말의 종류 보기 설명 (결정 모델이 보는 기준, 에피소드 없는 캐릭터만) | `RelationTypes.SignalType.meaning` |
 | 기억할 가치 기준·한 줄 쓰기 지시 | `MemoryKeeper.keepQuestion`, `MemoryKeeper.WRITE_SYSTEM` |
 | 친밀도 숫자(하루 한도 · 단계 시간) | `IntimacyPolicy` 상수 (DB CHECK `relation_daily`와 같이) |
 | 크레딧 금액 | `CreditService.ATTENDANCE_AMOUNT` · `LOW_BELOW`, `DialogueService.VOICE_COST` · `ADVANCED_COST`, `ReferralService.REWARD` · `MAX_INVITER_REWARDS` |
 | 안전 판정 · 정지 · 거절 대사 | `SafetyChecker` 구현(지금 `PassingSafetyChecker`), `capsule.dialogue.safety.*` |
 | 호감도 숫자 | 바로: 실험실 '운영 설정'의 호감도 · 레벨. 기본값: `application.yml` `capsule.relation.*`. 공식은 `AffinityPolicy` |
 | 메시지 속도 제한 | `capsule.dialogue.message-limit`·`message-limit-window` |
-| 채팅 답 길이(문장 수) | 바로: 실험실 '운영 설정'. 기본값: `capsule.dialogue.reply-min-sentences` · `reply-max-sentences` |
 | LLM 마감(7초) | `capsule.dialogue.llm-budget` |
 | 공급자 | 기본 · 대체 공급자는 환경변수만: `CAPSULE_LLM_PROVIDER` · `CAPSULE_LLM_FALLBACK_PROVIDER`(+ 키, 대체는 기본과 달라야 함, 키가 없으면 앱이 안 뜸, ADR 0044). 결정 모델은 `CAPSULE_LLM_DECIDE_PROVIDER`. 실험실 '운영 설정'은 용도별 모델 · 한도 · 용도별 공급자(routes)만 (용도별 공급자는 실험실이 덮을 수 있음). 시작 로그 "LLM 공급자: …"에 지금 값 |
 | 고급 모드 모델 | `capsule.llm.advanced-model` (환경변수, J-16) |

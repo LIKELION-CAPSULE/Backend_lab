@@ -9,7 +9,6 @@ import com.capsule.common.ratelimit.RateLimiter;
 import com.capsule.common.settings.RuntimeSettings;
 import com.capsule.common.time.ClockConfig;
 import com.capsule.content.api.CharacterQuery;
-import com.capsule.content.api.ContentTypes.BackgroundInfo;
 import com.capsule.content.api.ContentTypes.CharacterInfo;
 import com.capsule.content.api.ContentTypes.Reaction;
 import com.capsule.content.api.ReactionQuery;
@@ -42,7 +41,6 @@ import com.capsule.relation.api.RelationQuery;
 import com.capsule.relation.api.RelationTypes.AffinityChange;
 import com.capsule.relation.api.RelationTypes.ChatScore;
 import com.capsule.relation.api.RelationTypes.RelationView;
-import com.capsule.relation.api.RelationTypes.SignalType;
 import com.capsule.session.api.ConnectionMessageCounter;
 import com.capsule.session.api.SessionClosingHandler;
 import com.capsule.session.api.SessionQuery;
@@ -84,8 +82,9 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * 상태 반응(api.md 19), 메시지(20), 연결 끊기 때 대화 마무리(22, session이 부름).
- * 여기서는 API 규칙(검증·재전송·저장·마감 대체 대사)만 지키고, LLM이 쓰는 글은 ReactionWriter · ChatPipeline · ClosingWriter가 맡는다.
+ * 여기서는 API 규칙(검증·재전송·저장·마감 대체 대사)만 지키고, LLM이 쓰는 글은 ReactionWriter · SceneChatPipeline · ClosingWriter가 맡는다.
  * 메시지의 LLM 호출은 DB 트랜잭션 밖에서 한다: 읽기 → LLM → 저장(한 트랜잭션).
+ * 베타는 메이트(에피소드가 있는 캐릭터)만 쓴다: 옛 경로(공통 프롬프트 · 말의 종류 · 점수 · 배경 고르기 · LLM 완료 대사)는 2026-11-30에 지웠다 (ADR 0051)
  */
 @Service
 public class DialogueService {
@@ -120,9 +119,7 @@ public class DialogueService {
     private final RateLimiter rateLimiter;
     private final ReactionWriter reactionWriter;
     private final FixedLines fixedLines;
-    private final List<ChatPipeline> pipelines;
-    private final ChatReplier replier;
-    private final ChatScorer scorer;
+    private final SceneChatPipeline chat;
     private final CharacterContents characterContents;
     private final MemoryKeeper memoryKeeper;
     private final ClosingWriter closingWriter;
@@ -135,7 +132,6 @@ public class DialogueService {
     private final CreditQuery creditQuery;
     private final CreditCommands creditCommands;
     private final SafetyGuard safety;
-    private final BackgroundPicker backgroundPicker;
     private final VoiceStreams voices;
     private final EpisodeService episodes;
     /** 고급 모드 답장 모델. 비어 있으면 기본 모드와 같은 모델 (api.md 20, 2026-11-23) */
@@ -152,9 +148,7 @@ public class DialogueService {
             RateLimiter rateLimiter,
             ReactionWriter reactionWriter,
             FixedLines fixedLines,
-            List<ChatPipeline> pipelines,
-            ChatReplier replier,
-            ChatScorer scorer,
+            SceneChatPipeline chat,
             CharacterContents characterContents,
             MemoryKeeper memoryKeeper,
             ClosingWriter closingWriter,
@@ -167,7 +161,6 @@ public class DialogueService {
             CreditQuery creditQuery,
             CreditCommands creditCommands,
             SafetyGuard safety,
-            BackgroundPicker backgroundPicker,
             VoiceStreams voices,
             EpisodeService episodes,
             // TODO(judgment): J-16 고급 모드에 쓸 실제 모델 (운영 설정 capsule.llm.advanced-model). 정해지기 전까지 비워 두면 기본 모델
@@ -183,9 +176,7 @@ public class DialogueService {
         this.rateLimiter = rateLimiter;
         this.reactionWriter = reactionWriter;
         this.fixedLines = fixedLines;
-        this.pipelines = pipelines;
-        this.replier = replier;
-        this.scorer = scorer;
+        this.chat = chat;
         this.characterContents = characterContents;
         this.memoryKeeper = memoryKeeper;
         this.closingWriter = closingWriter;
@@ -198,18 +189,8 @@ public class DialogueService {
         this.creditQuery = creditQuery;
         this.creditCommands = creditCommands;
         this.safety = safety;
-        this.backgroundPicker = backgroundPicker;
         this.voices = voices;
         this.advancedModel = advancedModel;
-    }
-
-    /** 지금 설정의 답장 파이프라인. 운영 설정에서 바꾸면 다음 메시지부터 (이름은 저장할 때 검사함) */
-    private ChatPipeline chat() {
-        String name = props.current().chatPipeline();
-        return pipelines.stream()
-                .filter(p -> p.name().equals(name))
-                .findFirst()
-                .orElseThrow(() -> new IllegalStateException("capsule.dialogue.chat-pipeline을 모름: " + name));
     }
 
     // --- 19 상태 반응 ---
@@ -229,13 +210,13 @@ public class DialogueService {
 
         // 말투 단계는 친밀도(1~5, I-1 · ADR 0039). 호감도는 상태 변화 전송(18)이 반영하고 그 응답으로 돌려준다
         int stage = relationQuery.stage(userId, characterId);
-        // 상태 변화는 LLM이 대사 + 표정 (ADR 0022 결정 18), 동작 이벤트는 미리 쓴 대사(캐릭터 설정, 순서대로 → 없으면 공통 고정 대사).
-        // LLM이 마감(llm-budget)을 넘기거나 실패해도 미리 쓴 대사로
+        // 상태 변화는 LLM이 대사 + 표정 (ADR 0022 결정 18). 에피소드 설정이 없는 캐릭터 · LLM이 마감(llm-budget)을 넘기거나 실패하면
+        // 미리 쓴 대사(캐릭터 설정, 순서대로 → 없으면 공통 고정 대사)
         ReactionLine line = null;
         boolean fallback = false;
         // 반응 대사는 대화에 남긴다 (ADR 0047): 대화방이 없으면 만든다 (첫 접속의 말 걸기)
         Conversation conv = conversation(userId, characterId);
-        if (reactionWriter.usesLlm(trigger)) {
+        if (reactionWriter.usesLlm(characterId, trigger)) {
             // 상태 변화는 LLM: 관계 단계 + 지난 세션 흐름 + 이번 세션 최근 대화(앞 반응 대사 포함)를 같이 넣는다
             CharacterInfo character = character(characterId);
             String nickname = nickname(userId);
@@ -271,8 +252,7 @@ public class DialogueService {
                 line);
         // 명세 19: 모션·표정은 대사의 감정으로 고른다 (trigger 기준 '알아채는' 동작은 18이 줌)
         // TODO(judgment): J-04 ④ 강도를 동작에도 쓸지. 지금은 대사(고정 대사 칸 · LLM 입력)에만
-        // 감정 후보는 캐릭터 표정 목록(character_profiles.expressions): 답의 표정 줄, 없거나 목록 밖이면 null (ADR 0044).
-        // 설정이 없는 캐릭터만 공통 후보(capsule.dialogue.emotions)
+        // 감정 후보는 캐릭터 표정 목록(character_profiles.expressions): 답의 표정 줄, 없거나 목록 밖이면 null (ADR 0044)
         Reaction reaction = emotionReaction(characterId, line.emotion());
         ReactionVoice voice = reactionVoice(userId, characterId, requestId, line, tts);
         // 뼈대는 세션당 캐릭터 1명
@@ -518,7 +498,6 @@ public class DialogueService {
                 nickname(userId),
                 stage,
                 recaps(conversation.getId()),
-                notes.stream().map(ChatInput.Note::content).toList(),
                 history,
                 request.content(),
                 Map.of(),
@@ -528,11 +507,10 @@ public class DialogueService {
         Optional<String> violation = safety.violation(request.content());
         LlmContext ctx = LlmContext.app(userId, sessionId, deadline())
                 .withChatModel(mode == ChatMode.ADVANCED ? advancedModel : null);
+        // 에피소드 설정이 없는 캐릭터는 파이프라인이 예외를 던져 LLM 없이 대체 대사 (ADR 0051)
         Optional<ChatOutcome> outcome = violation.isPresent()
                 ? Optional.empty()
-                : onReply == null
-                        ? withinBudget(() -> replier.reply(chat(), input, ctx))
-                        : streamed(input, ctx, onReply);
+                : onReply == null ? withinBudget(() -> chat.reply(input, ctx)) : streamed(input, ctx, onReply);
         String reply = violation.isPresent()
                 ? safety.refusalLine()
                 : outcome.map(ChatOutcome::reply)
@@ -550,28 +528,6 @@ public class DialogueService {
         String aside = outcome.filter(o -> o.trace() != null)
                 .map(o -> (String) o.trace().get(SceneChatPipeline.ASIDE))
                 .orElse(null);
-        // 명세 20: fallback이면 호감도 변화 없음 (0점이어도 applyChatScore를 불러 잠금 순서를 지킨다)
-        SignalType signal = outcome.map(ChatOutcome::signal).orElse(null);
-        ChatScore score = signal == null
-                ? ChatScore.none()
-                : scorer.score(
-                        characterId,
-                        signal,
-                        earlier.stream()
-                                .filter(m -> USER.equals(m.getSender()) && m.getSignal() != null)
-                                .map(m -> SignalType.valueOf(m.getSignal()))
-                                .toList());
-
-        // 배경 (명세 20 '배경', ADR 0032): LLM 답장일 때만 결정 모델이 고른다 (fallback · 안전 경고 턴은 그대로). 트랜잭션 밖에서.
-        // 에피소드가 배경을 정하는 메이트는 장면과 같이 연결 내내 고정 (ADR 0041)
-        boolean sceneBackground = characterContents
-                .find(characterId)
-                .map(CharacterContent::episodeBackgrounds)
-                .orElse(false);
-        Optional<BackgroundInfo> background = outcome.isPresent() && !sceneBackground
-                ? backgroundPicker.pick(sessionId, characterId, character.name(), request.content(), reply, ctx)
-                : Optional.empty();
-
         MessageResponse response;
         Credits[] shortOf = {null}; // 답하는 사이 크레딧이 모자라짐 → 409 (아래)
         try {
@@ -582,14 +538,13 @@ public class DialogueService {
                     status.setRollbackOnly(); // 답하는 사이 연결이 끝났다: 정산·요약이 끝난 세션에 남기지 않는다
                     return null;
                 }
+                // 메이트는 점수를 매기지 않는다 (I-1, ADR 0039 · 0051). 0점이어도 부른다: 그날 대화 턴 +1(친밀도) · 잠금 순서
                 AffinityChange affinity =
-                        relationCommands.applyChatScore(userId, characterId, sessionId, requestId, score);
-                if (signal != null) messages.markSignal(conversation.getId(), requestId, signal.name());
+                        relationCommands.applyChatScore(userId, characterId, sessionId, requestId, ChatScore.none());
                 ChatMessage saved = messages.save(ChatMessage.reply(
                                 conversation.getId(), sessionId, requestId, reply, mode.name(), Instant.now(clock))
                         .withAside(aside));
                 violation.ifPresent(category -> safety.record(userId, sessionId, requestId, category));
-                background.ifPresent(b -> backgroundPicker.save(sessionId, b)); // 연결 행은 countReply가 이미 잠금
                 // 크레딧은 맨 끝에 (사용자 잠금, 연결 → relation → 대화 → credit 순서라 종료와 교착이 없다).
                 // 고급 모드 · 보이스는 LLM 답장이 성공했을 때만 깎는다 (fallback · 안전 경고 턴은 안 깎음, 같은 requestId는 한 번만).
                 // 둘 다면 한 줄로 50 (명세 33 '크레딧 규칙', 28 '음성')
@@ -642,9 +597,7 @@ public class DialogueService {
                         charged,
                         credits,
                         violation.isPresent() ? MessageResponse.SAFETY_WARNING : null,
-                        background
-                                .map(b -> new MessageResponse.Background(b.code(), b.name(), b.imageUrl()))
-                                .orElse(null),
+                        null, // background: 연결 시작(16)에서 정한 장면 배경 그대로, 답장으로 바꾸지 않는다 (명세 20 '배경', ADR 0041 · 0051)
                         voice);
             });
         } catch (DataIntegrityViolationException e) {
@@ -764,7 +717,7 @@ public class DialogueService {
             }
         };
         CompletableFuture<ChatOutcome> call =
-                CompletableFuture.supplyAsync(() -> replier.reply(chat(), input, ctx, onText), LLM_THREADS);
+                CompletableFuture.supplyAsync(() -> chat.reply(input, ctx, onText), LLM_THREADS);
         try {
             return Optional.ofNullable(call.get(props.current().llmBudget().toMillis(), TimeUnit.MILLISECONDS));
         } catch (TimeoutException e) {
@@ -836,10 +789,10 @@ public class DialogueService {
             implements SessionClosingHandler.Draft {}
 
     /**
-     * 연결 끊기 1단계: 트랜잭션 밖에서 이번 세션 대화를 흐름 카드 한 장으로 쓰고 완료 대사를 만든다 (기억 ②). DB에 쓰지 않는다:
-     * LLM을 기다리는 동안 DB 연결을 잡지 않게 (개발 서버 풀 2).
+     * 연결 끊기 1단계: 트랜잭션 밖에서 이번 세션 대화를 흐름 카드 한 장으로 쓰고(기억 ②, LLM) 마무리 한마디를 고른다(미리 쓴 대사).
+     * DB에 쓰지 않는다: LLM을 기다리는 동안 DB 연결을 잡지 않게 (개발 서버 풀 2).
      * 카드에 아직 안 넣은 메시지를 전부 쓴다: 이번 연결 것 + 앞선 종료에서 카드 쓰기가 실패한 것 (2026-11-23부터 지우지 않고 표시).
-     * LLM이 실패하거나 마감을 넘겨도 연결 끊기는 성공해야 하므로 고정 문구로 대신한다. 카드와 완료 대사는 같이 보낸다(둘 다 llm-budget 안).
+     * 카드 LLM이 실패하거나 마감을 넘겨도 연결 끊기는 성공해야 하므로 카드 없이 끝낸다 (llm-budget 안).
      */
     public ClosingDraft draft(SessionClosing closing) {
         List<ChatMessage> pending = conversations
@@ -867,20 +820,16 @@ public class DialogueService {
                         cardLines,
                         Map.of(),
                         ctx));
-        // 캐릭터 설정에 완료 대사가 있으면 그것 (관계 단계별 고정 문장), 없으면 LLM
+        // 마무리 한마디는 미리 쓴 대사 (지금 친밀도 단계의 CLOSING 줄, 없으면 공통 대체 문구). LLM 완료 대사는 지웠다 (ADR 0051)
         int stage = relationQuery.stage(closing.userId(), closing.characterId()); // 친밀도 단계 (I-1)
         // 세션마다 한 번 나오는 대사라 순번을 세션이 아니라 사용자 단위로 잇는다: 세션 단위면 늘 그 단계의 첫 줄만 나온다
         // ponytail: 순번은 메모리라 서버를 다시 띄우면 첫 줄부터. 연달아 같은 문장만 피하면 돼서 저장하지 않음
-        Optional<String> scriptedClosing = characterContents
+        String text = characterContents
                 .next(closing.characterId(), "CLOSING", null, stage, "user-" + closing.userId(), nickname)
-                .map(ReactionLine::content);
-        CompletableFuture<String> line = scriptedClosing.isPresent()
-                ? CompletableFuture.completedFuture(scriptedClosing.get())
-                : start(() -> closingWriter.closingLine(
-                        character, nickname, closing.connectedSeconds(), closing.endType(), Map.of(), ctx));
+                .map(ReactionLine::content)
+                .orElseGet(() -> fixedLines.closingFallback(closing.characterId()));
 
         Optional<String> card = recap == null ? Optional.empty() : await(recap);
-        String text = await(line).orElseGet(() -> fixedLines.closingFallback(closing.characterId()));
         return new ClosingDraft(pending.stream().map(ChatMessage::getId).toList(), card, text);
     }
 

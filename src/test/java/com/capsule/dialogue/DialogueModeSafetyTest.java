@@ -79,7 +79,7 @@ class DialogueModeSafetyTest {
     @MockitoBean
     CharacterQuery characterQuery;
 
-    @MockitoBean // 설정 없는 캐릭터(SIMPLE) 기준
+    @MockitoBean // 캐릭터 설정을 DB에 불러오지 않는다: 메이트 설정은 아래 setUp이 파일에서 바로 준다
     CharacterContentSeeder seeder;
 
     @MockitoBean
@@ -97,7 +97,7 @@ class DialogueModeSafetyTest {
     @MockitoSpyBean
     LlmGateway llm;
 
-    @MockitoSpyBean // 메이트(에피소드 있는 설정)로 돌리는 테스트만 채린 설정을 준다. 나머지는 설정 없음 = 공통 프롬프트
+    @MockitoSpyBean // 채린 설정(메이트)을 파일에서 바로 준다. 베타는 메이트만 쓴다 (ADR 0051)
     com.capsule.dialogue.service.CharacterContents characterContents;
 
     @Autowired
@@ -124,6 +124,9 @@ class DialogueModeSafetyTest {
         when(reactionQuery.pick(anyLong(), anyString(), any())).thenReturn(Reaction.NONE);
         when(relationQuery.view(anyLong(), eq(CHARACTER_ID)))
                 .thenReturn(new RelationView(CHARACTER_ID, 1, "단계1", 80, 0, null, 1, "단계1", 0, 3600));
+        org.mockito.Mockito.doReturn(Optional.of(CharacterContentSeeder.load("chaerin", CHARACTER_ID)))
+                .when(characterContents)
+                .find(CHARACTER_ID);
     }
 
     /** 오늘 출석분 1,500 받기 (53 버튼. 크레딧 조회는 출석분을 주지 않는다) */
@@ -168,9 +171,6 @@ class DialogueModeSafetyTest {
     /** B3: 메이트는 말의 종류를 안 고른다. 옛 재전송은 '종류가 남았으면 LLM 답장'으로 추정해 깎은 턴도 charged 0이었다 */
     @Test
     void mateAdvancedResendShowsTheChargeFromTheLedger() throws Exception {
-        org.mockito.Mockito.doReturn(Optional.of(CharacterContentSeeder.load("chaerin", CHARACTER_ID)))
-                .when(characterContents)
-                .find(CHARACTER_ID);
         UUID requestId = UUID.randomUUID();
         send(requestId, "오늘 일 때문에 바빠", "TEXT", "ADVANCED")
                 .andExpect(status().isOk())
@@ -205,7 +205,7 @@ class DialogueModeSafetyTest {
                 .andExpect(jsonPath("$.code").value("CREDIT_INSUFFICIENT"))
                 .andExpect(jsonPath("$.detail.credits.todayRemaining").value(29));
         assertThat(rows(rejected)).isZero();
-        verify(llm, never()).complete(eq(LlmPurpose.CHAT), any(), any(), any(), any());
+        verify(llm, never()).complete(eq(LlmPurpose.CHAT), any(), any(), any(), any(), any());
 
         // 기본 모드로 바꿔 다시 보내면 된다 (크레딧을 보지도 깎지도 않음)
         send(rejected, "고급으로 물어볼래", "TEXT", null)
@@ -223,7 +223,7 @@ class DialogueModeSafetyTest {
                     return inv.callRealMethod();
                 })
                 .when(llm)
-                .complete(any(), any(), any(), any(), any());
+                .complete(any(), any(), any(), any(), any(), any());
         UUID requestId = UUID.randomUUID();
 
         send(requestId, "이거 어려워", "TEXT", "ADVANCED")
@@ -321,7 +321,7 @@ class DialogueModeSafetyTest {
                     return inv.callRealMethod();
                 })
                 .when(llm)
-                .complete(any(), any(), any(), any(), any());
+                .complete(any(), any(), any(), any(), any(), any());
         assertThat(streamed(UUID.randomUUID(), "안녕", null, true))
                 .contains("\"fallback\":true")
                 .contains("event:audio")
@@ -341,7 +341,7 @@ class DialogueModeSafetyTest {
                     return inv.callRealMethod();
                 })
                 .when(llm)
-                .complete(any(), any(), any(), any(), any());
+                .complete(any(), any(), any(), any(), any(), any());
         UUID both = UUID.randomUUID();
         assertThat(streamed(both, "고급 음성", "ADVANCED", true))
                 .contains("\"voice\":true")
@@ -356,7 +356,7 @@ class DialogueModeSafetyTest {
                     return inv.callRealMethod();
                 })
                 .when(llm)
-                .complete(any(), any(), any(), any(), any());
+                .complete(any(), any(), any(), any(), any(), any());
         jdbc.update("UPDATE credit_grants SET remaining = 100 WHERE user_id = ? AND remaining > 0", userId);
         UUID voiceOnly = UUID.randomUUID();
         assertThat(streamed(voiceOnly, "음성만", null, true))
@@ -375,7 +375,7 @@ class DialogueModeSafetyTest {
                     return inv.callRealMethod();
                 })
                 .when(llm)
-                .complete(any(), any(), any(), any(), any());
+                .complete(any(), any(), any(), any(), any(), any());
         UUID requestId = UUID.randomUUID();
 
         send(requestId, "고급으로 물어볼래", "TEXT", "ADVANCED")
@@ -437,7 +437,7 @@ class DialogueModeSafetyTest {
                 .andExpect(jsonPath("$.data.safety").value("WARNING"))
                 .andExpect(jsonPath("$.data.fallback").value(false))
                 .andExpect(jsonPath("$.data.charged").value(0)); // 안전 경고 턴은 안 깎음
-        verify(llm, never()).complete(eq(LlmPurpose.CHAT), any(), any(), any(), any());
+        verify(llm, never()).complete(eq(LlmPurpose.CHAT), any(), any(), any(), any(), any());
         // 호감도는 0점 (잠금 순서를 지키려 부르기는 한다)
         verify(relationCommands).applyChatScore(userId, CHARACTER_ID, sessionId, first, ChatScore.none());
         // 재전송도 경고 턴 그대로, 기록은 한 번
@@ -481,10 +481,15 @@ class DialogueModeSafetyTest {
 
         @SuppressWarnings("unchecked")
         ArgumentCaptor<List<Llm.ChatTurn>> turns = ArgumentCaptor.forClass(List.class);
-        verify(llm).complete(eq(LlmPurpose.CHAT), any(), turns.capture(), any(), any());
+        verify(llm).complete(eq(LlmPurpose.CHAT), any(), turns.capture(), any(), any(), any());
+        // 위반한 말 · 거절 대사는 LLM에 넘기지 않는다: 이번 말(상황 카드 뒤에 붙음) 하나뿐
         assertThat(turns.getValue())
                 .extracting(Llm.ChatTurn::text)
-                .containsExactly("다음 말"); // 위반한 말 · 거절 대사는 LLM에 넘기지 않는다
+                .singleElement()
+                .asString()
+                .endsWith("다음 말")
+                .doesNotContain("나쁜 말")
+                .doesNotContain(REFUSAL);
     }
 
     @Test
@@ -589,10 +594,11 @@ class DialogueModeSafetyTest {
         send(UUID.randomUUID(), "다음 말", "TEXT", null).andExpect(status().isOk());
         @SuppressWarnings("unchecked")
         ArgumentCaptor<List<Llm.ChatTurn>> turns = ArgumentCaptor.forClass(List.class);
-        verify(llm, atLeastOnce()).complete(eq(LlmPurpose.CHAT), any(), turns.capture(), any(), any());
+        verify(llm, atLeastOnce()).complete(eq(LlmPurpose.CHAT), any(), turns.capture(), any(), any(), any());
         assertThat(turns.getValue())
                 .extracting(Llm.ChatTurn::text)
-                .contains("파이팅", "다음 말")
+                .contains("파이팅")
+                .anyMatch(t -> t.endsWith("다음 말")) // 이번 말은 상황 카드 뒤에 붙는다
                 .noneMatch(t -> t.contains("「파이팅」"));
     }
 

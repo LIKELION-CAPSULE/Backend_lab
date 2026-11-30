@@ -63,7 +63,7 @@ class LabTest {
 
     @Test
     void draftPromptCanBeTriedInLabThenActivated() throws Exception {
-        mvc.perform(get(API + "/prompts").param("key", "chat.system"))
+        mvc.perform(get(API + "/prompts").param("key", "mate.system"))
                 .andExpect(jsonPath("$[0].status").value("ACTIVE"))
                 .andExpect(jsonPath("$[0].note").value(startsWith("시드")));
 
@@ -71,15 +71,18 @@ class LabTest {
                 post(API + "/prompts"),
                 Map.of(
                         "key",
-                        "chat.system",
+                        "mate.system",
                         "characterId",
                         1,
                         "body",
-                        "너는 {{characterName}}. 실험 버전",
+                        "너는 {{speaker}}. 실험 버전",
                         "note",
                         "실험",
                         "activate",
                         false)));
+        // 파이프라인은 SCENE 하나 (비우면 SCENE). SIMPLE은 모르는 이름
+        call(post(API + "/sessions"), Map.of("title", "옛 파이프라인", "characterId", 1, "pipeline", "SIMPLE"))
+                .andExpect(status().isBadRequest());
         long session = id(call(
                 post(API + "/sessions"),
                 Map.of(
@@ -87,20 +90,18 @@ class LabTest {
                         "드래프트 시험",
                         "characterId",
                         1,
-                        "pipeline",
-                        "SIMPLE",
                         "config",
-                        Map.of("nickname", "민수", "pinnedPrompts", Map.of("chat.system", draft)))));
+                        Map.of("nickname", "민수", "pinnedPrompts", Map.of("mate.system", draft)))));
 
         String turn = body(call(post(API + "/sessions/" + session + "/turns"), Map.of("text", "안녕"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.reply").value("「안녕」… 그렇구나. 나도 그래."))
-                .andExpect(jsonPath("$.emotion").value("NEUTRAL"))
-                // 메이트(채린)는 옛 호감도를 안 쓴다: 말의 종류를 고르지 않아 점수도 결정 모델 호출도 없다 (I-1, ADR 0039)
+                // Fake 답의 앞은 마지막 메시지(상황 카드 + 이번 말)의 머리라 꼬리만 본다
+                .andExpect(jsonPath("$.reply").value(org.hamcrest.Matchers.endsWith("… 그렇구나. 나도 그래.")))
+                // 구조화 출력(ADR 0050): Fake는 표정 enum의 첫 값(채린 '삐짐'). 메이트는 점수를 매기지 않는다 (I-1, ADR 0039 · 0051)
+                .andExpect(jsonPath("$.emotion").value("삐짐"))
                 .andExpect(jsonPath("$.affinity").doesNotExist())
-                .andExpect(jsonPath("$.trace.signal").doesNotExist())
                 .andExpect(jsonPath("$.overBudget").value(false))
-                .andExpect(jsonPath("$.trace.prompts['chat.system'].id").value(draft))
+                .andExpect(jsonPath("$.trace.prompts['mate.system'].id").value(draft))
                 .andExpect(jsonPath("$.usages[*].purpose").value(contains("CHAT")))
                 .andExpect(jsonPath("$.usages[?(@.purpose == 'CHAT')].request.system[0].text")
                         .value(contains("너는 채린. 실험 버전")))
@@ -119,8 +120,8 @@ class LabTest {
         call(post(API + "/prompts/" + draft + "/activate"), null)
                 .andExpect(jsonPath("$.status").value("ACTIVE"));
         mvc.perform(get(API + "/prompts/active").param("characterId", "1"))
-                .andExpect(jsonPath("$['chat.system'].id").value(draft))
-                .andExpect(jsonPath("$['chat.context'].characterId").value(org.hamcrest.Matchers.nullValue()));
+                .andExpect(jsonPath("$['mate.system'].id").value(draft))
+                .andExpect(jsonPath("$['summary.system'].characterId").value(org.hamcrest.Matchers.nullValue()));
 
         call(post(API + "/sessions/" + session + "/reset"), null)
                 .andExpect(jsonPath("$.turnCount").value(0));
@@ -128,24 +129,9 @@ class LabTest {
 
     @Test
     void playgroundRunsOneStepManyTimes() throws Exception {
-        call(
-                        post(API + "/playground"),
-                        Map.of(
-                                "kind",
-                                "closing",
-                                "characterId",
-                                1,
-                                "repeat",
-                                3,
-                                "config",
-                                Map.of("nickname", "민수"),
-                                "seconds",
-                                3000))
-                .andExpect(jsonPath("$.length()").value(3))
-                .andExpect(jsonPath("$[0].output.closingLine").value("(가짜 완료 대사) 오늘 수고했어."))
-                .andExpect(jsonPath("$[0].usages[0].purpose").value("CLOSING"))
-                .andExpect(jsonPath("$[0].usages[0].request.system[0].text")
-                        .value(org.hamcrest.Matchers.containsString("50분")));
+        // 완료 대사(closing)는 LLM이 아니라 미리 쓴 대사라 실험실에 없다 (ADR 0051)
+        call(post(API + "/playground"), Map.of("kind", "closing", "characterId", 1, "repeat", 3))
+                .andExpect(status().isBadRequest());
 
         // 상태 반응에도 방금 나눈 대화가 들어간다 (서비스처럼 최근 몇 줄만)
         call(
@@ -159,13 +145,17 @@ class LabTest {
                                 "AWAY",
                                 "intensity",
                                 3,
+                                "repeat",
+                                3,
                                 "config",
                                 Map.of("nickname", "민수"),
                                 "history",
                                 List.of(
                                         Map.of("sender", "USER", "content", "잠깐 물 좀 떠 올게"),
                                         Map.of("sender", "CHARACTER", "content", "그래, 다녀와."))))
+                .andExpect(jsonPath("$.length()").value(3))
                 .andExpect(jsonPath("$[0].output.content").value(startsWith("(가짜 반응)")))
+                .andExpect(jsonPath("$[0].usages[0].purpose").value("REACTION"))
                 // 캐릭터 설정이 있으면 답장과 같은 고정 블록 하나, 방금 나눈 대화는 메시지로, 상황 카드 + 일어난 일은 마지막 사용자 차례 (ADR 0047)
                 .andExpect(jsonPath("$[0].usages[0].request.messages[0].text").value("잠깐 물 좀 떠 올게"))
                 .andExpect(jsonPath("$[0].usages[0].request.messages[2].text")
@@ -187,7 +177,7 @@ class LabTest {
 
         mvc.perform(get(API + "/usages/summary").param("days", "1"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$[*].purpose").value(hasItem("CLOSING")));
+                .andExpect(jsonPath("$[*].purpose").value(hasItem("REACTION")));
     }
 
     @Test

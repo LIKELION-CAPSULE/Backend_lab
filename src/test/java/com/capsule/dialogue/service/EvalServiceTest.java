@@ -33,7 +33,6 @@ class EvalServiceTest {
     void idleTurnCallsReactionWriterAndStaysInHistoryAsCharacterLine() {
         LabService lab = mock(LabService.class);
         ReactionWriter reactions = mock(ReactionWriter.class);
-        ChatPipeline pipeline = mock(ChatPipeline.class);
         EvalService eval = new EvalService(
                 null,
                 null,
@@ -53,11 +52,10 @@ class EvalServiceTest {
                 .thenReturn(new ReactionLine("뭐 해, 조용하네.", "SMILE", "고개를 든다."));
         when(reactions.generate(eq(CHAERIN), eq("AWAY"), eq(2), eq(3), eq("민준"), isNull(), any(), any(), eq(ctx)))
                 .thenThrow(new IllegalStateException("메이트 반응에 대사가 없음"));
-        when(lab.chatTurn(eq(pipeline), any(), eq(ctx)))
+        when(lab.chatTurn(any(), eq(ctx)))
                 .thenReturn(ChatOutcome.of("아 그래?", "NEUTRAL", Map.of(SceneChatPipeline.ASIDE, "표정: NEUTRAL")));
 
-        List<TranscriptTurn> transcript =
-                eval.play(CHAERIN, pipeline, config, List.of("@IDLE", "응 뭐", "@AWAY_2", "다시 왔어"), ctx);
+        List<TranscriptTurn> transcript = eval.play(CHAERIN, config, List.of("@IDLE", "응 뭐", "@AWAY_2", "다시 왔어"), ctx);
 
         assertThat(transcript).hasSize(4);
         assertThat(transcript.get(0).isReaction()).isTrue();
@@ -69,7 +67,7 @@ class EvalServiceTest {
 
         // 다음 답장은 메이트가 방금 건 말을 CHARACTER 줄(표정 · 지문 포함)로 본다
         ArgumentCaptor<ChatInput> in = ArgumentCaptor.forClass(ChatInput.class);
-        verify(lab, org.mockito.Mockito.times(2)).chatTurn(eq(pipeline), in.capture(), eq(ctx));
+        verify(lab, org.mockito.Mockito.times(2)).chatTurn(in.capture(), eq(ctx));
         assertThat(in.getAllValues().getFirst().history())
                 .containsExactly(new ChatLine(
                         ChatMessage.CHARACTER,

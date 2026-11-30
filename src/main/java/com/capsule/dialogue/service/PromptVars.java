@@ -38,13 +38,6 @@ public final class PromptVars {
         return ZonedDateTime.now(clock.withZone(ClockConfig.KST)).format(NOW);
     }
 
-    /** 감정 이름을 후보 목록에 맞춘다. 후보에 없으면 null */
-    public static String emotion(String raw, List<String> allowed) {
-        if (raw == null) return null;
-        String e = raw.strip().toUpperCase(Locale.ROOT);
-        return allowed.contains(e) ? e : null;
-    }
-
     /** 뒤에서 n개 (모자라면 전부) */
     public static <T> List<T> tail(List<T> lines, int n) {
         return lines.subList(Math.max(0, lines.size() - n), lines.size());

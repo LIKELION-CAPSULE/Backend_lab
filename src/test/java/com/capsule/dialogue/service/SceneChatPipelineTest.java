@@ -10,7 +10,7 @@ import com.capsule.dialogue.dto.CharacterContent;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
-/** 답장 · 반응이 같이 쓰는 도우미: 고정 블록 변수, 반응 예시 · 카드, 말버릇, 답 글 꺼내기 (DB 없이, 채린 처음 값으로) */
+/** 답장 · 반응이 같이 쓰는 도우미: 고정 블록 변수, 반응 카드, 로어북 키, 답 글 꺼내기 (DB 없이, 채린 처음 값으로) */
 class SceneChatPipelineTest {
 
     static final CharacterContent CHAERIN = CharacterContentSeeder.load("chaerin", 1);
@@ -112,17 +112,6 @@ class SceneChatPipelineTest {
         assertThat(SceneChatPipeline.replyText(text, LlmJson.objectIn(text))).isEqualTo("그걸 이제 했어? …뭐, 하긴 했네.");
         String ok = "{\"reply\":\"왔냐.\",\"emotion\":\"기본\"}";
         assertThat(SceneChatPipeline.replyText(ok, LlmJson.objectIn(ok))).isEqualTo("왔냐.");
-    }
-
-    @Test
-    void reactionAcceptsPlainTextAndContentKey() {
-        // 공통 반응 프롬프트(설정 없는 캐릭터): 맨 글 · {"content"} 둘 다 받는다
-        assertThat(ReactionWriter.parse(result("좋아, 다시 하자.", "stop"), e -> e))
-                .isEqualTo(new com.capsule.dialogue.dto.ReactionLine("좋아, 다시 하자.", null));
-        assertThat(ReactionWriter.parse(result("{\"content\":\"왔네.\",\"emotion\":\"웃음\"}", "stop"), e -> e))
-                .isEqualTo(new com.capsule.dialogue.dto.ReactionLine("왔네.", "웃음"));
-        assertThatThrownBy(() -> ReactionWriter.parse(result("{\"reply\":\"좋아, 다시", "length"), e -> e))
-                .isInstanceOf(IllegalStateException.class);
     }
 
     static Llm.Result result(String text, String stopReason) {

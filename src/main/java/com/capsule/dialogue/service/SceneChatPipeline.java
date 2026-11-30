@@ -43,7 +43,6 @@ public class SceneChatPipeline implements ChatPipeline {
     private final LlmGateway llm;
     private final PromptService prompts;
     private final CharacterContents contents;
-    private final SimpleChatPipeline generic;
     private final RuntimeSettings<DialogueProperties> props;
 
     @Override
@@ -54,9 +53,9 @@ public class SceneChatPipeline implements ChatPipeline {
     @Override
     public ChatOutcome reply(ChatInput in, LlmContext ctx, Consumer<String> onText) {
         long characterId = in.character().id();
-        // 에피소드가 있는 캐릭터 설정이 없으면 공통 프롬프트(SIMPLE)로 말한다: 새 캐릭터 행만 넣어도 대화는 된다
+        // 에피소드가 있는 캐릭터 설정이 없으면 LLM 없이 대체 대사 (ADR 0051: 베타는 메이트만, 공통 프롬프트 경로는 지웠다)
         java.util.Optional<CharacterContent> found = contents.mate(characterId);
-        if (found.isEmpty()) return generic.reply(in, ctx, onText);
+        if (found.isEmpty()) throw new IllegalStateException("에피소드 설정이 없는 캐릭터 " + characterId + ": 대체 대사로 답함");
         // 장면: in.episode() 그대로 (서비스 = 이 연결에 고정한 장면, 실험실 = 고른 값). 없으면 친밀도로 열린 것 중 마지막
         CharacterContent c =
                 found.get().at(in.episode() != null ? in.episode() : found.get().episodeFor(in.stage(), null));
