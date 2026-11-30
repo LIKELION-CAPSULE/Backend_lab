@@ -1,0 +1,157 @@
+#!/usr/bin/env bash
+# 메이트 품질 테스트를 실제 키로 돌린다 (ADR 0048). 파이프라인 버전(PipelineVersion.CURRENT)을 올린 PR 전에 한 번.
+#   scripts/quality.sh                 # 채린 · 서도현 둘 다
+#   scripts/quality.sh chaerin         # 하나만 (characters/<code>)
+#   scripts/quality.sh --keep ...      # 끝나도 임시 DB · 서버를 남김 (실험실에서 대화록을 볼 때)
+# 하는 일: 임시 DB 생성 → 이 worktree 서버(local 프로필, 실험실 켜짐) → 메이트마다 quality 실행(심사 포함) → 결과를
+#   docs/pipeline/quality/<버전>/<code>.json · .md 로 저장하고 이전 버전과 항목별 비교 표 → 서버 · DB 정리
+# 실제 키는 run-local.sh처럼 .env.local에서 환경변수로만 넘긴다 (값은 출력하지 않음). 기본 공급자는 anthropic(운영과 같게),
+#   .env.local의 provider/fallback은 쓰지 않는다 (대체 = 기본이면 앱이 안 뜸, ADR 0044)
+# 비용: 메이트당 약 $0.9 (답장 Sonnet · 반응 Haiku · 심사 Opus), 두 메이트 동시 약 10분
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+
+KEEP=0
+CODES=()
+for a in "$@"; do
+  case "$a" in
+    --keep) KEEP=1 ;;
+    -h|--help) sed -n '2,10p' "$0"; exit 0 ;;
+    *) CODES+=("$a") ;;
+  esac
+done
+[ ${#CODES[@]} -eq 0 ] && CODES=(chaerin dohyun)
+
+VERSION="$(grep -oE 'CURRENT = "[^"]+"' src/main/java/com/capsule/dialogue/service/PipelineVersion.java | sed 's/.*"\(.*\)"/\1/')"
+[ -n "$VERSION" ] || { echo "PipelineVersion.CURRENT를 못 읽음" >&2; exit 1; }
+OUT="docs/pipeline/quality/$VERSION"
+mkdir -p "$OUT"
+
+slug="$(basename "$PWD" | tr '[:upper:]' '[:lower:]' | tr -c 'a-z0-9\n' '_' | cut -c1-30)"
+DB_NAME="capsule_quality_${slug}"
+PORT=$(( 8180 + $(printf '%s' "$PWD" | cksum | cut -d' ' -f1) % 100 ))
+BASE="http://127.0.0.1:$PORT"
+
+# --- 실제 키: .env.local(이 worktree 또는 원래 레포)에서 정해 둔 이름만 ---
+ENV_LOCAL=.env.local
+[ -f "$ENV_LOCAL" ] || ENV_LOCAL="$(cd "$(git rev-parse --git-common-dir)/.." && pwd)/.env.local"
+load_env_local() {
+  [ -f "$ENV_LOCAL" ] || return 0
+  while IFS= read -r line; do
+    key="${line%%=*}"; value="${line#*=}"
+    if [ -z "${!key:-}" ]; then export "$key=$value"; fi
+  done < <(tr -d '\r' < "$ENV_LOCAL" | grep -E "^($1)=" || true)
+}
+load_env_local 'ANTHROPIC_API_KEY|OPENAI_API_KEY|JEV_API_KEY|CAPSULE_LLM_DECIDE_PROVIDER'
+[ -n "${ANTHROPIC_API_KEY:-}" ] || { echo "ANTHROPIC_API_KEY가 없음 (.env.local)" >&2; exit 1; }
+export CAPSULE_LLM_PROVIDER="${CAPSULE_QUALITY_PROVIDER:-anthropic}"
+export CAPSULE_LLM_FALLBACK_PROVIDER=
+export CAPSULE_TTS_PROVIDER=fake
+
+# --- 임시 DB (로컬 Docker postgres) ---
+PG="$(docker ps --filter name=postgres --format '{{.Names}}' | head -1)"
+[ -n "$PG" ] || { echo "로컬 postgres 컨테이너가 없음 (scripts/run-local.sh로 한 번 띄워 둘 것)" >&2; exit 1; }
+docker exec "$PG" psql -U capsule -d postgres -tc "SELECT 1 FROM pg_database WHERE datname='$DB_NAME'" | grep -q 1 \
+  || docker exec "$PG" psql -U capsule -d postgres -c "CREATE DATABASE $DB_NAME" >/dev/null
+
+# --- 서버 ---
+LOG="build/quality-server.log"; mkdir -p build
+GRADLEW=./gradlew; [ -f gradlew.bat ] && [ "${OS:-}" = "Windows_NT" ] && GRADLEW=./gradlew.bat
+SPRING_PROFILES_ACTIVE=local SPRING_DATASOURCE_URL="jdbc:postgresql://localhost:5432/$DB_NAME" \
+  SPRING_DATA_REDIS_PORT="${CAPSULE_LOCAL_REDIS_PORT:-6380}" SERVER_PORT="$PORT" \
+  "$GRADLEW" bootRun --console=plain -q > "$LOG" 2>&1 &
+GRADLE_PID=$!
+
+server_pid() {
+  if [ "${OS:-}" = "Windows_NT" ]; then netstat -ano | grep -E ":$PORT +.*LISTENING" | awk '{print $NF}' | head -1
+  else lsof -ti ":$PORT" 2>/dev/null | head -1; fi
+}
+stop_server() {
+  local pid; pid="$(server_pid || true)"
+  if [ -n "$pid" ]; then
+    if [ "${OS:-}" = "Windows_NT" ]; then taskkill //PID "$pid" //F >/dev/null 2>&1 || true; else kill "$pid" 2>/dev/null || true; fi
+  fi
+  kill "$GRADLE_PID" 2>/dev/null || true
+}
+cleanup() {
+  if [ "$KEEP" = 1 ]; then echo "--keep: 서버 $BASE · DB $DB_NAME 그대로 둠 (실험실 $BASE/internal/llm-lab)"; return; fi
+  stop_server
+  docker exec "$PG" psql -U capsule -d postgres -c "DROP DATABASE IF EXISTS $DB_NAME" >/dev/null 2>&1 || true
+}
+trap cleanup EXIT
+
+echo "▶ 파이프라인 $VERSION · 서버 $BASE · DB $DB_NAME · 공급자 $CAPSULE_LLM_PROVIDER (로그 $LOG)"
+for i in $(seq 1 120); do
+  if grep -qE "APPLICATION FAILED|BUILD FAILED" "$LOG"; then echo "서버가 못 떴음. $LOG 확인" >&2; exit 1; fi
+  curl -sf -o /dev/null "$BASE/internal/llm-lab/api/characters/1/content" && break
+  sleep 3
+done
+curl -sf -o /dev/null "$BASE/internal/llm-lab/api/characters/1/content" || { echo "서버 준비 시간 초과. $LOG 확인" >&2; exit 1; }
+
+# --- 메이트 id: 로그인 화면 메이트 목록에서 이름으로 (profile.yml의 characterName) ---
+MATES="$(curl -sf "$BASE/api/login-mates")"
+declare -A RUN
+for code in "${CODES[@]}"; do
+  # 이름은 python이 profile.yml에서 직접 읽는다 (한글을 셸 인자로 넘기면 Windows에서 깨진다)
+  read -r id name < <(printf '%s' "$MATES" | PYTHONIOENCODING=utf-8 python3 -c '
+import json, re, sys
+code = sys.argv[1]
+yml = open(f"src/main/resources/characters/{code}/profile.yml", encoding="utf-8").read()
+name = re.search(r"^characterName:\s*([^#\n]+)", yml, re.M).group(1).strip()
+mates = json.load(sys.stdin)["data"]["mates"]
+hit = [m for m in mates if m["name"] == name]
+names = [m["name"] for m in mates]
+if not hit:
+    sys.exit(f"로그인 메이트 목록에 {name}({code})이 없음: {names}")
+print(hit[0]["id"], name)' "$code")
+  run_id="$(curl -sf -X POST "$BASE/internal/llm-lab/api/characters/$id/quality?repeats=1&judge=true" \
+    -H 'Content-Type: application/json' -d "{\"provider\":\"$CAPSULE_LLM_PROVIDER\"}" | python3 -c "import json,sys; print(json.load(sys.stdin)['id'])")"
+  RUN[$code]="$run_id"
+  echo "  $code($name, id $id) → 품질 실행 $run_id"
+done
+
+# --- 끝날 때까지 (10초마다) ---
+for i in $(seq 1 180); do
+  running=0
+  for code in "${CODES[@]}"; do
+    st="$(curl -sf "$BASE/internal/llm-lab/api/quality/${RUN[$code]}" | python3 -c "import json,sys; d=json.load(sys.stdin); print(d['status'], d['done'], d['expected'])")"
+    case "$st" in RUNNING*) running=1 ;; esac
+  done
+  [ "$running" = 0 ] && break
+  sleep 10
+done
+
+# --- 저장 · 비교 ---
+for code in "${CODES[@]}"; do
+  curl -sf "$BASE/internal/llm-lab/api/quality/${RUN[$code]}" > "$OUT/$code.json"
+done
+PYTHONIOENCODING=utf-8 python3 - "$VERSION" "$OUT" "${CODES[@]}" <<'EOF'
+import json, os, re, sys
+version, out, codes = sys.argv[1], sys.argv[2], sys.argv[3:]
+root = os.path.dirname(out)
+def vnum(v):
+    m = re.match(r"v(\d+)", v); return int(m.group(1)) if m else -1
+previous = sorted((d for d in os.listdir(root) if os.path.isdir(os.path.join(root, d)) and d != version and vnum(d) >= 0), key=vnum)
+prev = previous[-1] if previous else None
+for code in codes:
+    d = json.load(open(f"{out}/{code}.json", encoding="utf-8"))
+    base = None
+    if prev and os.path.exists(f"{root}/{prev}/{code}.json"):
+        base = json.load(open(f"{root}/{prev}/{code}.json", encoding="utf-8"))
+    lines = [f"# 품질 {code} · 파이프라인 {version} (실행 {d['runId']}, {d['status']} {d['done']}/{d['expected']}, 통과 {d['pass']})", ""]
+    lines.append("| 항목 | " + (f"{prev} | " if base else "") + f"{version} |")
+    lines.append("|---|" + ("---|" if base else "") + "---|")
+    for k, v in d.get("judgeItems", {}).items():
+        b = base.get("judgeItems", {}).get(k) if base else None
+        lines.append(f"| {k} | " + (f"{b:.1f} | " if b is not None else ("- | " if base else "")) + f"{v:.1f} |")
+    lines += ["", "| 대본 | 턴 | 반응 | 질문 끝 | 심사 | 실패 |", "|---|---|---|---|---|---|"]
+    for r in d.get("rows", []):
+        js = r.get("judgeScores") or {}
+        t = js.get("total")
+        lines.append(f"| {r['name'].replace('품질 ', '')} | {r['turns']} | {r['reactions']} | {r['questionEnd']*100:.0f}% | "
+                     f"{'' if t is None else f'{t:.0f}'} | {' / '.join(r['fails'])} |")
+    open(f"{out}/{code}.md", "w", encoding="utf-8").write("\n".join(lines) + "\n")
+    print("\n".join(lines[:4 + len(d.get('judgeItems', {}))]))
+    print(f"→ {out}/{code}.md · {out}/{code}.json")
+EOF
+echo "끝. docs/pipeline/CHANGELOG.md 표에 점수를 적고 결과 파일을 PR에 넣는다 (ADR 0048)"
