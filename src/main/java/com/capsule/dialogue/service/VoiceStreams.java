@@ -58,12 +58,13 @@ public class VoiceStreams {
 
     private Speech speech(long userId, long mateId, String text, String tags) {
         String speed = settings.settings(userId).voiceSpeed();
-        // 다른 공급자의 메이트 목소리(공급자를 바꾼 직후)는 통째로 무시하고 지금 공급자의 기본 목소리 (ADR 0045)
+        // 메이트 모델이 공급자를 고른다 (ADR 0046). 그 공급자 키가 서버에 없으면 메이트 칸을 통째로 무시하고 기본 공급자 · 기본 목소리
         VoiceInfo mate = mates.voice(mateId).filter(v -> tts.accepts(v.model())).orElse(NONE);
-        String voice = blank(mate.voice()) ? props.voiceFor(mateId) : mate.voice();
+        String model = blank(mate.model()) ? null : mate.model();
+        // 모델로 공급자를 골랐는데 목소리가 비었으면 null: 그 공급자의 기본 목소리 (기본 공급자 목소리를 다른 공급자에 보내지 않게)
+        String voice = !blank(mate.voice()) ? mate.voice() : model == null ? props.voiceFor(mateId) : null;
         String base = blank(mate.instructions()) ? props.instructions() : mate.instructions();
-        return new Speech(
-                text, voice, speed(speed), instructions(base, speed), blank(mate.model()) ? null : mate.model(), tags);
+        return new Speech(text, voice, speed(speed), instructions(base, speed), model, tags);
     }
 
     private static final VoiceInfo NONE = new VoiceInfo(null, null, null);

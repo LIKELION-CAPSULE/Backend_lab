@@ -1443,7 +1443,7 @@ function voiceTab() {
   async function loadInfo() {
     info = await api('GET', '/voice');
     status.replaceChildren(
-      h('span', {class: 'chip'}, '서비스 음성 공급자 ' + info.provider),
+      h('span', {class: 'chip'}, '기본 음성 공급자 ' + info.provider),
       h('span', {class: 'chip ' + (info.elevenlabsKey ? 'ok' : 'off')}, 'ElevenLabs 키 ' + (info.elevenlabsKey ? '있음' : '없음')),
       h('span', {class: 'chip ' + (info.openaiKey ? 'ok' : 'off')}, 'OpenAI 키 ' + (info.openaiKey ? '있음' : '없음')),
       muted(`운영 기본값: ElevenLabs ${info.elevenlabsModel} · 목소리 ${info.elevenlabsVoice || '(없음)'} · stability ${info.stability} · similarity ${info.similarityBoost} · style ${info.style}`));
@@ -1456,12 +1456,12 @@ function voiceTab() {
     const chip = t => h('button', {class: 'ghost small', title: `${t.tag} · ${t.when || ''}`, onclick: () => {
       voiceLine.value = [voiceLine.value.trim(), t.name].filter(Boolean).join(', ');
     }}, t.name);
-    tagChips.replaceChildren(h('span', {class: 'small muted'}, '말투:'), ...mate.delivery.map(chip), h('span', {class: 'small muted'}, '소리:'), ...mate.sounds.map(chip));
+    tagChips.replaceChildren(h('span', {class: 'chip'}, `서비스에서 이 메이트: ${mate.provider} · ${mate.ttsModel || '기본 모델'} · ${mate.ttsVoice || '기본 목소리'}`), h('span', {class: 'small muted'}, '말투:'), ...mate.delivery.map(chip), h('span', {class: 'small muted'}, '소리:'), ...mate.sounds.map(chip));
     paintSet();
   }
   const useMateRow = h('button', {class: 'ghost small', onclick: () => {
     if (!mate) return;
-    model.value = mate.ttsModel || ''; voice.value = mate.ttsVoice || ''; instructions.value = mate.ttsInstructions || '';
+    provider.value = mate.provider; model.value = mate.ttsModel || ''; voice.value = mate.ttsVoice || ''; instructions.value = mate.ttsInstructions || '';
     toast(mate.ttsVoice ? '메이트 목소리 행 값을 넣었어요' : '이 메이트는 목소리 행이 비어 있어요 (운영 기본값으로 읽음)', 'ok');
   }}, '메이트 목소리 행 값 쓰기');
   mateSel.onchange = () => busy(null, loadMate);
