@@ -2170,7 +2170,7 @@ data: {"chunks":2,"complete":true}
 
 | 이름 | 타입 | 필수 | 설명 |
 | --- | --- | --- | --- |
-| range | String | O | `WEEK`(월~일) · `MONTH` · `YEAR` |
+| range | String | O | `DAY`(그날 하루) · `WEEK`(월~일) · `MONTH` · `YEAR` |
 | date | String | X | 기준 날짜 `YYYY-MM-DD` (한국, 오전 5시 기준 하루). 기본 오늘 |
 | mateId | Long | X | 주면 그 메이트 연결만 (SCR-26 메이트 선택) |
 
@@ -2181,17 +2181,19 @@ data: {"chunks":2,"complete":true}
 | from · to | String | 기간 첫날 · 마지막 날 |
 | totalPresentSeconds · totalConnectedSeconds | Integer | 기간 합 |
 | connectedDays · connectionCount | Integer | 연결한 날 수 · 연결 수 |
-| buckets | Array | WEEK · MONTH는 날짜별, YEAR는 월별(`YYYY-MM`) `key` · `presentSeconds` · `connectedSeconds`. 연결이 없는 칸도 0으로 |
+| buckets | Array | DAY · WEEK · MONTH는 날짜별, YEAR는 월별(`YYYY-MM`) `key` · `presentSeconds` · `connectedSeconds` · `connectionCount`(그 칸의 연결 수). 연결이 없는 칸도 0으로 |
 | mates | Array | 기간 안 메이트별 `mateId` · `name` · `presentSeconds` · `connectedSeconds` · `connectionCount` · `stage`(지금 친밀도) |
-| recent | Array | 기간 안 최근 끝난 연결 5개 `connectionId` · `mateId` · `mateName` · `startedAt`(2026-11-28) · `endedAt` · `presentSeconds` · `connectedSeconds`. 취소한 연결(22 `CANCELLED`)은 이 화면의 모든 값에서 빠짐 |
+| recent | Array | 기간 안 최근 끝난 연결 5개(DAY는 그날 연결 전부) `connectionId` · `mateId` · `mateName` · `startedAt`(2026-11-28) · `endedAt` · `presentSeconds` · `connectedSeconds`. 취소한 연결(22 `CANCELLED`)은 이 화면의 모든 값에서 빠짐 |
 
 - 연결은 시작한 날(오전 5시 기준)에 센다. 끝난 연결만 (진행 중은 빠짐)
+
+> 2026-12-01: 프론트 요청. `buckets[].connectionCount` 추가(날짜 칸의 「연결 N회」, 합계와 같은 기준), `range=DAY` 추가(날짜를 누르면 그날 연결 전부를 `recent`로). 0초로 끝난 연결(취소 아님)을 횟수에서 뺄지는 확정 필요 (지금은 셈)
 
 ```json
 {
   "from": "2026-11-30", "to": "2026-12-06", "totalPresentSeconds": 18000, "totalConnectedSeconds": 21600,
   "connectedDays": 4, "connectionCount": 6,
-  "buckets": [ { "key": "2026-11-30", "presentSeconds": 3600, "connectedSeconds": 4200 } ],
+  "buckets": [ { "key": "2026-11-30", "presentSeconds": 3600, "connectedSeconds": 4200, "connectionCount": 2 } ],
   "mates": [ { "mateId": 1, "name": "채린", "presentSeconds": 18000, "connectedSeconds": 21600, "connectionCount": 6, "stage": 3 } ],
   "recent": [ { "connectionId": 812, "mateId": 1, "mateName": "채린", "startedAt": "2026-12-03T12:00:02Z", "endedAt": "2026-12-03T12:32:10Z", "presentSeconds": 1500, "connectedSeconds": 1920 } ]
 }
