@@ -74,11 +74,13 @@ public class CharacterContentRepository {
                 List<String> expressions,
                 String guide,
                 String tones,
-                String lore) {}
+                String lore,
+                String episodes,
+                String voice) {}
         Optional<Row> profile = jdbc.sql("""
                         SELECT code, content_version, speaker, bible, rules, safety, expressions,
                                expression_guide::text AS guide, stage_tones::text AS tones,
-                               lore::text AS lore
+                               lore::text AS lore, episodes::text AS episodes, voice::text AS voice
                         FROM character_profiles WHERE character_id = ?""")
                 .param(characterId)
                 .query((rs, n) -> new Row(
@@ -91,7 +93,9 @@ public class CharacterContentRepository {
                         strings(rs, "expressions"),
                         rs.getString("guide"),
                         rs.getString("tones"),
-                        rs.getString("lore")))
+                        rs.getString("lore"),
+                        rs.getString("episodes"),
+                        rs.getString("voice")))
                 .optional();
         if (profile.isEmpty()) return Optional.empty();
         Row p = profile.get();
@@ -142,12 +146,8 @@ public class CharacterContentRepository {
                 scores,
                 habits,
                 LlmJson.JSON.readValue(p.lore(), LORE),
-                LlmJson.JSON.readValue(
-                        jdbc.sql("SELECT episodes::text FROM character_profiles WHERE character_id = ?")
-                                .param(characterId)
-                                .query(String.class)
-                                .single(),
-                        EPISODES)));
+                LlmJson.JSON.readValue(p.episodes(), EPISODES),
+                LlmJson.JSON.readValue(p.voice(), CharacterContent.Voice.class)));
     }
 
     /**
@@ -166,9 +166,11 @@ public class CharacterContentRepository {
         jdbc.sql("""
                         INSERT INTO character_profiles
                             (character_id, code, content_version, speaker, bible, rules, safety, expressions,
-                             expression_guide, stage_tones, study_style, break_style, lore, episodes, lab_edited_at)
+                             expression_guide, stage_tones, study_style, break_style, lore, episodes, voice,
+                             lab_edited_at)
                         VALUES (?, ?, ?, ?, ?, ?, ?, ARRAY(SELECT jsonb_array_elements_text(CAST(? AS jsonb))),
-                                CAST(? AS jsonb), CAST(? AS jsonb), '', '', CAST(? AS jsonb), CAST(? AS jsonb), ?)""")
+                                CAST(? AS jsonb), CAST(? AS jsonb), '', '', CAST(? AS jsonb), CAST(? AS jsonb),
+                                CAST(? AS jsonb), ?)""")
                 .params(
                         id,
                         c.code(),
@@ -182,6 +184,7 @@ public class CharacterContentRepository {
                         LlmJson.write(c.stageTones()),
                         LlmJson.write(c.lore()),
                         LlmJson.write(c.episodes()),
+                        LlmJson.write(c.voice()),
                         labEditedAt == null ? null : java.sql.Timestamp.from(labEditedAt))
                 .update();
         for (Line l : c.lines()) {

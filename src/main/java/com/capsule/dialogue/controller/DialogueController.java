@@ -85,7 +85,7 @@ public class DialogueController {
                 MessageResponse done = dialogue.reply(accepted, part -> {
                     send(emitter, "reply", part);
                     // 문장이 끝나는 대로 음성으로. 지문은 읽지 않는다
-                    if (speaking != null && !part.content().isEmpty()) speaking.onText(part.content());
+                    if (speaking != null && !part.content().isEmpty()) speaking.onText(part.content(), part.voice());
                 });
                 send(emitter, "done", done);
                 if (voice != null && done.voice()) {

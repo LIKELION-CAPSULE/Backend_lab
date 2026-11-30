@@ -38,12 +38,17 @@ public class OpenAiTtsClient implements TtsClient {
     }
 
     @Override
+    public boolean accepts(String model) {
+        return model == null || !model.startsWith(ElevenLabsTtsClient.MODEL_PREFIX);
+    }
+
+    @Override
     public void speak(Speech speech, Consumer<byte[]> onChunk) {
         Map<String, Object> body = new LinkedHashMap<>();
         String model = speech.model() == null || speech.model().isBlank() ? props.model() : speech.model();
         body.put("model", model);
         body.put("input", speech.text());
-        body.put("voice", speech.voice());
+        body.put("voice", speech.voice() == null ? props.voice() : speech.voice());
         body.put("response_format", FORMAT);
         // gpt-4o-mini-tts는 speed 대신 instructions로 말투를 받는다. tts-1 계열만 speed
         if (model.startsWith("tts-1")) body.put("speed", speech.speed());

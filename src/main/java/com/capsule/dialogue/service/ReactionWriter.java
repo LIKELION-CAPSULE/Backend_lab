@@ -145,7 +145,7 @@ public class ReactionWriter {
         if (mate.line().isBlank()) throw new IllegalStateException("메이트 반응에 대사가 없음: " + said); // 부르는 쪽이 미리 쓴 대사로
         String line = SceneChatPipeline.dropOpening(c, mate.line());
         // 답장과 같은 규칙: 표정 줄이 없거나 목록 밖이면 null (결정 모델로 다시 고르지 않는다, 명세 19 · 20)
-        return new ReactionLine(line, MateScene.expression(c, mate.emotion()), mate.narration());
+        return new ReactionLine(line, MateScene.expression(c, mate.emotion()), mate.narration(), mate.voice());
     }
 
     /**

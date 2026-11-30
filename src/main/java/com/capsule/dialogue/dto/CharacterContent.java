@@ -17,6 +17,7 @@ import java.util.Map;
  * @param stageTones 관계 단계 → 그 단계의 관계 설명 (거리감 · 호칭 · 챙김 수위). 지금 에피소드에 tone이 있으면 그쪽이 이긴다
  * @param lore 로어북: 대화에 키워드가 나올 때만 답장에 넣는 카드 (설정 · 그 상황에서 하는 식). 실험실이 빼고 저장하면 빈 목록
  * @param episodes 에피소드(장면). 있으면 답장이 메이트 구조로 돈다 (ADR 0037)
+ * @param voice 목소리 태그 (ADR 0045). 비어 있으면 답 형식에 '목소리:' 줄이 없다
  */
 public record CharacterContent(
         long characterId,
@@ -33,12 +34,99 @@ public record CharacterContent(
         Map<SignalType, ScoreRule> scores,
         Map<String, String> habits,
         List<Lore> lore,
-        List<Episode> episodes) {
+        List<Episode> episodes,
+        Voice voice) {
 
     public CharacterContent {
         lore = lore == null ? List.of() : List.copyOf(lore);
         episodes = episodes == null ? List.of() : List.copyOf(episodes);
         expressionGuide = expressionGuide == null ? Map.of() : expressionGuide;
+        voice = voice == null ? Voice.NONE : voice;
+    }
+
+    /** 목소리 태그 없는 설정 */
+    public CharacterContent(
+            long characterId,
+            String code,
+            int version,
+            String speaker,
+            String bible,
+            String rules,
+            String safety,
+            List<String> expressions,
+            Map<String, String> expressionGuide,
+            Map<Integer, String> stageTones,
+            List<Line> lines,
+            Map<SignalType, ScoreRule> scores,
+            Map<String, String> habits,
+            List<Lore> lore,
+            List<Episode> episodes) {
+        this(
+                characterId,
+                code,
+                version,
+                speaker,
+                bible,
+                rules,
+                safety,
+                expressions,
+                expressionGuide,
+                stageTones,
+                lines,
+                scores,
+                habits,
+                lore,
+                episodes,
+                Voice.NONE);
+    }
+
+    /**
+     * 목소리 태그 (ADR 0045): 메이트 답의 '목소리:' 줄이 고르는 이름 → 음성 공급자 태그(예: ElevenLabs "[whispers]").
+     * 태그는 음성에만 붙고 글에는 안 나간다
+     *
+     * @param delivery 말투: 그 답의 모든 문장 앞에 @param sounds 소리: 첫 문장 앞에만
+     */
+    public record Voice(List<Tag> delivery, List<Tag> sounds) {
+
+        public static final Voice NONE = new Voice(List.of(), List.of());
+
+        public Voice {
+            delivery = delivery == null ? List.of() : List.copyOf(delivery);
+            sounds = sounds == null ? List.of() : List.copyOf(sounds);
+        }
+
+        /** @param when 언제 쓰는지 (답 형식에 같이 나감) */
+        public record Tag(String name, String tag, String when) {}
+
+        /** 고른 태그. 없으면 빈 값 */
+        public record Picked(String delivery, String sound) {
+            public static final Picked NONE = new Picked("", "");
+        }
+
+        @com.fasterxml.jackson.annotation.JsonIgnore
+        public boolean isEmpty() {
+            return delivery.isEmpty() && sounds.isEmpty();
+        }
+
+        /** '목소리:' 줄(이름을 쉼표로) → 말투 하나 · 소리 하나. 목록 밖 이름은 버린다 */
+        public Picked pick(String line) {
+            if (line == null || line.isBlank()) return Picked.NONE;
+            String d = "", s = "";
+            for (String name : line.split("[,，·/]")) {
+                String n = name.replaceAll("\\(.*?\\)", "").strip(); // 답 형식의 "속삭임(조용히)"를 따라 쓴 답
+                if (d.isEmpty()) d = tag(delivery, n);
+                if (s.isEmpty()) s = tag(sounds, n);
+            }
+            return new Picked(d, s);
+        }
+
+        private static String tag(List<Tag> tags, String name) {
+            return tags.stream()
+                    .filter(t -> t.name().equals(name))
+                    .map(Tag::tag)
+                    .findFirst()
+                    .orElse("");
+        }
     }
 
     /** 에피소드 없는 설정 (테스트 · 실험실에서 에피소드를 비운 설정. 서비스에서는 공통 프롬프트로 답한다) */
@@ -200,7 +288,8 @@ public record CharacterContent(
                 scores,
                 habits,
                 lore,
-                order);
+                order,
+                voice);
     }
 
     /** @param minStage 이 관계 단계부터 쓰는 대사 */

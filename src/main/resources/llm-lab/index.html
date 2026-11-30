@@ -219,6 +219,7 @@ textarea.big{min-height:52vh;font-family:ui-monospace,"D2Coding",Consolas,monosp
   <button data-tab="chat">💬 대화 테스트</button>
   <button data-tab="character">🎭 캐릭터</button>
   <button data-tab="settings">⚙️ 운영 설정</button>
+  <button data-tab="voice">🔊 음성</button>
   <button data-tab="prompts">📝 공통 프롬프트</button>
   <button data-tab="usage">💰 비용 · 상태</button>
 </nav>
@@ -226,6 +227,7 @@ textarea.big{min-height:52vh;font-family:ui-monospace,"D2Coding",Consolas,monosp
   <section class="tab full" id="tab-chat"></section>
   <section class="tab" id="tab-character" hidden></section>
   <section class="tab" id="tab-settings" hidden></section>
+  <section class="tab" id="tab-voice" hidden></section>
   <section class="tab" id="tab-prompts" hidden></section>
   <section class="tab" id="tab-usage" hidden></section>
 </main>
@@ -1395,6 +1397,166 @@ function promptsTab() {
 }
 
 /* ---------- 5. 비용 · 상태 ---------- */
+/* ---------- 음성 (ADR 0045): 공급자 · 모델 · 목소리 · 태그 · 음성 설정을 바꿔 들어 본다. 서비스 값은 안 바뀜 ---------- */
+const VOICE_MODELS = ['eleven_v4_turbo', 'eleven_v4', 'eleven_v3_conversational', 'eleven_v3', 'eleven_flash_v2_5', 'eleven_multilingual_v2', 'gpt-4o-mini-tts', 'tts-1', 'tts-1-hd'];
+const VOICE_LINES = ['왔어? 오늘 좀 늦었네.', '진짜? 그거 완전 대박인데.', '…그런 말 하면 나 좀 부끄럽잖아.', '착각하지 마. 그냥 추워 보여서 그런 거야.',
+  '괜찮아? 목소리가 좀 처져 있는데.', '뭐래. 말도 안 되는 소리 하지 마.', '아, 졸려… 너는 안 졸려?', '그래서, 그 다음엔 어떻게 됐는데?'];
+const USD_PER_1K_CHARS = 0.04; // ElevenLabs turbo · v3 conversational 대략 (v3 · v4는 두 배). 바뀌면 공식 가격표로
+function voiceTab() {
+  let info = null, mate = null, spent = 0;
+  const num = (v, min, max, step) => h('input', {type: 'number', min, max, step, value: v, style: 'width:90px'});
+  const range = (v, min, max, step) => {
+    const r = h('input', {type: 'range', min, max, step, value: v}), out = h('span', {class: 'small'}, String(v));
+    r.oninput = () => { out.textContent = r.value; };
+    return {el: h('span', {class: 'row'}, r, out), get value() { return Number(r.value); }, set(v) { r.value = v; out.textContent = String(v); }};
+  };
+  const provider = sel([['elevenlabs', 'ElevenLabs'], ['openai', 'OpenAI'], ['fake', '가짜 (무음)']], 'elevenlabs');
+  const mateSel = charSel(META.characters[0]?.id);
+  const model = h('input', {list: 'voiceModels', placeholder: '비우면 운영 설정 기본값', style: 'width:240px'});
+  const voice = h('input', {placeholder: '목소리 ID (ElevenLabs) · 이름 (OpenAI coral)', style: 'width:280px'});
+  const speed = range(1, 0.7, 1.2, 0.05), stability = range(0.5, 0, 1, 0.05), similarity = range(0.75, 0, 1, 0.05), style = range(0, 0, 1, 0.05);
+  const boost = h('input', {type: 'checkbox', checked: true}), lang = h('input', {placeholder: '예: ko (비우면 안 보냄)', style: 'width:140px'});
+  const instructions = h('textarea', {rows: 2, placeholder: 'OpenAI gpt-4o-mini-tts만: 말투 지시'});
+  const clean = h('input', {type: 'checkbox', checked: true});
+  const status = h('div', {class: 'row'});
+  const tagChips = h('div', {class: 'row'});
+  const total = h('span', {class: 'small muted'});
+  const addCost = sent => { spent += (sent || '').length; total.textContent = `이 화면에서 보낸 글자 ${fmtInt(spent)}자 · 대략 ${fmtUsd(spent / 1000 * USD_PER_1K_CHARS)} (${fmtKrw(spent / 1000 * USD_PER_1K_CHARS)})`; };
+
+  const settingsBody = () => ({
+    provider: provider.value, model: model.value.trim() || null, voice: voice.value.trim() || null, speed: speed.value,
+    stability: stability.value, similarityBoost: similarity.value, style: style.value, speakerBoost: boost.checked,
+    languageCode: lang.value.trim(), instructions: instructions.value.trim() || null,
+    characterId: mateSel.value ? Number(mateSel.value) : null, clean: clean.checked});
+  async function say(extra) {
+    const r = await api('POST', '/voice/speak', {...settingsBody(), ...extra});
+    if (r.sent) addCost(r.sent);
+    return r;
+  }
+  const player = r => r.audio ? h('audio', {controls: true, src: 'data:audio/mpeg;base64,' + r.audio, preload: 'auto'}) : h('span', {class: 'chip off', title: r.error || ''}, '실패');
+  const resultView = r => h('div', {class: 'card'},
+    h('div', {class: 'row'}, player(r), h('span', {class: 'small muted'}, `${r.provider} · ${r.model || '—'} · ${fmtSec(r.millis)} · ${fmtInt(r.bytes)}바이트`)),
+    r.sent && field('보낸 글', h('code', null, r.sent)),
+    r.tags && muted('태그: ' + r.tags + (r.sent && !r.sent.startsWith(r.tags) ? ' (이 모델은 태그를 안 붙임)' : '')),
+    r.error && h('pre', {class: 'small'}, r.error));
+
+  async function loadInfo() {
+    info = await api('GET', '/voice');
+    status.replaceChildren(
+      h('span', {class: 'chip'}, '서비스 음성 공급자 ' + info.provider),
+      h('span', {class: 'chip ' + (info.elevenlabsKey ? 'ok' : 'off')}, 'ElevenLabs 키 ' + (info.elevenlabsKey ? '있음' : '없음')),
+      h('span', {class: 'chip ' + (info.openaiKey ? 'ok' : 'off')}, 'OpenAI 키 ' + (info.openaiKey ? '있음' : '없음')),
+      muted(`운영 기본값: ElevenLabs ${info.elevenlabsModel} · 목소리 ${info.elevenlabsVoice || '(없음)'} · stability ${info.stability} · similarity ${info.similarityBoost} · style ${info.style}`));
+    stability.set(info.stability); similarity.set(info.similarityBoost); style.set(info.style);
+    boost.checked = info.speakerBoost; lang.value = info.languageCode || '';
+  }
+  async function loadMate() {
+    if (!mateSel.value) { mate = null; tagChips.replaceChildren(); return; }
+    mate = await api('GET', '/voice/characters/' + mateSel.value);
+    const chip = t => h('button', {class: 'ghost small', title: `${t.tag} · ${t.when || ''}`, onclick: () => {
+      voiceLine.value = [voiceLine.value.trim(), t.name].filter(Boolean).join(', ');
+    }}, t.name);
+    tagChips.replaceChildren(h('span', {class: 'small muted'}, '말투:'), ...mate.delivery.map(chip), h('span', {class: 'small muted'}, '소리:'), ...mate.sounds.map(chip));
+    paintSet();
+  }
+  const useMateRow = h('button', {class: 'ghost small', onclick: () => {
+    if (!mate) return;
+    model.value = mate.ttsModel || ''; voice.value = mate.ttsVoice || ''; instructions.value = mate.ttsInstructions || '';
+    toast(mate.ttsVoice ? '메이트 목소리 행 값을 넣었어요' : '이 메이트는 목소리 행이 비어 있어요 (운영 기본값으로 읽음)', 'ok');
+  }}, '메이트 목소리 행 값 쓰기');
+  mateSel.onchange = () => busy(null, loadMate);
+
+  // 한 번 듣기
+  const text = h('textarea', {rows: 3, value: VOICE_LINES[0]});
+  const raw = h('textarea', {rows: 4, placeholder: '대화 테스트 탭의 메이트 답 원문을 그대로 (표정: … / 목소리: … / 지문: … / 말: …). 있으면 위 글 대신 이 답의 말 · 목소리 줄로 읽어요'});
+  const voiceLine = h('input', {placeholder: "'목소리:' 줄 이름 (예: 속삭임, 피식). 아래 버튼으로 넣기", style: 'width:320px'});
+  const rawTags = h('input', {placeholder: '태그를 그대로 (예: [whispers]) — 있으면 이름보다 먼저', style: 'width:300px'});
+  const once = h('div');
+  const sayBtn = h('button', {class: 'primary', onclick: () => busy(sayBtn, async () => {
+    once.prepend(resultView(await say({text: text.value, raw: raw.value.trim() || null, voiceLine: voiceLine.value.trim() || null, tags: rawTags.value.trim() || null})));
+  })}, '듣기');
+
+  // 간이 테스트 셋: 한 줄 × 태그 전부, 또는 줄 전부 × 지금 태그
+  const setLines = h('textarea', {rows: 8, value: VOICE_LINES.join('\n')});
+  const setLine = h('select');
+  const setBox = h('div');
+  const ratings = new Map(); // 태그 이름 → ✓ · △ · ✗ (이 화면에만)
+  let stop = false;
+  function paintSet() {
+    const ls = lines(setLines.value);
+    setLine.replaceChildren(...ls.map((l, i) => h('option', {value: i}, l)));
+  }
+  setLines.oninput = paintSet;
+  const rate = name => {
+    const s = sel([['', '평가'], ['✓', '✓ 효과 있음'], ['△', '△ 애매'], ['✗', '✗ 효과 없음']], ratings.get(name) || '');
+    s.onchange = () => ratings.set(name, s.value);
+    return s;
+  };
+  async function runAllTags(btn) {
+    if (!mate) return toast('메이트를 골라 주세요');
+    const line = lines(setLines.value)[Number(setLine.value) || 0];
+    const cases = [{name: '(태그 없음)', tag: '', when: '비교 기준'}, ...mate.delivery.map(t => ({...t, kind: '말투'})), ...mate.sounds.map(t => ({...t, kind: '소리'}))];
+    const chars = line.length * cases.length;
+    if (!await modal('태그 전부 듣기', `"${line}"을 ${cases.length}번 읽어요. 대략 ${fmtInt(chars)}자 · ${fmtUsd(chars / 1000 * USD_PER_1K_CHARS)}`, {ok: '만들기'})) return;
+    stop = false;
+    const rows = h('tbody');
+    setBox.replaceChildren(h('div', {class: 'scroll'}, h('table', {class: 'tbl'},
+      h('thead', null, h('tr', null, ['구분', '이름', '태그', '언제', '소리', '평가'].map(x => h('th', null, x)))), rows)));
+    for (const c of cases) {
+      if (stop) break;
+      const r = await say({text: line, tags: c.tag || null, voiceLine: null, raw: null});
+      rows.append(h('tr', null, h('td', null, c.kind || '—'), h('td', null, c.name), h('td', null, h('code', null, c.tag || '—')), h('td', {class: 'small'}, c.when || ''),
+        h('td', null, player(r), r.error && h('div', {class: 'small muted'}, r.error.slice(0, 120))), h('td', null, c.tag ? rate(c.name) : '')));
+    }
+  }
+  async function runAllLines() {
+    const ls = lines(setLines.value);
+    stop = false;
+    const rows = h('tbody');
+    setBox.replaceChildren(h('div', {class: 'scroll'}, h('table', {class: 'tbl'}, h('thead', null, h('tr', null, ['글', '태그', '소리'].map(x => h('th', null, x)))), rows)));
+    for (const l of ls) {
+      if (stop) break;
+      const r = await say({text: l, voiceLine: voiceLine.value.trim() || null, tags: rawTags.value.trim() || null, raw: null});
+      rows.append(h('tr', null, h('td', null, l), h('td', null, h('code', null, r.tags || '—')), h('td', null, player(r), r.error && h('div', {class: 'small muted'}, r.error.slice(0, 120)))));
+    }
+  }
+  const copyRatings = h('button', {class: 'ghost small', onclick: async () => {
+    const all = mate ? [...mate.delivery, ...mate.sounds] : [];
+    const out = all.filter(t => ratings.get(t.name)).map(t => `${ratings.get(t.name)} ${t.name} ${t.tag}`).join('\n');
+    if (!out) return toast('평가한 태그가 없어요');
+    try { await navigator.clipboard.writeText(out); toast('평가 결과를 복사했어요', 'ok'); } catch { toast('복사하지 못했어요. 아래 글을 직접 복사해 주세요', 'err', out); }
+  }}, '평가 결과 복사');
+  const tagsBtn = h('button', {class: 'primary', onclick: () => busy(tagsBtn, () => runAllTags(tagsBtn))}, '이 줄을 태그 전부로');
+  const linesBtn = h('button', {onclick: () => busy(linesBtn, runAllLines)}, '줄 전부를 지금 태그로');
+
+  const el = h('div', null,
+    h('datalist', {id: 'voiceModels'}, VOICE_MODELS.map(m => h('option', {value: m}))),
+    h('div', {class: 'card'}, h('div', {class: 'section-head'}, h('h2', {class: 'grow', style: 'margin:0'}, '음성 설정'), scope(false)),
+      status,
+      muted('여기 값은 이 화면의 시험에만 써요. 서비스에 반영하려면 환경변수(.env.local · Railway)와 메이트 목소리 관리 API로. 키는 서버의 ELEVENLABS_API_KEY · OPENAI_API_KEY를 써요'),
+      h('div', {class: 'row'}, field('공급자', provider), field('메이트', mateSel, '태그 목록 · 목소리 행'), useMateRow),
+      h('div', {class: 'row'}, field('모델', model, 'eleven_v3 · v4 계열만 태그를 읽어요'), field('목소리', voice, '비우면 운영 기본 목소리')),
+      h('div', {class: 'row'}, field('빠르기', speed.el, 'ElevenLabs 0.7~1.2 · 서비스는 느리게 0.85 · 보통 1 · 빠르게 1.2'), field('stability', stability.el, '낮을수록 감정 폭이 크고 불안정'),
+        field('similarity', similarity.el, '원래 목소리에 붙는 정도'), field('style', style.el, '말투 과장 (높으면 느려짐)')),
+      h('div', {class: 'row'}, field('speaker boost', boost), field('언어 코드', lang), field('읽기용 정리', clean, '지문 · 이모지 · ㅋㅋ 빼기 (서비스와 같음)')),
+      field('말투 지시 (OpenAI)', instructions),
+      total),
+    h('div', {class: 'card'}, h('h3', null, '한 번 듣기'),
+      field('읽을 글', text), field('메이트 답 원문 (선택)', raw),
+      h('div', {class: 'row'}, field('목소리 줄 이름', voiceLine), field('태그 그대로', rawTags)),
+      tagChips,
+      h('div', {class: 'row'}, sayBtn, h('button', {class: 'ghost small', onclick: () => { voiceLine.value = ''; rawTags.value = ''; }}, '태그 지우기')),
+      once),
+    h('div', {class: 'card'}, h('h3', null, '간이 테스트 셋'),
+      muted('① 한 줄을 골라 메이트 태그 전부(+태그 없음)로 읽고 태그마다 효과를 평가해요. ② 줄 전부를 지금 태그(목소리 줄 · 태그 칸)로 읽어 목소리 · 설정을 비교해요. 평가는 이 화면에만 남아요'),
+      field('테스트 줄 (한 줄에 하나)', setLines),
+      h('div', {class: 'row'}, field('태그 비교할 줄', setLine), tagsBtn, linesBtn, h('button', {class: 'ghost small', onclick: () => { stop = true; }}, '멈추기'), copyRatings),
+      setBox));
+  paintSet();
+  let loaded = false;
+  return {el, show: () => { if (!loaded) { loaded = true; busy(null, async () => { await loadInfo(); await loadMate(); }); } }};
+}
+
 function usageTab() {
   let days = 1, source = '';
   const box = h('div', null, muted('불러오는 중…'));
@@ -1479,7 +1641,7 @@ async function init() {
   header();
   if (META.tokenRequired && !TOKEN) askToken();
   await loadSettings().catch(() => {}); // 단계 이름 · 마감 시간 · AI 반응 목록. 못 읽어도 화면은 연다
-  const makers = {chat: chatTab, character: characterTab, settings: settingsTab, prompts: promptsTab, usage: usageTab};
+  const makers = {chat: chatTab, character: characterTab, settings: settingsTab, voice: voiceTab, prompts: promptsTab, usage: usageTab};
   for (const k in makers) { TABS[k] = makers[k](); $('#tab-' + k).replaceChildren(TABS[k].el); }
   const k = location.hash.slice(1);
   showTab(TABS[k] ? k : 'chat');

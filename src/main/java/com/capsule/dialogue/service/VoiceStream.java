@@ -2,6 +2,7 @@ package com.capsule.dialogue.service;
 
 import com.capsule.dialogue.client.TtsClient;
 import com.capsule.dialogue.client.TtsClient.Speech;
+import com.capsule.dialogue.dto.CharacterContent;
 import java.time.Duration;
 import java.util.Base64;
 import java.util.concurrent.CompletableFuture;
@@ -33,6 +34,12 @@ public class VoiceStream {
     private final String model;
     private final double speed;
     private final String instructions;
+    private final CharacterContent.Voice tags;
+    /** 이 답의 목소리 태그 (처음 온 '목소리:' 줄로 한 번 정한다). this 안에서만 */
+    private CharacterContent.Voice.Picked picked = CharacterContent.Voice.Picked.NONE;
+
+    private boolean tagsPicked;
+    private boolean firstPiece = true;
     private final TtsSegmenter segmenter;
     /** 조각 보내기. false면 보내지 못함(연결이 끊김 등) → 음성을 멈춘다 */
     private final Predicate<AudioChunk> sink;
@@ -67,6 +74,20 @@ public class VoiceStream {
             String instructions,
             int firstClauseMin,
             Predicate<AudioChunk> sink) {
+        this(tts, voice, model, speed, instructions, CharacterContent.Voice.NONE, firstClauseMin, sink);
+    }
+
+    /** @param tags 메이트의 목소리 태그 (ADR 0045). 답의 '목소리:' 줄 이름을 여기서 찾는다 */
+    public VoiceStream(
+            TtsClient tts,
+            String voice,
+            String model,
+            double speed,
+            String instructions,
+            CharacterContent.Voice tags,
+            int firstClauseMin,
+            Predicate<AudioChunk> sink) {
+        this.tags = tags;
         this.tts = tts;
         this.voice = voice;
         this.model = model;
@@ -79,6 +100,16 @@ public class VoiceStream {
     /** 지금까지의 답장 글 전체 (28 reply). 끝난 문장이 있으면 음성으로 넘긴다 */
     public synchronized void onText(String soFar) {
         for (String piece : segmenter.feed(soFar)) enqueue(piece);
+    }
+
+    /** @param voiceLine 답의 '목소리:' 줄 (ADR 0045). 표정 줄처럼 말보다 먼저 온다. 없으면 null(태그 없음) */
+    public synchronized void onText(String soFar, String voiceLine) {
+        // 대사가 처음 온 때 한 번 정한다: 목소리 줄이 대사 뒤에 오면(순서를 어김) 한 답 안에서 말투가 바뀌지 않게 태그 없음
+        if (!tagsPicked) {
+            picked = tags.pick(voiceLine);
+            tagsPicked = true;
+        }
+        onText(soFar);
     }
 
     /** 최종 답장(done.content): 남은 글을 넘긴다. 대체 대사 · 거절 대사처럼 reply 없이 온 글도 여기서 전부 */
@@ -94,6 +125,8 @@ public class VoiceStream {
         synchronized (sendLock) {
             generation++;
         }
+        picked = CharacterContent.Voice.Picked.NONE; // 원래 답이 고른 목소리는 대체 대사에 맞지 않는다
+        tagsPicked = true;
         segmenter.restart();
         finish(fallbackText);
     }
@@ -126,19 +159,24 @@ public class VoiceStream {
     }
 
     private void enqueue(String piece) {
+        String spoken = SpeechText.clean(piece); // 지문 · 이모지 · ㅋㅋ 등은 음성에서만 뺀다 (글은 그대로)
+        if (spoken == null) return; // 읽을 게 없는 조각은 첫 조각(소리 태그)을 쓰지 않는다
         int round = generation;
-        tail = tail.thenRunAsync(() -> speak(piece, round), THREADS);
+        // 말투는 모든 문장 앞, 소리(피식 · 한숨)는 첫 문장 앞만
+        String t = ((firstPiece ? picked.sound() : "") + " " + picked.delivery()).strip();
+        firstPiece = false;
+        String pieceTags = t.isEmpty() ? null : t;
+        tail = tail.thenRunAsync(() -> speak(spoken, round, pieceTags), THREADS);
     }
 
-    private void speak(String piece, int round) {
+    /** @param spoken 읽기용으로 다듬은 조각 */
+    private void speak(String spoken, int round, String pieceTags) {
         synchronized (sendLock) {
             if (closed) return; // 남은 조각은 TTS를 부르지 않는다 (비용)
             if (round != generation) return; // 대체 대사로 바뀌기 전에 줄 서 있던 원래 답 조각은 버린다
         }
-        String spoken = SpeechText.clean(piece); // 지문 · 이모지 · ㅋㅋ 등은 음성에서만 뺀다 (글은 그대로)
-        if (spoken == null) return;
         try {
-            tts.speak(new Speech(spoken, voice, speed, instructions, model), this::send);
+            tts.speak(new Speech(spoken, voice, speed, instructions, model, pieceTags), this::send);
         } catch (RuntimeException e) {
             synchronized (sendLock) {
                 failed = true;

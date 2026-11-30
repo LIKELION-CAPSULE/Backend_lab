@@ -58,7 +58,33 @@ class CharacterContentTest {
         assertThat(c.expressions()).containsExactly("삐짐", "행복", "경멸", "하품", "화남", "웃음", "수줍음", "집중");
         assertThat(c.expressionGuide()).containsKeys("웃음", "수줍음"); // 결정 모델 보기 설명이 DB까지 간다
         assertThat(c.episodes()).hasSize(5);
+        // 목소리 태그 (ADR 0045): DB까지 가서 이름 → 태그로 찾힌다
+        assertThat(c.voice().delivery().size() + c.voice().sounds().size()).isBetween(30, 40);
+        assertThat(c.voice().pick("피식, 속삭임")).isEqualTo(new CharacterContent.Voice.Picked("[whispers]", "[chuckles]"));
         assertThat(contents.find(2).orElseThrow().code()).isEqualTo("dohyun");
+    }
+
+    @Test
+    void theLabVoiceTabReadsWithTheMatesTagsAndSaysWhatIsMissing() throws Exception {
+        // 실험실 음성 (ADR 0045): 메이트 답 원문의 말 · 목소리 줄을 그 메이트 태그로. 가짜 공급자라 비용 없음
+        mvc.perform(post("/internal/llm-lab/api/voice/speak")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"provider": "fake", "characterId": 1,
+                                 "raw": "표정: 웃음\\n목소리: 피식, 속삭임\\n지문: 고개를 든다.\\n말: 왔어?"}"""))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.tags").value("[chuckles] [whispers]"))
+                .andExpect(jsonPath("$.sent").value("왔어?"))
+                .andExpect(jsonPath("$.audio").isNotEmpty())
+                .andExpect(jsonPath("$.error").doesNotExist());
+        // 테스트 환경엔 ElevenLabs 키가 없다: 500이 아니라 이유를 돌려준다
+        mvc.perform(post("/internal/llm-lab/api/voice/speak")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"provider\": \"elevenlabs\", \"text\": \"왔어?\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.error").value(org.hamcrest.Matchers.containsString("ELEVENLABS_API_KEY")));
+        mvc.perform(get("/internal/llm-lab/api/voice/characters/1"))
+                .andExpect(jsonPath("$.delivery[0].name").value("속삭임"));
     }
 
     @Test
@@ -210,6 +236,7 @@ class CharacterContentTest {
                 c.scores(),
                 c.habits(),
                 c.lore(),
-                c.episodes());
+                c.episodes(),
+                c.voice());
     }
 }
