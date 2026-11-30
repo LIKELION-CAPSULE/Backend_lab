@@ -84,6 +84,41 @@ class LabSecurityConfigTest {
     }
 
     @Test
+    void behindProxyOnlyBcryptPasswords() {
+        var props = new AdminProperties(Map.of("seunghee", "{noop}pw-1234"), Duration.ofHours(12));
+        Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
+        assertThatThrownBy(() -> new LabAdmins(props, AUTH, clock, "framework"))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("{bcrypt}");
+
+        String hash = new BCryptPasswordEncoder(4).encode("pw-1234");
+        var bcrypt = new AdminProperties(Map.of("seunghee", "{bcrypt}" + hash), Duration.ofHours(12));
+        assertThat(new LabAdmins(bcrypt, AUTH, clock, "framework").login("seunghee", "pw-1234"))
+                .isPresent();
+        // 로컬(프록시 없음)은 {noop}도 된다
+        assertThat(new LabAdmins(props, AUTH, clock, "none").login("seunghee", "pw-1234"))
+                .isPresent();
+    }
+
+    /** 서명 키는 JWT 비밀값 그대로가 아니라 이 용도로 뽑은 키 (2026-12-01 보안 리뷰) */
+    @Test
+    void tokenIsNotSignedWithTheRawJwtSecret() throws Exception {
+        LabAdmins admins = admins(Map.of("seunghee", "{noop}pw-1234"), NOW);
+        String token = admins.login("seunghee", "pw-1234").orElseThrow().token();
+        String[] parts = token.split("\\.");
+
+        javax.crypto.Mac mac = javax.crypto.Mac.getInstance("HmacSHA256");
+        mac.init(new javax.crypto.spec.SecretKeySpec(AUTH.jwtSecret().getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
+        String rawSigned = Base64.getUrlEncoder()
+                .withoutPadding()
+                .encodeToString(mac.doFinal(
+                        ("lab-admin|seunghee|" + parts[1] + "|{noop}pw-1234").getBytes(StandardCharsets.UTF_8)));
+
+        assertThat(parts[2]).isNotEqualTo(rawSigned);
+        assertThat(admins.verify(parts[0] + "." + parts[1] + "." + rawSigned)).isEmpty();
+    }
+
+    @Test
     void passwordWithoutEncoderIdFailsAtStartup() {
         assertThatThrownBy(() -> admins(Map.of("seunghee", "plain"), NOW))
                 .isInstanceOf(IllegalStateException.class)
