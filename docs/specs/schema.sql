@@ -155,6 +155,10 @@
 -- 2026-11-30 변경 (음성 ElevenLabs · 목소리 태그, ADR 0045)
 --   - character_profiles.voice 추가: 메이트 답의 '목소리:' 줄이 고르는 이름 → 음성 공급자 태그 {"delivery": [...], "sounds": [...]}
 --   - characters.tts_voice · tts_model 주석: ElevenLabs면 목소리 ID · 모델 ID
+--
+-- 2026-11-29 변경 (운영 지급 크레딧, ADR 0049)
+--   - credit_grants.kind · credit_ledger.type에 BUSINESS(운영 지급) 추가
+--   - credit_business_grants 추가: 누구에게 · 얼마 · 왜 · 누가 줬는지 (Supabase에서 그대로 보는 기록)
 -- =====================================================================
 
 BEGIN;
@@ -257,10 +261,11 @@ CREATE TABLE mate_alerts (
 -- 크레딧 지급 건 (2026-11-23, ADR 0031). 잔액 = 소멸 전 지급 건의 remaining 합. 탈퇴해도 남김
 --   ATTENDANCE: 하루 1,500 (granted_on = 오전 5시 기준 그날), expires_at = 다음 오전 5시. 홈 버튼(api.md 53)으로 받고, 행 수 = 출석한 날 수(52, 14에서 멈춤)
 --   INVITE: 친구 초대 보상 1,000, 사라지지 않음 (source = 초대 id, 같은 보상은 한 번만)
+--   BUSINESS: 운영 지급 (2026-11-29, ADR 0049). 사라지지 않음. 기록은 credit_business_grants
 CREATE TABLE credit_grants (
     id          bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     user_id     bigint      NOT NULL REFERENCES users (id),
-    kind        text        NOT NULL CHECK (kind IN ('ATTENDANCE', 'INVITE')),
+    kind        text        NOT NULL CHECK (kind IN ('ATTENDANCE', 'INVITE', 'BUSINESS')),
     amount      int         NOT NULL CHECK (amount > 0),
     remaining   int         NOT NULL,
     granted_on  date,                                   -- ATTENDANCE만
@@ -279,17 +284,29 @@ CREATE UNIQUE INDEX uq_credit_grants_invite ON credit_grants (user_id, source) W
 CREATE TABLE credit_ledger (
     id            bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     user_id       bigint      NOT NULL REFERENCES users (id),
-    type          text        NOT NULL CHECK (type IN ('ATTENDANCE', 'INVITE', 'USE', 'EXPIRE')),
+    type          text        NOT NULL CHECK (type IN ('ATTENDANCE', 'INVITE', 'BUSINESS', 'USE', 'EXPIRE')),
     title         text        NOT NULL,
     change        int         NOT NULL CHECK (change <> 0),
     balance_after int         NOT NULL CHECK (balance_after >= 0),
     request_id    uuid,                                 -- USE면 요청 id (같은 요청은 한 번만 차감)
     created_at    timestamptz NOT NULL DEFAULT now(),
     CHECK ((type = 'USE') = (request_id IS NOT NULL)),
-    CHECK ((change > 0) = (type IN ('ATTENDANCE', 'INVITE')))
+    CONSTRAINT credit_ledger_change_sign_check CHECK ((change > 0) = (type IN ('ATTENDANCE', 'INVITE', 'BUSINESS')))
 );
 CREATE INDEX idx_credit_ledger_user ON credit_ledger (user_id, id);
 CREATE UNIQUE INDEX uq_credit_ledger_request ON credit_ledger (user_id, request_id) WHERE request_id IS NOT NULL;
+
+-- 운영 지급 기록 (2026-11-29, ADR 0049). 관리용 API(POST /internal/credit/business-grants)로만 쓴다. 지급 한 번에 한 행
+CREATE TABLE credit_business_grants (
+    id          bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    user_id     bigint      NOT NULL REFERENCES users (id),
+    grant_id    bigint      NOT NULL UNIQUE REFERENCES credit_grants (id),
+    amount      int         NOT NULL CHECK (amount > 0),
+    reason      text        NOT NULL CHECK (char_length(reason) BETWEEN 1 AND 200),  -- 왜 줬는지 (예: 팀 QA)
+    granted_by  text        NOT NULL CHECK (char_length(granted_by) BETWEEN 1 AND 50), -- 누가 줬는지 (예: 승희)
+    created_at  timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX idx_credit_business_grants_user ON credit_business_grants (user_id);
 
 -- 소셜 가입 계정 (지금은 계정당 하나, 탈퇴하면 행 삭제 → 같은 소셜 계정으로 재가입 가능)
 CREATE TABLE user_social_accounts (
