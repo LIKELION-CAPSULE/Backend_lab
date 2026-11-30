@@ -80,12 +80,17 @@ public class LoginGuard {
         redis.delete(keys);
     }
 
+    /*
+     * 주소별 키는 이메일 전체 키(auth:login-lock: · auth:login-fail:, 예전 이름 그대로)와 접두사를 따로 쓰고 주소를 앞에 둔다.
+     * 같은 접두사에 이메일|주소를 붙이면, 이메일 칸에 "피해자이메일|피해자주소"를 넣어 피해자의 주소별 키를 대신 올릴 수 있다
+     * (이메일은 로그인에서 형식 검사를 하지 않고 '|'도 들어갈 수 있음). 주소는 IP라 '|'가 없다
+     */
     private static String lockKey(String email, String address) {
-        return "auth:login-lock:" + email + "|" + address;
+        return "auth:login-addr-lock:" + address + "|" + email;
     }
 
     private static String failKey(String email, String address) {
-        return "auth:login-fail:" + email + "|" + address;
+        return "auth:login-addr-fail:" + address + "|" + email;
     }
 
     private static String lockedAddressesKey(String email) {

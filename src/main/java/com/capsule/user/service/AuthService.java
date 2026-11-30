@@ -82,13 +82,14 @@ public class AuthService {
         if (!isEmail(email)) {
             throw new ApiException(UserErrorCode.INVALID_EMAIL);
         }
+        mailLimits.address(address); // 409(가입 여부) 판정보다 먼저: 가입 여부 대량 조회도 같이 센다
         if (users.existsByEmail(email)) {
             throw new ApiException(UserErrorCode.EMAIL_ALREADY_USED);
         }
         if (codeBlocked(email)) {
             throw new ApiException(CommonErrorCode.TOO_MANY_REQUESTS); // 24시간 안에 15번 틀림 (api.md 2)
         }
-        String rateKey = mailLimits.verification(email, address);
+        String rateKey = mailLimits.verification(email);
         String code = "%06d".formatted(RANDOM.nextInt(1_000_000));
         redis.opsForValue().set(codeKey(email), code, CODE_TTL);
         redis.delete(codeFailKey(email));
@@ -123,9 +124,9 @@ public class AuthService {
                 redis.delete(List.of(codeKey(email), codeFailKey(email)));
                 throw new ApiException(UserErrorCode.TOO_MANY_ATTEMPTS);
             }
-            // 남은 시도 횟수 (api.md 3, SCR-51 '(2/5)'): 틀린 횟수는 방금 올린 값
-            String failed = redis.opsForValue().get(codeFailKey(email));
-            int remaining = MAX_FAILURES - (failed == null ? 1 : Integer.parseInt(failed));
+            // 남은 시도 횟수 (api.md 3, SCR-51 '(2/5)'): 틀린 횟수는 방금 올린 값. 24시간 한도가 더 적게 남았으면 그쪽
+            int remaining = Math.min(
+                    MAX_FAILURES - count(codeFailKey(email)), DAILY_CODE_FAILURES - count(dailyCodeFailKey(email)));
             throw new ApiException(UserErrorCode.INVALID_CODE, Map.of("remainingAttempts", remaining));
         }
         redis.delete(List.of(codeKey(email), codeFailKey(email)));
@@ -200,8 +201,13 @@ public class AuthService {
 
     /** 이메일 인증번호를 24시간 안에 15번 틀림 (api.md 2 · 3) */
     private boolean codeBlocked(String email) {
-        String failed = redis.opsForValue().get(dailyCodeFailKey(email));
-        return failed != null && Integer.parseInt(failed) >= DAILY_CODE_FAILURES;
+        return count(dailyCodeFailKey(email)) >= DAILY_CODE_FAILURES;
+    }
+
+    /** 횟수 키 값 (없으면 0) */
+    private int count(String key) {
+        String value = redis.opsForValue().get(key);
+        return value == null ? 0 : Integer.parseInt(value);
     }
 
     /** 카카오 가입 토큰 (api.md 6 · 49, 2026-11-26): 10분, 1회용. 카카오 회원번호 · 닉네임은 Redis에만 */

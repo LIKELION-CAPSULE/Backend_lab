@@ -36,6 +36,21 @@ class AuthLimitsApiTest extends UserApiTestSupport {
         login("10.200.0.1", email, PASSWORD).andExpect(status().isOk());
     }
 
+    /** 이메일 칸에 "피해자이메일|피해자주소"를 넣어도 피해자의 주소별 틀린 횟수 · 잠금에 닿지 않는다 (키 이름이 겹치지 않게) */
+    @Test
+    void craftedEmailCannotTouchAnotherAddressCounter() throws Exception {
+        String victim = uniqueEmail();
+        signedUp(victim);
+        String victimAddress = "10.203.0.1";
+        for (int i = 0; i < 5; i++) {
+            login("10.203.0.2", victim + "|" + victimAddress, "wrong-password");
+        }
+
+        login(victimAddress, victim, "typo-password")
+                .andExpect(jsonPath("$.code").value("INVALID_CREDENTIALS"));
+        login(victimAddress, victim, PASSWORD).andExpect(status().isOk());
+    }
+
     @Test
     void manyAddressesLockTheEmail() throws Exception {
         String email = uniqueEmail();
