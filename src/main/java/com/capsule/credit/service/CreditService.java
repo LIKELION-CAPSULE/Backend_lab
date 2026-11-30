@@ -18,7 +18,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalTime;
-import java.time.ZonedDateTime;
+import java.util.Comparator;
 import java.util.List;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
@@ -41,8 +41,11 @@ public class CreditService implements CreditQuery, CreditCommands {
     public static final int ATTENDANCE_DAYS = 14;
     /** 이 밑이면 low (SCR-34) */
     public static final int LOW_BELOW = 100;
-    /** 하루는 오전 5시(KST)에 바뀐다 */
-    private static final LocalTime DAY_STARTS_AT = LocalTime.of(5, 0);
+    /**
+     * 출석분이 사라지는 시각: 받은 다음 날 오전 5시(KST). 하루(출석 · 오늘 쓴 양)는 0시에 바뀐다 (api.md 16 · 33, 2026-12-01).
+     * 그래서 0시 ~ 오전 5시에는 어제 출석분과 오늘 출석분이 같이 있을 수 있다
+     */
+    private static final LocalTime ATTENDANCE_EXPIRES_AT = LocalTime.of(5, 0);
 
     private final CreditGrantRepository grants;
     private final CreditLedgerRepository ledger;
@@ -146,12 +149,16 @@ public class CreditService implements CreditQuery, CreditCommands {
     public CheckIn checkIn(long userId) {
         Instant now = Instant.now(clock);
         List<CreditGrant> open = refresh(userId, now);
-        LocalDate day = dayOf(now); // 확인 · 저장 모두 같은 now (오전 5시 직전에 잠금을 기다려도 같은 날)
+        LocalDate day = dayOf(now); // 확인 · 저장 모두 같은 now (0시 직전에 잠금을 기다려도 같은 날)
         Attendance before = attendance(userId, day);
         if (before.checkedToday()) throw new ApiException(CreditErrorCode.ALREADY_CHECKED_IN);
         if (before.totalDays() >= ATTENDANCE_DAYS) throw new ApiException(CreditErrorCode.ATTENDANCE_COMPLETED);
-        CreditGrant g = grants.save(CreditGrant.attendance(userId, ATTENDANCE_AMOUNT, day, nextDayStart(now), now));
-        open.addFirst(g);
+        CreditGrant g = grants.save(CreditGrant.attendance(userId, ATTENDANCE_AMOUNT, day, attendanceExpiry(day), now));
+        // 쓰는 순서(findOpen과 같게): 출석분끼리는 먼저 받은 것(= 먼저 사라지는 것) 먼저. 0시 ~ 오전 5시에는 어제 출석분이 앞에 남아 있다
+        int firstNonAttendance = 0;
+        while (firstNonAttendance < open.size()
+                && CreditGrant.ATTENDANCE.equals(open.get(firstNonAttendance).getKind())) firstNonAttendance++;
+        open.add(firstNonAttendance, g);
         ledger.save(new CreditLedgerEntry(
                 userId, CreditLedgerEntry.ATTENDANCE, "출석", ATTENDANCE_AMOUNT, balance(open, now), null, now));
         // 알림(43 ATTENDANCE): user가 같은 트랜잭션에서 적는다 (ADR 0035)
@@ -211,23 +218,30 @@ public class CreditService implements CreditQuery, CreditCommands {
         // 이 요청의 refresh가 방금 만든 출석 건은 createdAt이 같은 now (SCR-39 출석 토스트)
         boolean grantedNow =
                 open.stream().anyMatch(g -> CreditGrant.ATTENDANCE.equals(g.getKind()) && now.equals(g.getCreatedAt()));
+        // 0시 ~ 오전 5시에는 어제 · 오늘 출석분이 같이 있을 수 있다: 남은 것 중 가장 먼저 사라지는 시각.
+        // 남은 출석분이 없으면 지금 받으면 사라질 시각 (api.md 33 attendanceExpiresAt)
+        Instant attendanceExpiresAt = open.stream()
+                .filter(g -> g.usable(now) && CreditGrant.ATTENDANCE.equals(g.getKind()) && g.getRemaining() > 0)
+                .map(CreditGrant::getExpiresAt)
+                .min(Comparator.naturalOrder())
+                .orElse(attendanceExpiry(dayOf(now)));
         return new Credits(
-                total, attendance, nextDayStart(now), invite, total < LOW_BELOW, total == 0, grantedNow, business);
+                total, attendance, attendanceExpiresAt, invite, total < LOW_BELOW, total == 0, grantedNow, business);
     }
 
+    /** 하루는 0시(KST)에 바뀐다 (api.md 16 '하루 기준') */
     public static LocalDate dayOf(Instant at) {
-        ZonedDateTime local = at.atZone(ClockConfig.KST);
-        return local.toLocalTime().isBefore(DAY_STARTS_AT) ? local.toLocalDate().minusDays(1) : local.toLocalDate();
+        return at.atZone(ClockConfig.KST).toLocalDate();
     }
 
     private static Instant dayStart(Instant now) {
-        return dayOf(now).atTime(DAY_STARTS_AT).atZone(ClockConfig.KST).toInstant();
+        return dayOf(now).atStartOfDay(ClockConfig.KST).toInstant();
     }
 
-    public static Instant nextDayStart(Instant now) {
-        return dayOf(now)
-                .plusDays(1)
-                .atTime(DAY_STARTS_AT)
+    /** day에 받은 출석분이 사라지는 시각 = 다음 날 오전 5시 KST (api.md 33 '크레딧 규칙') */
+    public static Instant attendanceExpiry(LocalDate day) {
+        return day.plusDays(1)
+                .atTime(ATTENDANCE_EXPIRES_AT)
                 .atZone(ClockConfig.KST)
                 .toInstant();
     }

@@ -3,8 +3,6 @@ package com.capsule.relation.service;
 import com.capsule.common.time.ClockConfig;
 import java.time.Instant;
 import java.time.LocalDate;
-import java.time.LocalTime;
-import java.time.ZonedDateTime;
 
 /**
  * 친밀도 숫자 (PRD 8장 추천값, 확정 필요 · 베타 데이터로 조정). 운영 설정으로 빼려면 application.yml(공용)에 칸을 더해야 해서
@@ -12,7 +10,7 @@ import java.time.ZonedDateTime;
  */
 public final class IntimacyPolicy {
 
-    /** 하루(오전 5시 기준) 인정 한도 2시간. DB CHECK relation_daily.credited_seconds ≤ 7200과 같아야 한다 */
+    /** 하루(0시 기준) 인정 한도 2시간. DB CHECK relation_daily.credited_seconds ≤ 7200과 같아야 한다 */
     public static final int DAILY_CAP_SECONDS = 7200;
 
     /** 단계 n이 되는 누적 인정 시간 (1단계 = 0) : 0 · 1시간 · 5시간 · 15시간 · 40시간 */
@@ -20,14 +18,11 @@ public final class IntimacyPolicy {
 
     public static final int MAX_STAGE = STAGE_STARTS.length;
 
-    /** 하루는 오전 5시(KST)에 바뀐다 (PRD, session의 '오늘'과 같음) */
-    private static final LocalTime DAY_STARTS_AT = LocalTime.of(5, 0);
-
     private IntimacyPolicy() {}
 
+    /** 하루는 0시(KST)에 바뀐다 (api.md 16 '하루 기준', session의 '오늘'과 같음. 2026-12-01 오전 5시 → 0시) */
     public static LocalDate dayOf(Instant at) {
-        ZonedDateTime local = at.atZone(ClockConfig.KST);
-        return local.toLocalTime().isBefore(DAY_STARTS_AT) ? local.toLocalDate().minusDays(1) : local.toLocalDate();
+        return at.atZone(ClockConfig.KST).toLocalDate();
     }
 
     public static int stageOf(int creditedSeconds) {

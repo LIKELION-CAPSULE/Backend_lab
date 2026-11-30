@@ -198,17 +198,18 @@ class RecordApiTest {
     }
 
     @Test
-    void weekCountsConnectionsOnTheDayTheyStartedFrom5am() throws Exception {
-        // KST 11/2(월) 04:59 = 전날(11/1 일요일) → 이 주에서 빠짐
-        connection(1, "2026-11-01T19:59:00Z", 100, 100);
-        // KST 11/2(월) 05:00 → 11/2
-        long monday = connection(1, "2026-11-01T20:00:00Z", 1000, 800);
-        // KST 11/4(수) 03:00 → 11/3
-        connection(1, "2026-11-03T18:00:00Z", 2000, 1500);
-        // KST 11/9(월) 04:59 → 11/8(일). 다음 날 끝나도 시작한 날에 센다
-        long sunday = connection(1, "2026-11-08T19:59:00Z", 3000, 2500);
-        // KST 11/9(월) 05:00 → 다음 주
-        connection(1, "2026-11-08T20:00:00Z", 100, 100);
+    void weekCountsConnectionsOnTheDayTheyStartedFromMidnight() throws Exception {
+        // 하루는 0시(KST) = 15:00Z에 바뀐다 (api.md 16, 2026-12-01 오전 5시 → 0시)
+        // KST 11/1(일) 23:59 → 이 주에서 빠짐
+        connection(1, "2026-11-01T14:59:00Z", 100, 100);
+        // KST 11/2(월) 00:00 → 11/2
+        long monday = connection(1, "2026-11-01T15:00:00Z", 1000, 800);
+        // KST 11/3(화) 23:00 → 11/3
+        connection(1, "2026-11-03T14:00:00Z", 2000, 1500);
+        // KST 11/8(일) 23:59 → 11/8. 다음 날 끝나도 시작한 날에 센다
+        long sunday = connection(1, "2026-11-08T14:59:00Z", 3000, 2500);
+        // KST 11/9(월) 00:00 → 다음 주
+        connection(1, "2026-11-08T15:00:00Z", 100, 100);
         // 진행 중 연결은 빠짐
         jdbc.update(
                 "INSERT INTO connections (user_id, character_id, started_at) VALUES (?, 1, '2026-11-04T10:00:00Z')",
@@ -245,7 +246,7 @@ class RecordApiTest {
                 // 최근 끝난 순
                 .andExpect(jsonPath("$.data.recent", hasSize(3)))
                 .andExpect(jsonPath("$.data.recent[0].connectionId").value(sunday))
-                .andExpect(jsonPath("$.data.recent[0].startedAt").value("2026-11-08T19:59:00Z"))
+                .andExpect(jsonPath("$.data.recent[0].startedAt").value("2026-11-08T14:59:00Z"))
                 .andExpect(jsonPath("$.data.recent[0].mateName").value("채린"))
                 .andExpect(jsonPath("$.data.recent[2].connectionId").value(monday));
         // 주의 아무 날이나 기준으로 줘도 같은 주 (일요일 기준 → 그 주 월요일부터)
@@ -256,16 +257,17 @@ class RecordApiTest {
 
     @Test
     void dayReturnsEveryConnectionOfThatDay() throws Exception {
-        for (int i = 0; i < 7; i++) { // KST 11/4 05:00부터 1시간마다 7번
+        for (int i = 0; i < 7; i++) { // KST 11/4 00:00부터 1시간마다 7번 (하루는 0시에 바뀜)
             connection(
                     1,
-                    java.time.Instant.parse("2026-11-03T20:00:00Z")
+                    java.time.Instant.parse("2026-11-03T15:00:00Z")
                             .plusSeconds(3600L * i)
                             .toString(),
                     60,
                     60);
         }
-        connection(1, "2026-11-04T20:00:00Z", 60, 60); // KST 11/5 05:00 → 다음 날
+        connection(1, "2026-11-03T14:59:00Z", 60, 60); // KST 11/3 23:59 → 전날
+        connection(1, "2026-11-04T15:00:00Z", 60, 60); // KST 11/5 00:00 → 다음 날
 
         records("range=DAY&date=2026-11-04")
                 .andExpect(status().isOk())
@@ -282,11 +284,11 @@ class RecordApiTest {
 
     @Test
     void monthAndYearBuckets() throws Exception {
-        connection(1, "2026-10-31T19:59:00Z", 100, 100); // KST 11/1 04:59 → 10/31
-        connection(1, "2026-10-31T20:00:00Z", 200, 200); // KST 11/1 05:00 → 11/1
-        connection(1, "2026-11-30T19:59:00Z", 300, 300); // KST 12/1 04:59 → 11/30
-        connection(1, "2026-12-31T19:59:00Z", 400, 400); // KST 2027/1/1 04:59 → 12/31
-        connection(1, "2026-12-31T20:00:00Z", 500, 500); // KST 2027/1/1 05:00 → 내년
+        connection(1, "2026-10-31T14:59:00Z", 100, 100); // KST 10/31 23:59 → 10/31
+        connection(1, "2026-10-31T15:00:00Z", 200, 200); // KST 11/1 00:00 → 11/1
+        connection(1, "2026-11-30T14:59:00Z", 300, 300); // KST 11/30 23:59 → 11/30
+        connection(1, "2026-12-31T14:59:00Z", 400, 400); // KST 12/31 23:59 → 12/31
+        connection(1, "2026-12-31T15:00:00Z", 500, 500); // KST 2027/1/1 00:00 → 내년
 
         records("range=MONTH&date=2026-11-15")
                 .andExpect(status().isOk())

@@ -10,7 +10,6 @@ import com.capsule.user.dto.FeedbackCreated;
 import com.capsule.user.dto.FeedbackRequest;
 import com.capsule.user.repository.BetaFeedbackRepository;
 import java.time.Clock;
-import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Set;
@@ -26,8 +25,6 @@ public class FeedbackService {
 
     private static final Set<String> KINDS = Set.of(BetaFeedback.RATING, "BUG", "SUGGESTION");
     private static final int TEXT_MAX = 1000;
-    /** 하루는 오전 5시(KST)에 바뀐다 */
-    private static final Duration DAY_SHIFT = Duration.ofHours(5);
 
     private final BetaFeedbackRepository feedback;
     private final ConnectionOwnerLookup connections;
@@ -66,8 +63,9 @@ public class FeedbackService {
         return !feedback.existsByUserIdAndKindAndFeedbackDay(userId, BetaFeedback.RATING, dayOf(Instant.now(clock)));
     }
 
+    /** 하루는 0시(KST)에 바뀐다 (api.md 16 '하루 기준', 2026-12-01 오전 5시 → 0시) */
     static LocalDate dayOf(Instant at) {
-        return at.minus(DAY_SHIFT).atZone(ClockConfig.KST).toLocalDate();
+        return at.atZone(ClockConfig.KST).toLocalDate();
     }
 
     private static ApiException invalid() {

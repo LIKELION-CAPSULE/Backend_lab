@@ -34,7 +34,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 
-/** 크레딧 규칙 (api.md 33, ADR 0031): 출석 1,500 · 다음 오전 5시 소멸, 초대분 소멸 없음, 출석분부터 사용, 요청 한 번만 */
+/** 크레딧 규칙 (api.md 33, ADR 0031): 출석 1,500 · 받은 다음 날 오전 5시 소멸 · 하루는 0시, 초대분 소멸 없음, 출석분부터 사용, 요청 한 번만 */
 @SpringBootTest
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
@@ -132,7 +132,7 @@ class CreditServiceTest {
     void yesterdaysAttendanceExpiresAndTodaysIsGranted() {
         credits.checkIn(userId);
         commands.spend(userId, 20, "보이스 대화 · 채린", UUID.randomUUID());
-        // 어제 받은 것으로 만든다 (오전 5시가 지남)
+        // 어제 받은 것으로 만든다 (오늘 오전 5시가 지나 사라짐)
         jdbc.update(
                 "UPDATE credit_grants SET granted_on = granted_on - 1, expires_at = now() - interval '1 second'"
                         + " WHERE user_id = ?",
@@ -244,15 +244,46 @@ class CreditServiceTest {
                 .andExpect(jsonPath("$.data.invitedFriends").value(2));
     }
 
-    /** 하루는 오전 5시(KST) = 20:00Z에 바뀐다 */
+    /** 하루는 0시(KST) = 15:00Z에 바뀐다. 출석분은 받은 다음 날 오전 5시(KST) = 20:00Z에 사라진다 (api.md 16 · 33, 2026-12-01) */
     @Test
-    void dayChangesAtFiveAmKst() {
-        assertThat(CreditService.dayOf(Instant.parse("2026-11-30T19:59:59Z"))).isEqualTo(LocalDate.of(2026, 11, 30));
+    void dayChangesAtMidnightKstButAttendanceLastsUntilFiveAm() {
+        assertThat(CreditService.dayOf(Instant.parse("2026-11-30T14:59:59Z"))).isEqualTo(LocalDate.of(2026, 11, 30));
+        assertThat(CreditService.dayOf(Instant.parse("2026-11-30T15:00:00Z"))).isEqualTo(LocalDate.of(2026, 12, 1));
         assertThat(CreditService.dayOf(Instant.parse("2026-11-30T20:00:00Z"))).isEqualTo(LocalDate.of(2026, 12, 1));
-        assertThat(CreditService.nextDayStart(Instant.parse("2026-11-30T19:59:59Z")))
-                .isEqualTo(Instant.parse("2026-11-30T20:00:00Z"));
-        assertThat(CreditService.nextDayStart(Instant.parse("2026-11-30T20:00:00Z")))
+        // 12/1에 받은 출석분 → 12/2 오전 5시 KST
+        assertThat(CreditService.attendanceExpiry(LocalDate.of(2026, 12, 1)))
                 .isEqualTo(Instant.parse("2026-12-01T20:00:00Z"));
+    }
+
+    /**
+     * 0시 ~ 오전 5시: 어제 출석분이 아직 남아 있는데 오늘 출석을 받을 수 있다. 둘이 같이 있고, 먼저 사라지는 어제 것부터 쓴다.
+     * attendanceExpiresAt은 남은 것 중 가장 먼저 사라지는 시각
+     */
+    @Test
+    void betweenMidnightAndFiveAmYesterdaysAttendanceStaysAndTodaysCanBeTaken() {
+        credits.checkIn(userId);
+        commands.spend(userId, 500, "고급 모드 · 채린", UUID.randomUUID()); // 어제 것 1,000 남음
+        // 어제 받은 것으로 만든다: 아직 안 사라짐 (오전 5시까지 1시간 남은 새벽)
+        jdbc.update(
+                "UPDATE credit_grants SET granted_on = granted_on - 1, expires_at = now() + interval '1 hour'"
+                        + " WHERE user_id = ?",
+                userId);
+        Instant yesterdaysExpiry =
+                jdbc.queryForObject("SELECT expires_at FROM credit_grants WHERE user_id = ?", Instant.class, userId);
+
+        Credits both = credits.checkIn(userId).summary().credits(); // 오늘 출석: 409가 아님
+        assertThat(both.attendanceRemaining()).isEqualTo(2500);
+        assertThat(both.attendanceExpiresAt()).isEqualTo(yesterdaysExpiry);
+
+        Credits after =
+                commands.spend(userId, 1200, "고급 모드 · 채린", UUID.randomUUID()).credits();
+        assertThat(after.attendanceRemaining()).isEqualTo(1300);
+        assertThat(jdbc.queryForList(
+                        "SELECT remaining FROM credit_grants WHERE user_id = ? ORDER BY id", Integer.class, userId))
+                .containsExactly(0, 1300); // 어제 것(먼저 사라짐)부터 다 쓰고 오늘 것에서 200
+        // 어제 것을 다 써서, 이제 가장 먼저 사라지는 남은 출석분은 오늘 것
+        assertThat(after.attendanceExpiresAt())
+                .isEqualTo(CreditService.attendanceExpiry(CreditService.dayOf(Instant.now())));
     }
 
     @Test

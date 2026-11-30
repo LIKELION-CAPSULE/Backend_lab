@@ -111,7 +111,7 @@ flowchart LR
 | ratelimit | `RateLimiter` | Redis 고정 창 횟수 제한 (INCR + EXPIRE) |
 | security | `SecurityConfig`, `AuthProperties`, `LoginUser`, `LoginUserArgumentResolver` | JWT 검증, `@LoginUser long userId`, 로그인 없이 여는 경로 목록 |
 | settings | `RuntimeSettings` | 운영 설정 한 묶음: yml 값 + DB에 저장한 칸(허용 목록만). 읽기는 메모리 사본(요청 스레드는 DB를 안 읽음), 30초가 지나면 가상 스레드가 따로 다시 읽음 (ADR 0026) |
-| time | `ClockConfig` | 현재 시각은 `Clock`으로만, 날짜는 한국(KST) 기준. 베타의 '하루'는 오전 5시에 바뀐다(각 모듈이 계산) |
+| time | `ClockConfig` | 현재 시각은 `Clock`으로만, 날짜는 한국(KST) 기준. 베타의 '하루'는 0시에 바뀐다(각 모듈이 계산, 2026-12-01 오전 5시 → 0시). 출석 크레딧 소멸만 받은 다음 날 오전 5시 |
 
 ### user (담당 성욱) — 가입·로그인·내 정보·설정·초대·알림·피드백·탈퇴 (api 1~8, 10, 24~27, 29, 30, 35, 36, 39, 42~46, 49)
 
@@ -148,7 +148,7 @@ flowchart LR
 |---|---|
 | api | `SessionQuery`(dialogue가 연결 · 이벤트를 읽음), `ConnectionBackgrounds`(지금 배경 읽기 · 바꾸기), `ConnectionMessageCounter`(답장 때 대화 수 +1), `SessionClosingHandler`(dialogue가 구현), `ConnectionOpeningHandler`(연결 시작 · 이어하기 때 장면 · 배경 · 의상, dialogue가 구현, ADR 0041), `SessionTypes` |
 | controller | `SessionController`(`/api/home`, `/api/connections`, `/api/connections/{connectionId}/resume · events · heartbeat · end`, `GET /api/connections/{connectionId}`), `RecordController`(`/api/mates/me` 37, `/api/records` 38) |
-| service | `SessionService`(연결 흐름 전부 + `@Scheduled autoCloseStale` 6시간 자동 마감), `RecordService`(37 · 38, 끝난 연결만 모음), `ConnectionDay`(오전 5시 기준 하루: 홈 오늘 시간 · 청소년 3시간 · 내 기록), `AwayTime`(이벤트로 자리 비움 계산) |
+| service | `SessionService`(연결 흐름 전부 + `@Scheduled autoCloseStale` 6시간 자동 마감), `RecordService`(37 · 38, 끝난 연결만 모음), `ConnectionDay`(0시 기준 하루: 홈 오늘 시간 · 청소년 3시간 · 내 기록), `AwayTime`(이벤트로 자리 비움 계산) |
 | adapter | `SessionQueryAdapter`, `ConnectionBackgroundsAdapter`, `ConnectionMessageCounterAdapter`, `ActiveSessionLookupAdapter`, `ConnectionOwnerLookupAdapter` |
 | domain | `MateConnection`(테이블 `connections`: 시간 칸 4개 · 대화 수 · 배경 · `closing_line` · `notified_stage`(단계 상승 알림을 보낸 단계)), `SessionEvent`(테이블 `connection_events`), `ConnectionTimes`(프론트가 보내는 시간 4개) |
 | config | `SessionProperties`, `SessionConfig` |
@@ -172,7 +172,7 @@ flowchart LR
 | api | `CreditQuery`(`current`: 오늘 남은 크레딧), `CreditCommands`(`spend` 차감, `grantInvite` 초대 지급), `AttendanceGrantedEvent`, `CreditTypes`(`Credits`, `SpendResult`) |
 | controller | `CreditController` (`GET /api/credits` 33, `/api/credits/transactions` 34, `GET /api/attendance` 52, `POST /api/attendance/check-in` 53), `CreditAdminController`(`POST /internal/credit/business-grants` 운영 지급. 토큰 `CAPSULE_CONTENT_ADMIN_TOKEN`이 있을 때만, ADR 0042) |
 | service | `CreditService`(사용자마다 advisory lock으로 한 줄: ① 지난 출석분 소멸 ② 조회 · 차감 · 지급. 배치 없음. 출석분 1,500은 `checkIn`(53 버튼)만, 운영 지급은 `grantBusiness`), `CreditHistoryService`(34 내역) |
-| domain | `CreditGrant`(`credit_grants`: 지급 건 출석 · 초대 · 운영(`BUSINESS`), 출석분은 다음 날 오전 5시 소멸), `CreditLedgerEntry`(`credit_ledger`: 지급 · 사용 내역), `CreditBusinessGrant`(`credit_business_grants`: 운영 지급 기록 누구에게 · 얼마 · 왜 · 누가) |
+| domain | `CreditGrant`(`credit_grants`: 지급 건 출석 · 초대 · 운영(`BUSINESS`), 출석분은 받은 다음 날 오전 5시 소멸), `CreditLedgerEntry`(`credit_ledger`: 지급 · 사용 내역), `CreditBusinessGrant`(`credit_business_grants`: 운영 지급 기록 누구에게 · 얼마 · 왜 · 누가) |
 
 ### dialogue (담당 승희) — 상태 반응(19), 메시지(20 · 28), 대화방(32 · 47), 에피소드(50 · 51), 평가 · 신고(40 · 41), 끊기 마무리(22), 음성, 안전, LLM 전부
 
@@ -388,7 +388,7 @@ sequenceDiagram
 
 **16 연결 시작 (`SessionService.start`) · 17 이어하기 (`SessionService.resume`)** — LLM 없음
 - 메이트가 없거나 꺼졌으면 404 `MATE_NOT_FOUND`, 준비 중 · 모델 없음이면 409 `MATE_COMING_SOON`, 온보딩 전이면 403 `ONBOARDING_REQUIRED`, 진행 중 연결이 있으면 409 `CONNECTION_ALREADY_IN_PROGRESS`.
-- 만 19세 미만이면 그날(오전 5시 기준) 남은 3시간을 계산해 0이면 403 `MINOR_DAILY_LIMIT`.
+- 만 19세 미만이면 그날(0시 기준) 남은 3시간을 계산해 0이면 403 `MINOR_DAILY_LIMIT`.
 - `RelationCommands.meet`(관계 행이 없으면 만듦) 뒤 응답: 메이트 · 내 모습 · 설정(`UserSettingsQuery`) · `firstMeet` · 인사 반응(`GREETING`의 표정) · 청소년 남은 시간 · 친밀도 단계 · 크레딧 · 배경 목록과 지금 배경 · `episode` · `outfit`.
 - 장면 · 배경 · 의상(ADR 0041): 연결 행을 만든 직후 같은 트랜잭션에서 `ConnectionOpeningHandler.open`(dialogue `EpisodeService.open`)이 장면을 연결에 고정하고 그 장면의 배경 · 의상 code를 준다. 배경은 연결의 지금 배경으로 저장, 의상은 `OutfitQuery.find`로 찾아 의상 모델이 있으면 `mate`의 모델이 그 모델이 된다.
 - 17 이어하기도 같은 `open`을 다시 불러 같은 장면 · 의상을 준다(이미 고정한 장면 그대로).
@@ -451,7 +451,7 @@ sequenceDiagram
 
 | 규칙 | 값 | 코드 |
 |---|---|---|
-| 하루 | 오전 5시(KST)에 바뀜 | `IntimacyPolicy.dayOf` |
+| 하루 | 0시(KST)에 바뀜 | `IntimacyPolicy.dayOf` |
 | 인정 시간 | 이번 연결의 함께한 시간(카메라 켬 + 얼굴), 그날 남은 한도까지 | `IntimacyPolicy.credit` |
 | 하루 한도 | 2시간(7200초, DB CHECK `relation_daily.credited_seconds`와 같음) | `DAILY_CAP_SECONDS` |
 | 대화 없는 날 | 그날 대화 턴이 0이면 인정 절반 | `relation_daily.chat_turns`, `applyChatScore`가 셈 |
@@ -481,7 +481,7 @@ sequenceDiagram
 
 | 규칙 | 값 | 코드 |
 |---|---|---|
-| 출석 | 홈 버튼(53)을 누르면 1,500 지급(하루 한 번, 409 `ALREADY_CHECKED_IN`), 다음 날 오전 5시에 남은 출석분 소멸. 출석한 날이 14일이면 더 주지 않음(409 `ATTENDANCE_COMPLETED`, 빠진 날이 있어도 누적). 지급하면 `AttendanceGrantedEvent` → 알림 | `CreditService.ATTENDANCE_AMOUNT` · `ATTENDANCE_DAYS` · `checkIn`, `nextDayStart` |
+| 출석 | 홈 버튼(53)을 누르면 1,500 지급(하루 한 번(0시 기준), 409 `ALREADY_CHECKED_IN`), 받은 다음 날 오전 5시에 남은 출석분 소멸. 0시 ~ 오전 5시에는 어제 · 오늘 출석분이 같이 있고 먼저 사라지는 것부터 씀. 출석한 날이 14일이면 더 주지 않음(409 `ATTENDANCE_COMPLETED`, 빠진 날이 있어도 누적). 지급하면 `AttendanceGrantedEvent` → 알림 | `CreditService.ATTENDANCE_AMOUNT` · `ATTENDANCE_DAYS` · `checkIn`, `attendanceExpiry` |
 | 초대 | 초대한 사람 · 받은 사람 1,000(쌓임). 받은 사람의 첫 연결이 끝날 때, 초대한 사람 몫은 최대 10명, 코드 입력은 가입 7일 안 | `ReferralService.REWARD` · `MAX_INVITER_REWARDS` · `INPUT_WINDOW`, `CreditCommands.grantInvite` |
 | 차감 | 기본 0 / 보이스 20 / 고급 30 / 둘 다 50. 출석분 먼저, 그다음 초대분. 같은 `requestId`는 한 번 | `DialogueService.VOICE_COST` · `ADVANCED_COST`, `CreditCommands.spend` |
 | 부족 · 소진 | `low`(100 미만), `exhausted`(0). 0이면 보이스 · 고급만 멈추고 기본 채팅 · 연결은 계속 | `CreditService.LOW_BELOW`, `Credits` |

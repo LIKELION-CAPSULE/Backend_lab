@@ -584,7 +584,7 @@ public class SessionService {
         return Math.max(0, MINOR_DAILY_SECONDS - used);
     }
 
-    /** 오늘(오전 5시 기준)의 [시작, 끝) */
+    /** 오늘(0시 기준)의 [시작, 끝) */
     private Instant[] today() {
         LocalDate day = ConnectionDay.dayOf(now());
         return new Instant[] {ConnectionDay.startOf(day), ConnectionDay.startOf(day.plusDays(1))};
