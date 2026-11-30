@@ -1942,6 +1942,7 @@ data: {"chunks":2,"complete":true}
 #### 크레딧 규칙 (PRD · 노션 '기능 추가')
 
 - 두 종류: **출석분**(하루 1,500, 다음 오전 5시에 남은 만큼 사라짐) · **초대분**(친구 초대 보상 1,000, 사라지지 않음)
+- (2026-11-29, ADR 0049) 세 번째 종류 **운영 지급분**: 운영자가 관리용 API(`POST /internal/credit/business-grants`)로 넣어 주는 크레딧. 사라지지 않음. 누가 · 왜 줬는지는 `credit_business_grants`에 남음
 - 출석분은 홈 버튼(53)을 눌러야 받는다 (출석 규칙은 52). 지난 출석분 소멸은 배치 없이, 그 사용자의 크레딧을 읽거나 쓸 때 처리한다 (8 내 정보 · 16 연결 시작 · 33 · 34 · 53 · 차감). 하루 = 오전 5시 KST
 - 쓸 때는 출석분부터 (사라지는 것 먼저)
 - 차감: 보이스 대화 20 · 고급 모드 30 · 둘 다 50. 내역 문구는 `고급 모드 · 채린` · `보이스 대화 · 채린` · `고급 모드 · 보이스 대화 · 채린` (화면 SCR-30과 같게, 2026-11-24 (화면 대조)). 답장이 성공한 뒤에만, 같은 요청(`requestId`)은 한 번만. 모자라면 차감하지 않고 그 기능만 멈춤(기본 채팅은 계속). 고급 모드는 20 · 28의 `mode: ADVANCED` (2026-11-23), 보이스는 28의 `tts: true` (2026-11-24, 28 '음성')와 19의 `tts: true` (말 걸기 등 반응 대사 음성, 2026-11-25, 19 '음성'). 둘 다면 한 줄("고급 모드 · 보이스 대화 · 채린" 50)로
@@ -1961,13 +1962,14 @@ data: {"chunks":2,"complete":true}
 
 | 이름 | 타입 | 설명 |
 | --- | --- | --- |
-| todayRemaining | Integer | 지금 쓸 수 있는 양 = 출석분 + 초대분 |
+| todayRemaining | Integer | 지금 쓸 수 있는 양 = 출석분 + 초대분 + 운영 지급분 |
 | attendanceRemaining | Integer | 오늘 출석분 남은 양 |
 | attendanceExpiresAt | String | 출석분이 사라지는 시각 (다음 오전 5시) |
 | inviteBalance | Integer | 초대분 남은 양 |
 | low | Boolean | `todayRemaining` < 100 (SCR-34) |
 | exhausted | Boolean | `todayRemaining` = 0 (SCR-33) |
 | attendanceGrantedNow | Boolean | 이 요청에서 오늘 출석분을 방금 지급했으면 true (SCR-39 출석 토스트, 하루 한 번만 true. 2026-11-23). 2026-11-29부터 53 응답에서만 true |
+| businessBalance | Integer | 운영 지급분 남은 양 (2026-11-29 추가). 대부분 0 |
 
 | 이름 | 타입 | 설명 |
 | --- | --- | --- |
@@ -2003,10 +2005,10 @@ data: {"chunks":2,"complete":true}
 
 | 이름 | 타입 | 설명 |
 | --- | --- | --- |
-| items | Array | `id` · `type`(`ATTENDANCE` · `INVITE` · `USE` · `EXPIRE`) · `title` · `change`(지급 +, 사용 · 소멸 −) · `balanceAfter`(이 변동 뒤 전체 잔액) · `createdAt` |
+| items | Array | `id` · `type`(`ATTENDANCE` · `INVITE` · `BUSINESS` · `USE` · `EXPIRE`) · `title` · `change`(지급 +, 사용 · 소멸 −) · `balanceAfter`(이 변동 뒤 전체 잔액) · `createdAt`. `BUSINESS`(운영 지급, 2026-11-29)는 `filter=ALL`에만 나온다 |
 | nextCursor | String | 더 이전 내역. 없으면 null |
 
-- `title`: 출석 "출석" · 소멸 "출석분 소멸" · 초대 "친구 초대 · <상대 닉네임>님 …" · 사용은 차감하는 쪽이 정함 (예: "보이스 대화 · 채린"). 문구는 확정 필요
+- `title`: 출석 "출석" · 소멸 "출석분 소멸" · 초대 "친구 초대 · <상대 닉네임>님 …" · 운영 지급 "캡슐 지급" · 사용은 차감하는 쪽이 정함 (예: "보이스 대화 · 채린"). 문구는 확정 필요
   - 초대한 사람 몫: "친구 초대 · 민지님 첫 연결" (민지 = 코드를 입력하고 첫 연결을 마친 친구, 피그마 SCR-30)
   - 받은 사람 몫: "친구 초대 · 성욱님 초대" (성욱 = 코드를 준 사람. 피그마에 없어 확정 필요)
   - 닉네임은 지급할 때의 값으로 남는다 (나중에 닉네임을 바꾸거나 탈퇴해도 내역 문구는 그대로)
