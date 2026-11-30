@@ -151,6 +151,10 @@
 -- 2026-11-30 변경 (메이트 답장은 사용자 얘기를 이어 감, ADR 0042. jsonb · 주석만, 구조 변경 없음)
 --   - character_profiles.episodes 항목: samples · dialogues · talks 대신 topics(할 말 없을 때 꺼내는 소재 한 줄씩)
 --   - character_profiles.samples · mate, character_lines TODAY: 읽는 코드 없음 (컬럼 · 행 지우기는 운영 배포 뒤 새 마이그레이션)
+--
+-- 2026-11-30 변경 (음성 ElevenLabs · 목소리 태그, ADR 0045)
+--   - character_profiles.voice 추가: 메이트 답의 '목소리:' 줄이 고르는 이름 → 음성 공급자 태그 {"delivery": [...], "sounds": [...]}
+--   - characters.tts_voice · tts_model 주석: ElevenLabs면 목소리 ID · 모델 ID
 -- =====================================================================
 
 BEGIN;
@@ -429,8 +433,8 @@ CREATE TABLE characters (
     card_image_url    text,                                -- 홈 메이트 카드
     voice_sample_url  text,                                -- '목소리 듣기' mp3 (아래 목소리로 만든 샘플)
     -- 메이트 목소리 (2026-11-25, ADR 0036): 대화 음성(api.md 28)이 이 값으로 TTS. NULL이면 운영 설정 기본값
-    tts_voice         text,                                -- 예: coral
-    tts_model         text,                                -- 예: gpt-4o-mini-tts
+    tts_voice         text,                                -- 예: OpenAI coral, ElevenLabs 목소리 ID (2026-11-30)
+    tts_model         text,                                -- 예: gpt-4o-mini-tts, eleven_v4_turbo. 지금 음성 공급자의 모델이 아니면 무시하고 기본값
     tts_instructions  text,                                -- 말투 지시 (instructions를 받는 모델만)
     stage_names       text[]      NOT NULL DEFAULT '{}',   -- 친밀도 단계 이름 5개 (친밀도 단계에서 씀)
     coming_soon       boolean     NOT NULL DEFAULT false,  -- 준비 중 메이트 (조회는 되고 연결은 막음)
@@ -801,6 +805,7 @@ CREATE TABLE character_profiles (
     episodes             jsonb       NOT NULL DEFAULT '[]',  -- 에피소드(장면) [{"code", "title", "prompt", "unlockStage", "tone", "lore", "topics": ["할 말 없을 때 꺼내는 소재", ...], "background", "outfit", "place", "summary", "sampleLine"}]. 있으면 답장이 메이트 구조로 돈다 (ADR 0037 · 0039 · 0040 · 0042)
     mate                 jsonb       NOT NULL DEFAULT '{}',  -- 옛 칸 (장면 밖 말할거리 · 이어지는 이야기. 2026-11-30부터 읽는 코드 없음, ADR 0042)
     content_version      integer     NOT NULL DEFAULT 0,     -- 불러온 profile.yml의 version. 파일 쪽이 더 높으면 앱 시작 때 파일로 다시 불러온다 (lab_edited_at이 있으면 안 덮음)
+    voice                jsonb       NOT NULL DEFAULT '{}',  -- 목소리 태그 {"delivery": [{"name", "tag", "when"}], "sounds": [같은 모양]}. 메이트 답의 '목소리:' 줄 이름 → 음성 공급자 태그 (2026-11-30, ADR 0045)
     lab_edited_at        timestamptz,                        -- 실험실에서 마지막으로 고친 때. NULL이면 파일 값 그대로. 파일 값으로 바꾸면(reseed) NULL
     updated_at           timestamptz NOT NULL DEFAULT now()
 );
