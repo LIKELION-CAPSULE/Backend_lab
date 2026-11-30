@@ -372,7 +372,7 @@ sequenceDiagram
    - 감정 → 모션·표정: `ReactionQuery.pick(characterId, 감정)`(`live2d_reaction_maps`). 행이 없으면 동작 없음.
 9. 응답 뒤 기억 정리(`MemoryKeeper.afterTurn`)를 별도 가상 스레드에서 돈다(`memory-async`, `memory-enabled`).
 
-같은 `requestId`가 처리 중이면(`awaitAnswer`): 먼저 온 요청이 사용자 말을 저장한 시각부터 `in-flight-wait`(10초)까지 `in-flight-poll`(200ms)마다 답장이 저장됐는지 본다. 지나도 없으면 이 요청이 이어서 답한다. 둘 다 답하면 먼저 저장된 답장 하나만 남는다(UNIQUE). 재전송 응답에는 감정·모션·delta를 다시 싣지 않는다.
+같은 `requestId`가 처리 중이면(`awaitAnswer`): 먼저 온 요청이 사용자 말을 저장한 시각부터 `in-flight-wait`(35초, #301)까지 `in-flight-poll`(200ms)마다 답장이 저장됐는지 본다. 지나도 없으면 이 요청이 이어서 답한다. 둘 다 답하면 먼저 저장된 답장 하나만 남는다(UNIQUE). 재전송 응답에는 감정·모션·delta를 다시 싣지 않는다.
 
 ### 28 스트리밍 (SSE)과 음성
 
@@ -577,7 +577,7 @@ sequenceDiagram
 | `memory-async` / `memory-enabled` | true / true | 기억 정리를 따로 / 아예 끄기 |
 | `reply-min-sentences` / `reply-max-sentences` | 3 / 6 | 명세 20: 채팅 답장 길이 'N~M문장 안팎' |
 | `llm-budget` | 7s | 명세 19·20·22: 이 안에 못 만들면 대체 대사 (28은 첫 대사 기준) |
-| `in-flight-wait` / `in-flight-poll` | 10s / 200ms | 같은 requestId 처리 중일 때 기다림 |
+| `in-flight-wait` / `in-flight-poll` | 35s / 200ms | 같은 requestId 처리 중일 때 기다림 (스트리밍 최대 30초보다 길게, #301) |
 | `message-limit` / `message-limit-window` | 30 / 1m | 사용자당 메시지 한도(20 · 28 합침), 넘으면 429 |
 | `away-intensity-max` | 3 | 19 AWAY 강도 상한 |
 | `history-lines` / `signal-context-lines` / `reaction-context-lines` | 15 / 4 / 6 | LLM에 넣는 대화 줄 수 |

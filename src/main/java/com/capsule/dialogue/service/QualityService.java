@@ -85,9 +85,13 @@ public class QualityService {
             String judgeNote,
             List<String> fails) {}
 
-    /** @param judgeItems 심사 항목별 평균 (대본 전체). 어느 기준이 깨지는지 숫자로 */
+    /**
+     * @param pipelineVersion 지금 코드의 파이프라인 버전 (ADR 0048. 실행 당시 버전은 run의 label에)
+     * @param judgeItems 심사 항목별 평균 (대본 전체). 어느 기준이 깨지는지 숫자로
+     */
     public record Report(
             long runId,
+            String pipelineVersion,
             String status,
             int done,
             int expected,
@@ -110,14 +114,27 @@ public class QualityService {
         }
         if (ids.isEmpty()) throw new IllegalStateException("characters/" + c.code() + "/profile.yml에 quality 칸이 없음");
         return eval.start(new EvalRunRequest(
-                CharacterQuality.PREFIX + c.code() + " v" + c.version(), ids, repeats, null, config, judge));
+                CharacterQuality.PREFIX + c.code() + " v" + c.version() + " · 파이프라인 " + PipelineVersion.CURRENT,
+                ids,
+                repeats,
+                null,
+                config,
+                judge));
     }
 
     public Report report(long runId) {
         EvalRunView run = eval.run(runId);
         List<EvalCase> ran = cases.findAllById(run.caseIds());
         if (ran.isEmpty())
-            return new Report(runId, run.status(), run.done(), run.expected(), false, Map.of(), List.of());
+            return new Report(
+                    runId,
+                    PipelineVersion.CURRENT,
+                    run.status(),
+                    run.done(),
+                    run.expected(),
+                    false,
+                    Map.of(),
+                    List.of());
         CharacterContent c = content(ran.getFirst().getCharacterId());
         Map<String, Case> byName = CharacterContentSeeder.quality(c.code()).cases(c.code(), c.episodes()).stream()
                 .collect(Collectors.toMap(Case::name, Function.identity()));
@@ -132,7 +149,8 @@ public class QualityService {
         boolean pass = run.done() == run.expected()
                 && !rows.isEmpty()
                 && rows.stream().allMatch(r -> r.fails().isEmpty());
-        return new Report(runId, run.status(), run.done(), run.expected(), pass, judgeItems(rows), rows);
+        return new Report(
+                runId, PipelineVersion.CURRENT, run.status(), run.done(), run.expected(), pass, judgeItems(rows), rows);
     }
 
     /** 심사 항목별 평균 (항목이 있는 대본만, 처음 나온 순서) */
