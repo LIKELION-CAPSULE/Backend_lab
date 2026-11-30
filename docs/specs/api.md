@@ -66,7 +66,7 @@
 - 노션: https://app.notion.com/p/40cb9a07e5928153a1a9cc534c62d0b7 (상위 페이지의 '공통 규칙' 섹션)
 
 - 인증: `Authorization: Bearer <accessToken>`. '인증: 불필요' API는 이 헤더를 보지 않음
-- 시각(`startedAt` 등)은 UTC ISO-8601 (예: `2026-11-07T05:00:02Z`). 날짜만 있는 값(`birthDate` 등)은 한국 날짜 그대로. '하루'는 한국 시간 오전 5시에 바뀐다 (16 '하루 기준')
+- 시각(`startedAt` 등)은 UTC ISO-8601 (예: `2026-11-07T05:00:02Z`). 날짜만 있는 값(`birthDate` 등)은 한국 날짜 그대로. '하루'는 한국 시간 0시(자정)에 바뀐다 (16 '하루 기준'). 단 출석 크레딧은 받은 다음 날 오전 5시에 사라진다 (33 '크레딧 규칙')
 - 성공 응답 모양 (2026-11-19 결정). 본문이 있는 성공 응답은 모두 `data`로 감싼다. **각 API의 🛬 Response 표와 예시는 `data` 안의 내용**이다 (예: 1번 `terms[]` → `data.terms[]`)
 
 ```json
@@ -749,7 +749,7 @@ H02에서 아바타를 저장하면 `onboardingRequired`가 false가 되고 H03 
 
 | 이름 | 타입 | 설명 |
 | --- | --- | --- |
-| todayPresentSeconds | Integer | 오늘(오전 5시 기준) 끝낸 연결의 함께한 시간 합(초). 진행 중 연결은 빠짐 |
+| todayPresentSeconds | Integer | 오늘(0시 기준) 끝낸 연결의 함께한 시간 합(초). 진행 중 연결은 빠짐 |
 | todayConnectedSeconds | Integer | 오늘 끝낸 연결의 연결 시간 합(초) |
 | activeConnection | Object | 진행 중 연결 (내 정보 조회와 같은 형태). 없으면 null |
 | lastMate | Object | 마지막으로 연결한 메이트 `id` · `name` · `illustrationUrl`. 연결한 적 없으면 null |
@@ -844,7 +844,7 @@ H02에서 아바타를 저장하면 `onboardingRequired`가 false가 되고 H03 
 | firstMeet | Boolean | 이 메이트와 처음 연결이면 true (SCR-49 첫 만남) |
 | relation | Object | 친밀도 `stage`(1~5) · `stageName` (상단 바, 5단계 · 2026-11-23) |
 | greeting | Object | 인사 반응 `trigger`(`GREETING`) · `intensity`(null) · `line` · `expression` · `audio`. `line`은 메이트의 첫마디: 이 연결 장면의 '최초 연결 시' 미리 쓴 대사(캐릭터 설정 `character_lines` GREETING 중 그 장면이 열리는 단계 묶음, 연결마다 돌려 씀. 에피소드가 없는 메이트는 친밀도 단계 묶음). 대사가 없으면 null. 프론트는 연결 화면 말풍선에 띄운다. 대화 기록(32)에는 남지 않는다(19 상태 반응과 같음). `expression`은 대사에 붙은 표정이 있으면 그 표정, 없으면 반응표의 GREETING 표정 (둘 다 없으면 null). `audio`는 null (2026-11-30) |
-| minorRemainingSeconds | Integer | 만 19세 미만이면 오늘(오전 5시 기준) 남은 연결 시간(초), 아니면 null |
+| minorRemainingSeconds | Integer | 만 19세 미만이면 오늘(0시 기준) 남은 연결 시간(초), 아니면 null |
 | credits | Object | 상단 바 '오늘 남은 크레딧' (33의 `Credits`, 7단계 · 2026-11-23) |
 | backgrounds | Array | 이 메이트의 배경 전체 `code` · `name` · `imageUrl` (정렬 순서). 프론트가 미리 받아 두고 20 · 28의 `background`가 오면 바꿈. 배경이 없는 메이트면 빈 배열 |
 | background | String | 지금 배경 `code`. 에피소드에 배경이 붙은 메이트(채린 · 서도현)는 이 연결에 고정한 에피소드의 배경, 아니면 메이트 기본 배경. 배경이 없는 메이트면 null |
@@ -893,7 +893,10 @@ H02에서 아바타를 저장하면 `onboardingRequired`가 false가 되고 H03 
 
 #### 하루 기준 · 청소년 3시간
 
-- 하루는 한국 시간 오전 5시에 바뀐다 (오늘 = 오전 5시부터 다음 날 오전 5시 전까지). 홈의 오늘 시간 · 청소년 3시간에 같은 기준
+- 하루는 한국 시간 0시(자정)에 바뀐다 (오늘 = 0시부터 다음 날 0시 전까지). 홈의 오늘 시간 · 청소년 3시간 · 내 기록(38) · 친밀도 하루 한도(22) · 베타 평가(42) · 출석(52 · 53)에 같은 기준
+- 예외: 출석 크레딧이 사라지는 시각만 받은 다음 날 오전 5시 (33 '크레딧 규칙')
+
+> 2026-12-01: 하루가 바뀌는 시각을 오전 5시 → 0시로 (성욱). 출석 크레딧 소멸은 다음 날 오전 5시 그대로
 - 청소년 남은 시간 = 3시간 − (오늘 끝난 연결의 연결 시간 합 + 진행 중 연결의 마지막 heartbeat 연결 시간)
 
 ## 17. POST /api/connections/{connectionId}/resume — 연결 이어하기
@@ -1402,7 +1405,7 @@ H02에서 아바타를 저장하면 `onboardingRequired`가 false가 되고 H03 
 | mate | Object | `id`, `name`, `illustrationUrl`(전신), `myRole` |
 | relation | Object | 친밀도 (5단계 · 2026-11-23): `stageBefore` · `stageAfter`(1~5) · `stageName`(끝난 뒤 단계 이름, 메이트마다 다름) · `stageUp` · `creditedSeconds`(이번에 인정된 시간) · `nextStageSeconds`(다음 단계까지 남은 인정 시간, 5단계면 null) · `stageProgress`(지금 단계 안에서 얼마나 왔는지 0~100, 5단계면 100. SCR-21 친밀도 막대, 2026-11-24 (화면 대조)) · `unlocked[]`(이번에 열린 것 `type`(EXPRESSION · VOICE_LINE) · `title` · `unlockStage` · `expressionName` · `assetUrl`) |
 | referralReward | Object | 이 연결로 초대 보상(받은 사람 몫)을 받았으면 `{ "amount": 1000 }`, 아니면 null (8단계 · 2026-11-23) |
-| betaFeedbackAvailable | Boolean | 오늘(오전 5시 기준) 베타 평가(42 `RATING`)를 아직 안 했으면 true → 연결 기록 위에 평가 카드 (SCR-55, 2026-11-23) |
+| betaFeedbackAvailable | Boolean | 오늘(0시 기준) 베타 평가(42 `RATING`)를 아직 안 했으면 true → 연결 기록 위에 평가 카드 (SCR-55, 2026-11-23) |
 | closingLine | String | 마무리 한마디 (연결 끝 화면). 캐릭터 설정에 연결 종료 대사(`character_lines` CLOSING, 에피소드 시트의 '연결 종료 시')가 있으면 지금 친밀도 단계의 그 문장을 사용자 단위로 순서대로, 없으면 서버 공통 대체 문구. AI로 쓰지 않는다 (2026-11-30: LLM 완료 대사 `closing.system`을 지움, ADR 0051. 옛 공부 포기 대사 GIVE_UP은 2026-11-29 코드에서 지움) |
 
 > 2026-11-04 (호감도 최종안): 공부 시간은 호감도를 올리지 않고 레벨에만 씀. 레벨 = 자리 지킴 60분당 1 (임시, PM 확인 필요)
@@ -1415,8 +1418,8 @@ H02에서 아바타를 저장하면 `onboardingRequired`가 false가 되고 H03 
 
 #### 친밀도 규칙 (PRD 8장, 숫자는 추천값)
 
-- 인정 시간 = min(이번 `presentSeconds`, 오늘(오전 5시 기준) 남은 인정 한도). 하루 한도 2시간(7200초)
-- 그날(연결이 끝난 날, 오전 5시 기준) 이 메이트와 대화가 한 턴도 없으면(`relation_daily.chat_turns` = 0) 이번 인정 시간은 절반
+- 인정 시간 = min(이번 `presentSeconds`, 오늘(0시 기준) 남은 인정 한도). 하루 한도 2시간(7200초)
+- 그날(연결이 끝난 날, 0시 기준) 이 메이트와 대화가 한 턴도 없으면(`relation_daily.chat_turns` = 0) 이번 인정 시간은 절반
 - 단계 = 누적 인정 시간 기준 1 (0) · 2 (1시간) · 3 (5시간) · 4 (15시간) · 5 (40시간). 내려가지 않고, 결제 · 확률로 오르지 않음
 - 단계가 오르면 그 사이 단계의 해금 콘텐츠(`character_contents`의 `unlock_stage`)가 열림 (`user_unlocked_contents`)
 - 단계 이름은 메이트의 `characters.stage_names` (없으면 null). 채린 해금 콘텐츠(표정 4 · 보이스 대사 8)는 확정 필요
@@ -1944,10 +1947,13 @@ data: {"chunks":2,"complete":true}
 
 #### 크레딧 규칙 (PRD · 노션 '기능 추가')
 
-- 두 종류: **출석분**(하루 1,500, 다음 오전 5시에 남은 만큼 사라짐) · **초대분**(친구 초대 보상 1,000, 사라지지 않음)
+- 두 종류: **출석분**(하루 1,500, 받은 다음 날 오전 5시에 남은 만큼 사라짐) · **초대분**(친구 초대 보상 1,000, 사라지지 않음)
 - (2026-11-29, ADR 0049) 세 번째 종류 **운영 지급분**: 운영자가 관리용 API(`POST /internal/credit/business-grants`)로 넣어 주는 크레딧. 사라지지 않음. 누가 · 왜 줬는지는 `credit_business_grants`에 남음
-- 출석분은 홈 버튼(53)을 눌러야 받는다 (출석 규칙은 52). 지난 출석분 소멸은 배치 없이, 그 사용자의 크레딧을 읽거나 쓸 때 처리한다 (8 내 정보 · 16 연결 시작 · 33 · 34 · 53 · 차감). 하루 = 오전 5시 KST
-- 쓸 때는 출석분부터 (사라지는 것 먼저)
+- 출석분은 홈 버튼(53)을 눌러야 받는다 (출석 규칙은 52). 지난 출석분 소멸은 배치 없이, 그 사용자의 크레딧을 읽거나 쓸 때 처리한다 (8 내 정보 · 16 연결 시작 · 33 · 34 · 53 · 차감). 하루 = 0시 KST, 출석분 소멸만 다음 날 오전 5시 KST
+- 그래서 0시 ~ 오전 5시에는 어제 출석분(오전 5시까지)과 오늘 출석분(53을 눌렀으면)이 같이 있을 수 있다. `attendanceRemaining`은 둘의 합
+- 쓸 때는 출석분부터, 출석분끼리는 먼저 사라지는 것부터
+
+> 2026-12-01: 하루 = 0시로 바꾸면서 출석분 소멸은 '받은 다음 날 오전 5시'로 따로 둠 (성욱)
 - 차감: 보이스 대화 20 · 고급 모드 30 · 둘 다 50. 내역 문구는 `고급 모드 · 채린` · `보이스 대화 · 채린` · `고급 모드 · 보이스 대화 · 채린` (화면 SCR-30과 같게, 2026-11-24 (화면 대조)). 답장이 성공한 뒤에만, 같은 요청(`requestId`)은 한 번만. 모자라면 차감하지 않고 그 기능만 멈춤(기본 채팅은 계속). 고급 모드는 20 · 28의 `mode: ADVANCED` (2026-11-23), 보이스는 28의 `tts: true` (2026-11-24, 28 '음성')와 19의 `tts: true` (말 걸기 등 반응 대사 음성, 2026-11-25, 19 '음성'). 둘 다면 한 줄("고급 모드 · 보이스 대화 · 채린" 50)로
 - 탈퇴해도 크레딧 행은 남김 (지표)
 
@@ -1967,7 +1973,7 @@ data: {"chunks":2,"complete":true}
 | --- | --- | --- |
 | todayRemaining | Integer | 지금 쓸 수 있는 양 = 출석분 + 초대분 + 운영 지급분 |
 | attendanceRemaining | Integer | 오늘 출석분 남은 양 |
-| attendanceExpiresAt | String | 출석분이 사라지는 시각 (다음 오전 5시) |
+| attendanceExpiresAt | String | 출석분이 사라지는 시각. 남은 출석분 중 가장 먼저 사라지는 것의 시각(받은 다음 날 오전 5시). 남은 출석분이 없으면 지금 받으면 사라질 시각(내일 오전 5시) |
 | inviteBalance | Integer | 초대분 남은 양 |
 | low | Boolean | `todayRemaining` < 100 (SCR-34) |
 | exhausted | Boolean | `todayRemaining` = 0 (SCR-33) |
@@ -1976,7 +1982,7 @@ data: {"chunks":2,"complete":true}
 
 | 이름 | 타입 | 설명 |
 | --- | --- | --- |
-| todayUsed | Integer | 오늘(오전 5시부터) 쓴 크레딧 |
+| todayUsed | Integer | 오늘(0시부터) 쓴 크레딧 |
 | invitedFriends | Integer | 초대 보상을 받은 횟수 ('2,000 · 친구 2명 초대') |
 
 ```json
@@ -2171,7 +2177,7 @@ data: {"chunks":2,"complete":true}
 | 이름 | 타입 | 필수 | 설명 |
 | --- | --- | --- | --- |
 | range | String | O | `DAY`(그날 하루) · `WEEK`(월~일) · `MONTH` · `YEAR` |
-| date | String | X | 기준 날짜 `YYYY-MM-DD` (한국, 오전 5시 기준 하루). 기본 오늘 |
+| date | String | X | 기준 날짜 `YYYY-MM-DD` (한국, 0시 기준 하루). 기본 오늘 |
 | mateId | Long | X | 주면 그 메이트 연결만 (SCR-26 메이트 선택) |
 
 #### 🛬 Response
@@ -2185,7 +2191,7 @@ data: {"chunks":2,"complete":true}
 | mates | Array | 기간 안 메이트별 `mateId` · `name` · `presentSeconds` · `connectedSeconds` · `connectionCount` · `stage`(지금 친밀도) |
 | recent | Array | 기간 안 최근 끝난 연결 5개(DAY는 그날 연결 전부) `connectionId` · `mateId` · `mateName` · `startedAt`(2026-11-28) · `endedAt` · `presentSeconds` · `connectedSeconds`. 취소한 연결(22 `CANCELLED`)은 이 화면의 모든 값에서 빠짐 |
 
-- 연결은 시작한 날(오전 5시 기준)에 센다. 끝난 연결만 (진행 중은 빠짐)
+- 연결은 시작한 날(0시 기준)에 센다. 끝난 연결만 (진행 중은 빠짐)
 
 > 2026-12-01: 프론트 요청. `buckets[].connectionCount` 추가(날짜 칸의 「연결 N회」, 합계와 같은 기준), `range=DAY` 추가(날짜를 누르면 그날 연결 전부를 `recent`로). 0초로 끝난 연결(취소 아님)을 횟수에서 뺄지는 확정 필요 (지금은 셈)
 
@@ -2301,7 +2307,7 @@ data: {"chunks":2,"complete":true}
 
 > ✅ **201 Created**
 
-> ❌ **400** INVALID_REQUEST · **409** FEEDBACK_ALREADY_TODAY (오늘 RATING을 이미 함, 오전 5시 기준)
+> ❌ **400** INVALID_REQUEST · **409** FEEDBACK_ALREADY_TODAY (오늘 RATING을 이미 함, 0시 기준)
 
 ## 43. GET /api/notifications — 알림 목록
 - 분류: 홈
@@ -2530,7 +2536,7 @@ data: {"chunks":2,"complete":true}
 
 - 칸은 베타 기간(12/1~14)에 맞춰 14칸 한 줄. 하루 1,500, 7일차 · 14일차도 같은 금액 (보상 연출은 화면에서만)
 - 누적: 하루를 빠져도 처음부터 다시 하지 않고, 출석한 날 수만큼 칸이 찬다
-- 하루 = 오전 5시 KST (기록 · 친밀도와 같은 기준)
+- 하루 = 0시 KST (기록 · 친밀도와 같은 기준). 0시가 지나면 오늘 출석을 받을 수 있다 (어제 출석분은 오전 5시까지 남음)
 - 14칸을 다 채우면 칸은 14에서 멈추고 더 지급하지 않는다
 
 - 테이블: `credit_grants` (`kind = ATTENDANCE` 행 수 = 출석한 날 수) · 인증: 필요
@@ -2539,7 +2545,7 @@ data: {"chunks":2,"complete":true}
 
 | 이름 | 타입 | 설명 |
 | --- | --- | --- |
-| checkedToday | Boolean | 오늘(오전 5시 기준) 받았는지 |
+| checkedToday | Boolean | 오늘(0시 기준) 받았는지 |
 | cycleDay | Integer | 지금까지 채운 칸 수 (0~14). 0이면 아직 첫 출석 전 |
 | totalDays | Integer | 누적 출석일. 지금은 `cycleDay`와 같음 (나중에 주기를 다시 돌릴 때를 위해 따로 둠) |
 | cycleLength | Integer | 칸 수 14 (서버 값) |
@@ -2553,7 +2559,7 @@ data: {"chunks":2,"complete":true}
 
 ## 53. POST /api/attendance/check-in — 오늘 출석하기
 - 분류: 크레딧
-- 설명: 「출석하고 크레딧 받기」 버튼. 오늘 출석분 1,500을 지급한다 (다음 오전 5시에 남은 만큼 사라짐, 33)
+- 설명: 「출석하고 크레딧 받기」 버튼. 오늘 출석분 1,500을 지급한다 (받은 다음 날 오전 5시에 남은 만큼 사라짐, 33)
 
 > 2026-11-29: 추가 (52와 같이)
 

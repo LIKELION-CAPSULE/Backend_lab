@@ -217,7 +217,7 @@ CREATE TABLE referrals (
 );
 CREATE INDEX idx_referrals_inviter ON referrals (inviter_id, id);
 
--- 베타 피드백 (2026-11-23, api.md 42). RATING은 사용자당 하루(오전 5시 기준) 1번. 탈퇴해도 남김
+-- 베타 피드백 (2026-11-23, api.md 42). RATING은 사용자당 하루(0시 기준, 2026-12-01 전은 오전 5시 기준) 1번. 탈퇴해도 남김
 CREATE TABLE beta_feedback (
     id            bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     user_id       bigint      NOT NULL REFERENCES users (id),
@@ -225,7 +225,7 @@ CREATE TABLE beta_feedback (
     score         int         CHECK (score BETWEEN 1 AND 4),
     text          text        CHECK (char_length(text) <= 1000),
     connection_id bigint,                                 -- 다른 모듈 테이블이라 FK 아님
-    feedback_day  date        NOT NULL,                   -- 오전 5시 기준 한국 날짜
+    feedback_day  date        NOT NULL,                   -- 0시 기준 한국 날짜
     created_at    timestamptz NOT NULL DEFAULT now(),
     CHECK ((kind = 'RATING') = (score IS NOT NULL)),
     CHECK (kind = 'RATING' OR text IS NOT NULL)
@@ -263,7 +263,7 @@ CREATE TABLE mate_alerts (
 );
 
 -- 크레딧 지급 건 (2026-11-23, ADR 0031). 잔액 = 소멸 전 지급 건의 remaining 합. 탈퇴해도 남김
---   ATTENDANCE: 하루 1,500 (granted_on = 오전 5시 기준 그날), expires_at = 다음 오전 5시. 홈 버튼(api.md 53)으로 받고, 행 수 = 출석한 날 수(52, 14에서 멈춤)
+--   ATTENDANCE: 하루 1,500 (granted_on = 0시 기준 그날), expires_at = granted_on 다음 날 오전 5시 (2026-12-01: 하루는 0시, 소멸만 오전 5시). 홈 버튼(api.md 53)으로 받고, 행 수 = 출석한 날 수(52, 14에서 멈춤)
 --   INVITE: 친구 초대 보상 1,000, 사라지지 않음 (source = 초대 id, 같은 보상은 한 번만)
 --   BUSINESS: 운영 지급 (2026-11-29, ADR 0049). 사라지지 않음. 기록은 credit_business_grants
 CREATE TABLE credit_grants (
@@ -534,7 +534,7 @@ CREATE TABLE user_character_relations (
     UNIQUE (user_id, character_id)
 );
 
--- 하루(오전 5시 기준) 인정된 시간. 하루 한도 2시간을 지키려고
+-- 하루(0시 기준) 인정된 시간. 하루 한도 2시간을 지키려고
 CREATE TABLE relation_daily (
     relation_id      bigint NOT NULL REFERENCES user_character_relations (id),
     day              date   NOT NULL,
