@@ -42,6 +42,21 @@ class VoiceTagsTest {
         assertThat(VOICE.pick("고함 · 신남")).isEqualTo(new Voice.Picked("[excited]", ""));
         assertThat(VOICE.pick("")).isEqualTo(Voice.Picked.NONE);
         assertThat(VOICE.pick(null)).isEqualTo(Voice.Picked.NONE);
+        assertThat(VOICE.pick("속삭임(조용히)")).isEqualTo(new Voice.Picked("[whispers]", ""));
+    }
+
+    @Test
+    void copiesKeepTheTagsAndTheScreenEventHasNoVoice() {
+        // 장면 사본(at) · 실험실 저장(withVersion)에서 태그가 지워지면 단계 2 이상 · 저장 뒤로 목소리가 안 붙는다
+        CharacterContent c = mate(VOICE);
+        assertThat(c.withVersion(2).voice()).isEqualTo(VOICE);
+        assertThat(c.withEpisodes(List.of(new CharacterContent.Episode("ep2", "둘", "장면")))
+                        .voice())
+                .isEqualTo(VOICE);
+        // 28 reply 이벤트 data: 목소리 줄은 화면에 안 나간다
+        assertThat(com.capsule.dialogue.client.LlmJson.write(new DialogueService.Partial("왔어?", null, "속삭임")))
+                .doesNotContain("voice")
+                .doesNotContain("속삭임");
     }
 
     @Test
@@ -76,6 +91,14 @@ class VoiceTagsTest {
         v.finish("알지. 그 녀석 맞아!");
         v.await(Duration.ofSeconds(5));
         assertThat(tts.asked).extracting(s -> s.tags()).containsExactly("[chuckles] [whispers]", "[whispers]");
+
+        // 첫 조각이 읽을 게 없으면(ㅋㅋ) 소리 태그는 다음 조각으로
+        VoiceStreamTest.EchoTts laugh = new VoiceStreamTest.EchoTts();
+        VoiceStream u = new VoiceStream(laugh, "v", null, 1.0, null, VOICE, 6, c -> true);
+        u.onText("ㅋㅋㅋ.", "피식");
+        u.finish("ㅋㅋㅋ. 진짜 그랬어?");
+        u.await(Duration.ofSeconds(5));
+        assertThat(laugh.asked).extracting(s -> s.tags()).containsExactly("[chuckles]");
 
         // 대체 대사로 바뀌면 원래 답이 고른 목소리는 버린다
         VoiceStreamTest.EchoTts again = new VoiceStreamTest.EchoTts();

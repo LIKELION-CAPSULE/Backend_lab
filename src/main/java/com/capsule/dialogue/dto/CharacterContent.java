@@ -113,7 +113,7 @@ public record CharacterContent(
             if (line == null || line.isBlank()) return Picked.NONE;
             String d = "", s = "";
             for (String name : line.split("[,，·/]")) {
-                String n = name.strip();
+                String n = name.replaceAll("\\(.*?\\)", "").strip(); // 답 형식의 "속삭임(조용히)"를 따라 쓴 답
                 if (d.isEmpty()) d = tag(delivery, n);
                 if (s.isEmpty()) s = tag(sounds, n);
             }
@@ -288,7 +288,8 @@ public record CharacterContent(
                 scores,
                 habits,
                 lore,
-                order);
+                order,
+                voice);
     }
 
     /** @param minStage 이 관계 단계부터 쓰는 대사 */

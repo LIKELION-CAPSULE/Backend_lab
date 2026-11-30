@@ -104,7 +104,8 @@ public class VoiceStream {
 
     /** @param voiceLine 답의 '목소리:' 줄 (ADR 0045). 표정 줄처럼 말보다 먼저 온다. 없으면 null(태그 없음) */
     public synchronized void onText(String soFar, String voiceLine) {
-        if (!tagsPicked && voiceLine != null) {
+        // 대사가 처음 온 때 한 번 정한다: 목소리 줄이 대사 뒤에 오면(순서를 어김) 한 답 안에서 말투가 바뀌지 않게 태그 없음
+        if (!tagsPicked) {
             picked = tags.pick(voiceLine);
             tagsPicked = true;
         }
@@ -158,21 +159,22 @@ public class VoiceStream {
     }
 
     private void enqueue(String piece) {
+        String spoken = SpeechText.clean(piece); // 지문 · 이모지 · ㅋㅋ 등은 음성에서만 뺀다 (글은 그대로)
+        if (spoken == null) return; // 읽을 게 없는 조각은 첫 조각(소리 태그)을 쓰지 않는다
         int round = generation;
         // 말투는 모든 문장 앞, 소리(피식 · 한숨)는 첫 문장 앞만
         String t = ((firstPiece ? picked.sound() : "") + " " + picked.delivery()).strip();
         firstPiece = false;
         String pieceTags = t.isEmpty() ? null : t;
-        tail = tail.thenRunAsync(() -> speak(piece, round, pieceTags), THREADS);
+        tail = tail.thenRunAsync(() -> speak(spoken, round, pieceTags), THREADS);
     }
 
-    private void speak(String piece, int round, String pieceTags) {
+    /** @param spoken 읽기용으로 다듬은 조각 */
+    private void speak(String spoken, int round, String pieceTags) {
         synchronized (sendLock) {
             if (closed) return; // 남은 조각은 TTS를 부르지 않는다 (비용)
             if (round != generation) return; // 대체 대사로 바뀌기 전에 줄 서 있던 원래 답 조각은 버린다
         }
-        String spoken = SpeechText.clean(piece); // 지문 · 이모지 · ㅋㅋ 등은 음성에서만 뺀다 (글은 그대로)
-        if (spoken == null) return;
         try {
             tts.speak(new Speech(spoken, voice, speed, instructions, model, pieceTags), this::send);
         } catch (RuntimeException e) {
