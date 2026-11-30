@@ -709,6 +709,7 @@ CREATE TABLE chat_messages (
     rating          text CHECK (rating IN ('UP', 'DOWN')),                  -- CHARACTER만: 사용자 평가 (api.md 40)
     hidden_at       timestamptz,                          -- 신고로 가린 시각 (api.md 41). 대화방 · 이전 대화에서 빠짐
     aside           text,                                 -- CHARACTER만: 메이트 답의 대사 밖 칸(표정 · 지문 줄, 2026-11-29 전 답은 속 · 행동 · 표정). 다음 턴 프롬프트에 넣고, 지문은 api.md 20 · 28 · 32 narration으로도 나간다
+    reaction        text,                                 -- CHARACTER만: api.md 19 상태 반응이면 trigger 이름(AWAY · AWAY_2 · RETURN · IDLE), 답장은 null (2026-11-30, ADR 0047). 프롬프트 · 흐름 카드에는 들어가고 32 목록에서는 빠진다
     UNIQUE (conversation_id, request_id, sender)          -- 재전송돼도 질문·답변 각각 한 번만
 );
 
@@ -804,9 +805,10 @@ CREATE TABLE character_profiles (
     lore                 jsonb       NOT NULL DEFAULT '[]',  -- 로어북 [{"title", "keys": [...], "text"}]. 방금 주고받은 말에 keys 중 하나가 있으면 그 카드만 답장 프롬프트에 (옛 구조 2장 · 메이트 구조 3장). 설정도, 그 상황에서만 필요한 규칙도 같은 모양 (ADR 0040)
     episodes             jsonb       NOT NULL DEFAULT '[]',  -- 에피소드(장면) [{"code", "title", "prompt", "unlockStage", "tone", "lore", "topics": ["할 말 없을 때 꺼내는 소재", ...], "background", "outfit", "place", "summary", "sampleLine"}]. 있으면 답장이 메이트 구조로 돈다 (ADR 0037 · 0039 · 0040 · 0042)
     mate                 jsonb       NOT NULL DEFAULT '{}',  -- 옛 칸 (장면 밖 말할거리 · 이어지는 이야기. 2026-11-30부터 읽는 코드 없음, ADR 0042)
-    content_version      integer     NOT NULL DEFAULT 0,     -- 불러온 profile.yml의 version. 파일 쪽이 더 높으면 앱 시작 때 파일로 다시 불러온다 (lab_edited_at이 있으면 안 덮음)
+    content_version      integer     NOT NULL DEFAULT 0,     -- 불러온 profile.yml의 version (내력 표시용. 2026-11-30부터 다시 불러올지는 content_hash로 판단, ADR 0047)
+    content_hash         text,                               -- 불러온 profile.yml 본문 sha256. 파일과 다르면 앱 시작 때 다시 불러온다. NULL = 해시 도입 전 · 실험실에서 저장함 (2026-11-30)
     voice                jsonb       NOT NULL DEFAULT '{}',  -- 목소리 태그 {"delivery": [{"name", "tag", "when"}], "sounds": [같은 모양]}. 메이트 답의 '목소리:' 줄 이름 → 음성 공급자 태그 (2026-11-30, ADR 0045)
-    lab_edited_at        timestamptz,                        -- 실험실에서 마지막으로 고친 때. NULL이면 파일 값 그대로. 파일 값으로 바꾸면(reseed) NULL
+    lab_edited_at        timestamptz,                        -- 실험실에서 마지막으로 고친 때. NULL이면 파일 값 그대로. 실험실이 켜진 서버에서만 파일로 안 덮고, 운영(실험실 꺼짐)은 파일이 바뀌면 덮는다 (ADR 0047). 파일 값으로 바꾸면(reseed) NULL
     updated_at           timestamptz NOT NULL DEFAULT now()
 );
 
@@ -929,7 +931,8 @@ CREATE TABLE llm_eval_results (
     repeat_no   int            NOT NULL,
     trace_id    uuid           NOT NULL,
     transcript  jsonb          NOT NULL,
-    judge_score numeric(4, 1),                            -- LLM 심사 0~10
+    judge_score numeric(4, 1),                            -- LLM 심사 0~10 (항목별 점수의 total)
+    judge_scores jsonb,                                   -- LLM 심사 항목별 점수 {"일관성": 8, ...} (2026-11-30, ADR 0047)
     judge_note  text,
     human_score int CHECK (human_score BETWEEN 1 AND 5),
     human_note  text,
