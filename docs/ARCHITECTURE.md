@@ -90,7 +90,7 @@ flowchart LR
 | `scripts/` | `verify.sh`, `new-migration.sh`, `run-local.sh`, `setup.sh`, `smoke-flow.sh` |
 | `docs/product/` | 12/1 베타 PRD `prd-beta.md`, PRD 대비 진행표 `progress-beta.md` |
 | `docs/specs/` | 명세 원본 `api.md`, `schema.sql`, `flow.md`, `judgment-backlog.md`(TODO(judgment) 목록), `skeleton-plan.md`(뼈대 때 기록) |
-| `docs/decisions/` | ADR 0001~0041 |
+| `docs/decisions/` | ADR 0001~0049 |
 | `.harness/` | `phase`(지금 `domain`), `zones.conf`(구역·담당표), `zones.py` |
 | `.claude/` | `skills/`, `agents/reviewer.md`, `hooks/`, `settings.json` |
 | `.github/` | PR 템플릿, 이슈 템플릿, `workflows/dev-db-migrate.yml`(공용 개발 DB 마이그레이션) |
@@ -170,9 +170,9 @@ flowchart LR
 | 패키지 | 주요 클래스 |
 |---|---|
 | api | `CreditQuery`(`current`: 오늘 남은 크레딧), `CreditCommands`(`spend` 차감, `grantInvite` 초대 지급), `AttendanceGrantedEvent`, `CreditTypes`(`Credits`, `SpendResult`) |
-| controller | `CreditController` (`GET /api/credits` 33, `/api/credits/transactions` 34, `GET /api/attendance` 52, `POST /api/attendance/check-in` 53) |
-| service | `CreditService`(사용자마다 advisory lock으로 한 줄: ① 지난 출석분 소멸 ② 조회 · 차감 · 지급. 배치 없음. 출석분 1,500은 `checkIn`(53 버튼)만), `CreditHistoryService`(34 내역) |
-| domain | `CreditGrant`(`credit_grants`: 지급 건, 출석분은 다음 날 오전 5시 소멸), `CreditLedgerEntry`(`credit_ledger`: 지급 · 사용 내역) |
+| controller | `CreditController` (`GET /api/credits` 33, `/api/credits/transactions` 34, `GET /api/attendance` 52, `POST /api/attendance/check-in` 53), `CreditAdminController`(`POST /internal/credit/business-grants` 운영 지급. 토큰 `CAPSULE_CONTENT_ADMIN_TOKEN`이 있을 때만, ADR 0042) |
+| service | `CreditService`(사용자마다 advisory lock으로 한 줄: ① 지난 출석분 소멸 ② 조회 · 차감 · 지급. 배치 없음. 출석분 1,500은 `checkIn`(53 버튼)만, 운영 지급은 `grantBusiness`), `CreditHistoryService`(34 내역) |
+| domain | `CreditGrant`(`credit_grants`: 지급 건 출석 · 초대 · 운영(`BUSINESS`), 출석분은 다음 날 오전 5시 소멸), `CreditLedgerEntry`(`credit_ledger`: 지급 · 사용 내역), `CreditBusinessGrant`(`credit_business_grants`: 운영 지급 기록 누구에게 · 얼마 · 왜 · 누가) |
 
 ### dialogue (담당 승희) — 상태 반응(19), 메시지(20 · 28), 대화방(32 · 47), 에피소드(50 · 51), 평가 · 신고(40 · 41), 끊기 마무리(22), 음성, 안전, LLM 전부
 

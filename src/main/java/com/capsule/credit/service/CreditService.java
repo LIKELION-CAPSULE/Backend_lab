@@ -7,9 +7,11 @@ import com.capsule.credit.api.CreditCommands;
 import com.capsule.credit.api.CreditQuery;
 import com.capsule.credit.api.CreditTypes.Credits;
 import com.capsule.credit.api.CreditTypes.SpendResult;
+import com.capsule.credit.domain.CreditBusinessGrant;
 import com.capsule.credit.domain.CreditErrorCode;
 import com.capsule.credit.domain.CreditGrant;
 import com.capsule.credit.domain.CreditLedgerEntry;
+import com.capsule.credit.repository.CreditBusinessGrantRepository;
 import com.capsule.credit.repository.CreditGrantRepository;
 import com.capsule.credit.repository.CreditLedgerRepository;
 import java.time.Clock;
@@ -44,6 +46,7 @@ public class CreditService implements CreditQuery, CreditCommands {
 
     private final CreditGrantRepository grants;
     private final CreditLedgerRepository ledger;
+    private final CreditBusinessGrantRepository businessGrants;
     private final Clock clock;
     private final ApplicationEventPublisher events;
 
@@ -95,6 +98,24 @@ public class CreditService implements CreditQuery, CreditCommands {
                 new CreditLedgerEntry(userId, CreditLedgerEntry.INVITE, title, amount, balance(open, now), null, now));
         return true;
     }
+
+    /**
+     * 운영 지급 (ADR 0049, 관리용 API). 사라지지 않는 지급 건 + 내역 + 기록(credit_business_grants)을 한 트랜잭션으로.
+     * 없는 사용자면 FK 위반(DataIntegrityViolationException)으로 전부 되돌린다
+     */
+    public Credits grantBusiness(long userId, int amount, String reason, String grantedBy) {
+        Instant now = Instant.now(clock);
+        List<CreditGrant> open = refresh(userId, now);
+        CreditGrant g = grants.saveAndFlush(CreditGrant.business(userId, amount, now));
+        open.add(g);
+        businessGrants.save(new CreditBusinessGrant(userId, g.getId(), amount, reason, grantedBy, now));
+        ledger.save(new CreditLedgerEntry(
+                userId, CreditLedgerEntry.BUSINESS, BUSINESS_TITLE, amount, balance(open, now), null, now));
+        return summary(open, now);
+    }
+
+    /** 34 운영 지급 내역 문구 (사용자에게 보임, reason은 운영 기록에만) */
+    static final String BUSINESS_TITLE = "캡슐 지급";
 
     /** 33: 요약 + 오늘 쓴 양 · 초대 보상 횟수 */
     public Summary summaryWithUsage(long userId) {
@@ -182,11 +203,16 @@ public class CreditService implements CreditQuery, CreditCommands {
                 .filter(g -> g.usable(now) && CreditGrant.INVITE.equals(g.getKind()))
                 .mapToInt(CreditGrant::getRemaining)
                 .sum();
-        int total = attendance + invite;
+        int business = open.stream()
+                .filter(g -> g.usable(now) && CreditGrant.BUSINESS.equals(g.getKind()))
+                .mapToInt(CreditGrant::getRemaining)
+                .sum();
+        int total = attendance + invite + business;
         // 이 요청의 refresh가 방금 만든 출석 건은 createdAt이 같은 now (SCR-39 출석 토스트)
         boolean grantedNow =
                 open.stream().anyMatch(g -> CreditGrant.ATTENDANCE.equals(g.getKind()) && now.equals(g.getCreatedAt()));
-        return new Credits(total, attendance, nextDayStart(now), invite, total < LOW_BELOW, total == 0, grantedNow);
+        return new Credits(
+                total, attendance, nextDayStart(now), invite, total < LOW_BELOW, total == 0, grantedNow, business);
     }
 
     public static LocalDate dayOf(Instant at) {
