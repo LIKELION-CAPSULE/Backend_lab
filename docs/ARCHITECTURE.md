@@ -289,7 +289,7 @@ flowchart LR
 | 용도 (`LlmPurpose`) | 등급 | Anthropic | OpenAI | max-tokens | 부르는 곳 |
 |---|---|---|---|---|---|
 | CHAT | smart | claude-sonnet-5-5 | gpt-5 | 800 | `SceneChatPipeline`. 고급 모드는 `capsule.llm.advanced-model`(비면 같은 모델, J-16) |
-| REACTION | fast | claude-haiku-5-5 | gpt-5-mini | 800 | `ReactionWriter` |
+| REACTION | smart | claude-sonnet-5-5 | gpt-5 | 800 | `ReactionWriter`. CHAT과 같은 모델이라 고정 블록 캐시를 같이 쓴다 (2026-12-01, 전엔 fast) |
 | SUMMARY | fast | 〃 | 〃 | 600 | `ClosingWriter.recap` |
 | CLOSING | fast | 〃 | 〃 | 400 | 부르는 곳 없음 (LLM 완료 대사는 2026-11-30에 지움, ADR 0051. 용도 값은 `llm_usages` CHECK · 저장된 운영 설정 `routes` 때문에 남김) |
 | MEMORY | fast | 〃 | 〃 | 300 | `MemoryKeeper` 한 줄 쓰기 |

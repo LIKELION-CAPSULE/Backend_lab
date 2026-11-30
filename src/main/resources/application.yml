@@ -51,7 +51,9 @@ capsule:
     routes: # 용도별 등급(공급자의 models 키)과 출력 한도. temperature를 비우면 공급자 기본값
       # 출력 한도는 상한일 뿐 쓴 만큼만 낸다. 숨은 생각 토큰도 여기서 빠지므로(Claude 5.5) 보이는 답의 3~4배로 둔다
       CHAT: { tier: smart, max-tokens: 800 }
-      REACTION: { tier: fast, max-tokens: 800 } # 메이트 반응도 표정 · 지문 · 말 세 줄이라 CHAT과 같게 (400이면 지문에서 끊겼다, 2026-11-29 QA)
+      # 반응도 CHAT과 같은 모델: 모델이 다르면 고정 블록 캐시가 갈리고(캐시는 모델별) 반응의 성격이 답장과 어긋났다("기다리고 있을게", ADR 0047 '남은 것').
+      # 더 드는 돈은 반응 하나에 약 $0.002 (고정 블록 캐시 읽기 + 입력 400 + 출력 120 토큰, 2026-12-01 독립 심사 R7)
+      REACTION: { tier: smart, max-tokens: 800 } # 표정 · 지문 · 말이라 CHAT과 같게 (400이면 지문에서 끊겼다, 2026-11-29 QA)
       SUMMARY: { tier: fast, max-tokens: 600 } # 흐름 카드 한 장 (80자 이내)
       MEMORY: { tier: fast, max-tokens: 300 } # 기억 한 줄 (40자 이내)
       CLOSING: { tier: fast, max-tokens: 400 }
