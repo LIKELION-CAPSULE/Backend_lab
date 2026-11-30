@@ -137,7 +137,10 @@ class MateSceneTest {
         }
         assertThat(MateScene.card(CHAERIN, input("시장 조사가 제일 막막함", long_), 7L)).doesNotContain(MateScene.TOPIC);
         assertThat(MateScene.card(CHAERIN, input("응", one), 7L)).doesNotContain(MateScene.TOPIC);
-        assertThat(MateScene.card(CHAERIN, input("왜?", one), 7L)).doesNotContain(MateScene.TOPIC);
+        for (String talking : List.of("왜?", "??", "ㅠㅠ", "뭔 얘기 하는 거야?", "영화 얘기해 줘"))
+            assertThat(MateScene.card(CHAERIN, input(talking, one), 7L))
+                    .as(talking)
+                    .doesNotContain(MateScene.TOPIC);
         // 할 말이 떨어졌을 때: 자음만 · 심심하다 · 아무 얘기나 해 달라 → 지금 장면 소재 하나
         for (String quiet : List.of("ㅇㅇ", "ㅋㅋㅋㅋ", "…", "아 심심해", "아무 얘기나 해 줘")) {
             String card = MateScene.card(CHAERIN, input(quiet, one), 7L);

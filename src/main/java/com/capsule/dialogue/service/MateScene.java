@@ -226,16 +226,18 @@ public final class MateScene {
     }
 
     /**
-     * 할 말이 떨어졌다는 말: 자음 · 모음 · 문장부호뿐("ㅇㅇ", "ㅋㅋㅋ", "…")이거나, 심심하다 · 아무 얘기나 해 달라는 말.
+     * 할 말이 떨어졌다는 말: 자음 · 말줄임뿐("ㅇㅇ", "ㅋㅋㅋ", "…")이거나, 심심하다 · 아무 얘기나 해 달라는 말.
      * 이때만 메이트가 소재를 꺼낸다 (ADR 0042). 정해진 턴마다 꺼내던 때는 하던 얘기가 끊겼다 (PM 테스트 2026-11-30)
      */
     static boolean quiet(String said) {
         return JAMO.matcher(said == null ? "" : said.strip()).matches() || hit(BORED, said);
     }
 
-    private static final Pattern JAMO = Pattern.compile("[ㄱ-ㅎㅏ-ㅣ\\s.…~!?]*");
-    private static final List<String> BORED = List.of(
-            "심심", "할 말 없", "아무 얘기", "아무거나 얘기", "무슨 얘기 하", "뭔 얘기 하", "얘기해 줘", "얘기 좀 해", "재밌는 얘기", "말 좀 해", "놀아 줘");
+    // 자음 · 말줄임만: "ㅠㅠ"(모음) · "??"(되묻기)는 할 말이 없는 게 아니다
+    private static final Pattern JAMO = Pattern.compile("[ㄱ-ㅎ\\s.…~!]+");
+    // 뜻이 분명한 꼴만: "뭔 얘기 하는 거야?" · "영화 얘기해 줘"는 하던 얘기다
+    private static final List<String> BORED =
+            List.of("심심", "할 말 없", "할 말이 없", "아무 얘기", "아무 말이나", "무슨 얘기 할까", "무슨 얘기 하지", "뭔 얘기 하지", "말 좀 해 봐", "놀아 줘");
 
     /** 지금 장면의 소재 하나 (랜덤). 소재가 없으면 null */
     // ponytail: 랜덤이라 한 연결에서 같은 소재가 또 나올 수 있다 (장면마다 100개 안팎이라 드묾). 거슬리면 연결마다 꺼낸 것을 저장한다

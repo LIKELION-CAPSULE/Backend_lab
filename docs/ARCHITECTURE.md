@@ -204,7 +204,7 @@ flowchart LR
 | `ChatReplier` | 파이프라인 답장 + 사용자 말의 종류(SignalType) 판정을 묶음. 종류 판정은 에피소드가 없는 캐릭터만, 결정 모델을 답장과 동시에 부름 |
 | `ChatScorer` | 결정 모델이 고른 종류에 점수표·연결 안 반복 규칙으로 호감도 점수(`score`). 메이트(에피소드가 있는 캐릭터)는 종류가 없어 0점 |
 | `FactPicker` | 설정 없는 캐릭터(SIMPLE): 아는 사실 중 이번 말에 꺼낼 것 하나를 결정 모델로 고름 (1.5초 안) |
-| `MateScene` | 메이트 답장 프롬프트 조립(고정 블록 변수 · 상황 카드 · 꺼낼 얘기)과 답 나누기(표정 · 지문 · 말). LLM을 부르지 않는 순수 함수 |
+| `MateScene` | 메이트 답장 프롬프트 조립(고정 블록 변수 · 상황 카드 · 할 말 없을 때의 장면 소재)과 답 나누기(표정 · 지문 · 말). LLM을 부르지 않는 순수 함수 |
 | `EpisodeService` | 에피소드 목록 · 고르기(50 · 51). `open`: 16 연결 시작 · 17 이어하기 때 장면을 연결에 고정하고 그 장면의 배경 · 의상 code를 돌려줌(`ConnectionOpeningAdapter`, ADR 0041). `forConnection`: 이 연결의 장면. 50 항목마다 `background` · `outfit` · `place` · `summary` · `sampleLine` · `unlockedAt`(`RelationQuery.stageReachedAt`). 테이블 `mate_episode_choices`(51 고른 장면) · `mate_connection_episodes`(연결 장면) |
 | `MemoryKeeper` | 매 턴 뒤 기억 정리: 무시·추가·고치기·지우기 결정 + 한 줄 쓰기, 20개 넘으면 하나 버림 |
 | `ReplyStream` | 스트리밍 중 지금까지의 대사 (`partial`). 대사 글 그대로, 옛 형식 JSON이면 `"reply"` 값 |
