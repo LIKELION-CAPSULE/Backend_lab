@@ -54,6 +54,14 @@ public class CharacterContentRepository {
                 .optional();
     }
 
+    /** 이 콘텐츠 폴더(code)에서 불러온 profile.yml 본문의 sha256. 안 들어갔거나 해시 도입 전 · 실험실 저장이면 빈 값 */
+    public Optional<String> hashOf(String code) {
+        return jdbc.sql("SELECT content_hash FROM character_profiles WHERE code = ? AND content_hash IS NOT NULL")
+                .param(code)
+                .query(String.class)
+                .optional();
+    }
+
     /** 실험실에서 마지막으로 고친 때. 파일 값 그대로면 빈 값 */
     public Optional<Instant> labEditedAt(String code) {
         return jdbc.sql("SELECT lab_edited_at FROM character_profiles WHERE code = ? AND lab_edited_at IS NOT NULL")
@@ -154,9 +162,10 @@ public class CharacterContentRepository {
      * 이 캐릭터의 설정을 통째로 바꾼다 (실험실 저장 · 시드). 버전도 c.version()으로
      *
      * @param labEditedAt 실험실 저장이면 그때, 파일에서 불러오면 null
+     * @param contentHash 파일에서 불러오면 그 profile.yml 본문의 sha256, 실험실 저장이면 null (파일과 다르므로)
      */
     @Transactional
-    public void replace(CharacterContent c, Instant labEditedAt) {
+    public void replace(CharacterContent c, Instant labEditedAt, String contentHash) {
         long id = c.characterId();
         // 같은 폴더(code)가 다른 캐릭터에 붙어 있었으면 그것도 지운다 (reseed가 다른 캐릭터로 옮길 때 code UNIQUE 위반 방지)
         jdbc.sql("DELETE FROM character_profiles WHERE character_id = ? OR code = ?")
@@ -167,10 +176,10 @@ public class CharacterContentRepository {
                         INSERT INTO character_profiles
                             (character_id, code, content_version, speaker, bible, rules, safety, expressions,
                              expression_guide, stage_tones, study_style, break_style, lore, episodes, voice,
-                             lab_edited_at)
+                             lab_edited_at, content_hash)
                         VALUES (?, ?, ?, ?, ?, ?, ?, ARRAY(SELECT jsonb_array_elements_text(CAST(? AS jsonb))),
                                 CAST(? AS jsonb), CAST(? AS jsonb), '', '', CAST(? AS jsonb), CAST(? AS jsonb),
-                                CAST(? AS jsonb), ?)""")
+                                CAST(? AS jsonb), ?, ?)""")
                 .params(
                         id,
                         c.code(),
@@ -185,7 +194,8 @@ public class CharacterContentRepository {
                         LlmJson.write(c.lore()),
                         LlmJson.write(c.episodes()),
                         LlmJson.write(c.voice()),
-                        labEditedAt == null ? null : java.sql.Timestamp.from(labEditedAt))
+                        labEditedAt == null ? null : java.sql.Timestamp.from(labEditedAt),
+                        contentHash)
                 .update();
         for (Line l : c.lines()) {
             jdbc.sql("""

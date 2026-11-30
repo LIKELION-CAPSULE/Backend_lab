@@ -232,8 +232,14 @@ class FlowE2ETest {
         assertThat((Object) JsonPath.read(body(older), "$.data.nextCursor")).isNull();
         call(get("/api/mates/1/messages?size=51"), token, null, 400);
         call(get("/api/mates/999/messages"), token, null, 404);
+        // 흐름 카드에 들어간 줄: 사용자 말 · 답장 + 19 반응 대사 2줄 (반응도 대화에 남는다, ADR 0047)
         assertThat(jdbc.queryForObject(
                         "SELECT count(*) FROM chat_messages WHERE connection_id = ? AND recapped_at IS NOT NULL",
+                        Integer.class,
+                        sessionId))
+                .isEqualTo(4);
+        assertThat(jdbc.queryForObject(
+                        "SELECT count(*) FROM chat_messages WHERE connection_id = ? AND reaction IS NOT NULL",
                         Integer.class,
                         sessionId))
                 .isEqualTo(2);
@@ -255,7 +261,8 @@ class FlowE2ETest {
                 "{\"connectedSeconds\":0,\"presentSeconds\":0,\"cameraOnSeconds\":0,\"pipSeconds\":0}",
                 200);
         assertThat((String) JsonPath.read(body(end2), "$.data.closingLine"))
-                .isEqualTo("내일도 늦으면 딸기우유 쏘는 거다. …조심히 가."); // 채린 친밀도 1단계 CLOSING은 한 줄이라 다시 그 줄
+                // 채린 1단계 CLOSING 3줄을 사용자 단위로 순서대로: 두 번째 연결은 둘째 줄 (ADR 0047)
+                .isEqualTo("열쇠 갖다주러 간다. …내일 또 늦으면 안 기다려. 진짜로.");
 
         // 21~22 갱신 (만료된 액세스 토큰이 헤더에 붙어 있어도 됨, 옛 리프레시는 401) → 로그아웃
         MvcResult refreshed = mvc.perform(post("/api/auth/refresh")

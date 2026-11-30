@@ -57,6 +57,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
@@ -92,6 +93,16 @@ public class DialogueService {
     private static final Logger log = LoggerFactory.getLogger(DialogueService.class);
 
     private static final ExecutorService LLM_THREADS = Executors.newVirtualThreadPerTaskExecutor();
+
+    /** 기억 정리(비동기) 동시 실행 상한 · 마감 · 사용자별 차례 (ADR 0047) */
+    private static final java.util.concurrent.Semaphore MEMORY_SLOTS = new java.util.concurrent.Semaphore(8);
+
+    private static final Duration MEMORY_BUDGET = Duration.ofSeconds(20);
+    // 사용자별 차례. synchronized가 아니라 ReentrantLock: 가상 스레드에서 synchronized 안의 HTTP · DB 대기는 캐리어를 붙잡아
+    // 같은 스케줄러의 답장까지 느려진다 (RuntimeSettings와 같은 이유)
+    // ponytail: 사용자마다 잠금 하나가 남는다 (바이트 수준). 사용자가 수만 명이 되면 Caffeine 같은 만료 맵으로
+    private static final java.util.concurrent.ConcurrentHashMap<Long, java.util.concurrent.locks.ReentrantLock>
+            MEMORY_LOCKS = new java.util.concurrent.ConcurrentHashMap<>();
     /** 세션 카드 머리말 날짜 (예: "11/03 52분") */
     private static final DateTimeFormatter CARD_DATE = DateTimeFormatter.ofPattern("MM/dd");
     /** 고급 모드 1턴 크레딧 (api.md 33 '크레딧 규칙') */
@@ -222,17 +233,16 @@ public class DialogueService {
         // LLM이 마감(llm-budget)을 넘기거나 실패해도 미리 쓴 대사로
         ReactionLine line = null;
         boolean fallback = false;
+        // 반응 대사는 대화에 남긴다 (ADR 0047): 대화방이 없으면 만든다 (첫 접속의 말 걸기)
+        Conversation conv = conversation(userId, characterId);
         if (reactionWriter.usesLlm(trigger)) {
-            // 상태 변화는 LLM: 관계 단계 + 지난 세션 흐름 + 이번 세션 최근 대화를 같이 넣는다
+            // 상태 변화는 LLM: 관계 단계 + 지난 세션 흐름 + 이번 세션 최근 대화(앞 반응 대사 포함)를 같이 넣는다
             CharacterInfo character = character(characterId);
             String nickname = nickname(userId);
-            Optional<Conversation> conv = conversations.findByUserIdAndCharacterId(userId, characterId);
-            String summary = conv.map(c -> recaps(c.getId())).orElse(null);
-            List<ChatLine> recent = conv.map(c -> PromptVars.tail(
-                            promptLines(
-                                    userId, messages.findByConversationIdAndSessionIdOrderById(c.getId(), sessionId)),
-                            props.current().reactionContextLines()))
-                    .orElse(List.of());
+            String summary = recaps(conv.getId());
+            // 이번 연결 대화 전부를 넘긴다: 창(reaction-context-lines)은 ReactionWriter가 자른다 (연결 처음부터인지 알아야 해서)
+            List<ChatLine> recent =
+                    promptLines(userId, messages.findByConversationIdAndSessionIdOrderById(conv.getId(), sessionId));
             LlmContext ctx = LlmContext.app(userId, sessionId, deadline());
             Optional<ReactionLine> generated = withinBudget(() -> reactionWriter.generate(
                     character, trigger, intensity, stage, nickname, summary, recent, Map.of(), ctx));
@@ -252,6 +262,13 @@ public class DialogueService {
             // TODO(judgment): J-12 ② LLM이 실패한 대체 대사의 감정. 지금은 없음(동작 없음), 추천은 그 대사 칸의 표정
             if (fallback) line = new ReactionLine(line.content(), null);
         }
+        saveReaction(
+                conv.getId(),
+                sessionId,
+                requestId,
+                FixedLines.key(trigger, intensity),
+                fixedLines.situation(characterId, trigger, intensity, Map.of()),
+                line);
         // 명세 19: 모션·표정은 대사의 감정으로 고른다 (trigger 기준 '알아채는' 동작은 18이 줌)
         // TODO(judgment): J-04 ④ 강도를 동작에도 쓸지. 지금은 대사(고정 대사 칸 · LLM 입력)에만
         // 감정 후보는 캐릭터 표정 목록(character_profiles.expressions): 답의 표정 줄, 없거나 목록 밖이면 null (ADR 0044).
@@ -272,6 +289,31 @@ public class DialogueService {
                         voice.audio())),
                 voice.charged(),
                 voice.credits());
+    }
+
+    /**
+     * 19 반응 대사를 대화에 남긴다 (ADR 0047): 다음 답장 · 반응 · 흐름 카드가 메이트가 방금 한 말을 안다 (32 목록에는 안 나감).
+     * 숨긴 칸은 그때 일어난 일(상황 줄, 프롬프트에서 사용자 차례가 됨) + 답장과 같은 모양(표정 · 지문 줄).
+     * 같은 requestId가 다시 오면(재전송) 처음 것을 둔다
+     */
+    private void saveReaction(
+            long conversationId, long sessionId, UUID requestId, String reaction, String situation, ReactionLine line) {
+        List<String> aside = new ArrayList<>();
+        aside.add(MateScene.SITUATION + situation.replace("\n", " "));
+        if (line.emotion() != null) aside.add("표정: " + line.emotion());
+        if (line.narration() != null) aside.add("지문: " + line.narration());
+        try {
+            tx.execute(s -> messages.save(ChatMessage.reaction(
+                    conversationId,
+                    sessionId,
+                    requestId,
+                    reaction,
+                    line.content(),
+                    String.join("\n", aside),
+                    Instant.now(clock))));
+        } catch (DataIntegrityViolationException e) {
+            log.debug("반응 대사 재전송(requestId {}): 처음 저장한 것을 둠", requestId);
+        }
     }
 
     private record ReactionVoice(String audio, int charged, Credits credits) {}
@@ -316,7 +358,7 @@ public class DialogueService {
     /**
      * 받아 둔 메시지 (명세 20 · 28): 검증 · 재전송 확인 · 사용자 말 저장 · 속도 제한까지 끝난 상태.
      * answered가 있으면 이미 답한 재전송, inFlightSince가 있으면 같은 requestId가 처리 중.
-     * voice는 이번 턴에 음성을 보낼지 (28만, {@link #withVoice})
+     * voice는 이번 턴에 음성을 보낼지 (28만, {@link #withVoice}). credits는 accept가 잔액을 읽었으면 그 값 (고급 모드), 아니면 null
      */
     public record Accepted(
             SessionInfo session,
@@ -324,7 +366,8 @@ public class DialogueService {
             MessageRequest request,
             MessageResponse answered,
             Instant inFlightSince,
-            boolean voice) {
+            boolean voice,
+            Credits credits) {
 
         public Accepted(
                 SessionInfo session,
@@ -332,7 +375,7 @@ public class DialogueService {
                 MessageRequest request,
                 MessageResponse answered,
                 Instant inFlightSince) {
-            this(session, conversation, request, answered, inFlightSince, false);
+            this(session, conversation, request, answered, inFlightSince, false, null);
         }
 
         /** 새로 답할 요청인지 (재전송 · 처리 중 대기가 아님) */
@@ -350,9 +393,10 @@ public class DialogueService {
         long userId = a.session().userId();
         if (!voices.enabled(userId)) return a;
         int cost = VOICE_COST + (a.request().modeOrBasic() == ChatMode.ADVANCED ? ADVANCED_COST : 0);
-        Credits credits = tx.execute(s -> creditQuery.current(userId));
+        // 고급 모드는 accept가 방금 읽은 잔액을 다시 쓴다 (같은 요청 안에서 두 번 읽지 않는다)
+        Credits credits = a.credits() != null ? a.credits() : tx.execute(s -> creditQuery.current(userId));
         if (credits.todayRemaining() < cost) return a;
-        return new Accepted(a.session(), a.conversation(), a.request(), null, null, true);
+        return new Accepted(a.session(), a.conversation(), a.request(), null, null, true, credits);
     }
 
     /** 이 턴의 음성 스트림 (withVoice가 켠 요청만). 받은 음성 조각을 sink로 (false를 돌려주면 음성을 멈춤) */
@@ -395,8 +439,9 @@ public class DialogueService {
         }
         // 고급 모드는 LLM 전에 잔액을 본다 (명세 20 '대화 모드 · 크레딧'). 모자라면 아무것도 저장하지 않고 409.
         // 크레딧 조회는 지난 출석분 소멸을 쓰므로 쓰기 트랜잭션 안에서 (CreditQuery.current)
+        Credits credits = null;
         if (request.modeOrBasic() == ChatMode.ADVANCED) {
-            Credits credits = tx.execute(s -> creditQuery.current(userId));
+            credits = tx.execute(s -> creditQuery.current(userId));
             if (credits.todayRemaining() < ADVANCED_COST) {
                 throw new ApiException(DialogueErrorCode.CREDIT_INSUFFICIENT, Map.of("credits", credits));
             }
@@ -423,7 +468,7 @@ public class DialogueService {
             messages.deleteQuestion(conversation.getId(), request.requestId());
             throw new ApiException(CommonErrorCode.TOO_MANY_REQUESTS);
         }
-        return new Accepted(session, conversation, request, null, null);
+        return new Accepted(session, conversation, request, null, null, false, credits);
     }
 
     /**
@@ -467,16 +512,17 @@ public class DialogueService {
         ChatMode mode = request.modeOrBasic();
         // 말투 · 장면 단계는 친밀도(1~5, 함께한 시간). 옛 호감도 단계는 쓰지 않는다 (I-1, ADR 0039)
         int stage = relationQuery.stage(userId, characterId);
+        List<ChatInput.Note> notes = memoryKeeper.notes(userId, characterId); // 기억은 한 번만 읽는다 (facts는 같은 행)
         ChatInput input = new ChatInput(
                 character,
                 nickname(userId),
                 stage,
                 recaps(conversation.getId()),
-                memoryKeeper.facts(userId, characterId),
+                notes.stream().map(ChatInput.Note::content).toList(),
                 history,
                 request.content(),
                 Map.of(),
-                memoryKeeper.notes(userId, characterId),
+                notes,
                 episodes.forConnection(sessionId, userId, characterId, stage)); // 연결마다 고정 (다음 접속에서 바뀜)
         // 안전 (명세 20 '안전'): LLM에 넘기기 전에 판정. 위반이면 LLM을 부르지 않고 정해진 거절 대사
         Optional<String> violation = safety.violation(request.content());
@@ -613,14 +659,34 @@ public class DialogueService {
             }
             throw new ApiException(DialogueErrorCode.CONNECTION_ENDED);
         }
-        // 기억 ①: 답장을 저장한 뒤 이번 사용자 말에서 기억할 것을 정리한다 (답장을 늦추지 않게 따로, 마감 없음)
-        Runnable remember = () -> memoryKeeper.afterTurn(
-                character,
-                userId,
-                requestId,
-                request.content(),
-                PromptVars.tail(history, props.current().signalContextLines()),
-                LlmContext.app(userId, sessionId, null));
+        // 기억 ①: 답장을 저장한 뒤 이번 사용자 말에서 기억할 것을 정리한다 (답장을 늦추지 않게 따로).
+        // 마감 20초 · 동시에 8개까지 · 같은 사용자는 차례로 (ADR 0047): 공급자가 느릴 때 턴마다 3분짜리 스레드가 쌓였고,
+        // 같은 사용자의 연속 턴이 같이 돌면 둘 다 같은 사실을 ADD 했다. 자리가 없으면 이번 턴은 기억하지 않을 뿐이다
+        Runnable remember = () -> {
+            // 사용자 차례를 먼저 기다리고(자리를 잡은 채 기다리지 않게), 자리가 없으면 이번 턴은 기억하지 않는다
+            java.util.concurrent.locks.ReentrantLock mine =
+                    MEMORY_LOCKS.computeIfAbsent(userId, k -> new java.util.concurrent.locks.ReentrantLock());
+            mine.lock();
+            try {
+                if (!MEMORY_SLOTS.tryAcquire()) {
+                    log.warn("기억 정리 자리가 없어 이번 턴은 기억하지 않음 (사용자 {})", userId);
+                    return;
+                }
+                try {
+                    memoryKeeper.afterTurn(
+                            character,
+                            userId,
+                            requestId,
+                            request.content(),
+                            PromptVars.tail(history, props.current().signalContextLines()),
+                            LlmContext.app(userId, sessionId, Instant.now(clock).plus(MEMORY_BUDGET)));
+                } finally {
+                    MEMORY_SLOTS.release();
+                }
+            } finally {
+                mine.unlock();
+            }
+        };
         if (!props.current().memoryEnabled() || violation.isPresent()) return response; // 위반한 말은 기억하지 않는다
         // "ㅇㅇ" · "ㅋㅋ"처럼 자음 · 말줄임뿐인 말에는 기억할 게 없어 기억 정리(LLM 1~3번)를 부르지 않는다.
         // 대체 대사 턴은 돌린다: 사용자 말의 사실은 답장 LLM이 실패한 것과 상관없다. 심심하다는 말도 돌린다("심심해서 기타 배워")
@@ -788,7 +854,10 @@ public class DialogueService {
 
         // 가린 답장 · 안전 위반 턴은 카드에도 넣지 않는다 (2026-11-23). 카드에 넣었다는 표시(pendingIds)는 같이 한다
         List<ChatLine> cardLines = promptLines(closing.userId(), pending);
-        CompletableFuture<String> recap = cardLines.isEmpty()
+        // 사용자가 한 마디도 안 한 연결(말 걸기만 받고 끝)은 카드를 쓰지 않는다: 반응 대사도 대화에 남아서(ADR 0047) 조용한 연결마다
+        // 카드가 생기면 진짜 대화 카드가 recap-max 2장에서 밀려난다. 그 줄들은 카드에 넣은 것으로 표시만 한다
+        boolean spoke = cardLines.stream().anyMatch(l -> USER.equals(l.sender()));
+        CompletableFuture<String> recap = cardLines.isEmpty() || !spoke
                 ? null
                 : start(() -> closingWriter.recap(
                         character,

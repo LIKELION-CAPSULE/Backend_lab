@@ -11,7 +11,10 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -29,12 +32,13 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * classpath:characters/<code>/의 처음 값(profile.yml)을 DB 캐릭터 설정으로 불러온다 (ADR 0022 결정 15).
- * 시작할 때 DB에 그 캐릭터 설정(code)이 없으면 넣고, 있으면 버전을 본다: profile.yml의 version이 DB의 content_version보다
- * 높으면 파일로 다시 불러오고, 같거나 낮으면 그대로 둔다. 실험실 저장은 버전을 바꾸지 않으므로 문구를 git에서 고쳤으면 version을
- * 올려야 공용 DB · 개발 서버에 들어간다. 단 실험실에서 고친 설정(lab_edited_at)은 버전이 높아도 덮지 않는다: 실험실이
- * "파일에 새 버전"을 띄우고, 사람이 [파일 값으로 바꾸기](reseed)를 눌러야 들어간다.
+ * 시작할 때 profile.yml 본문의 sha256을 DB의 content_hash와 견준다: 같으면 그대로 두고, 다르거나(파일을 고침) DB에 없으면
+ * (처음 · 해시 도입 전 · 실험실 저장) 파일로 다시 불러온다. version은 정보용으로 저장 · 로그만 하고 견주지 않는다
+ * (사람이 안 올려도 들어간다). 실험실에서 고친 설정(lab_edited_at)은 실험실이 켜져 있으면(capsule.llm.lab.enabled) 덮지 않는다:
+ * 실험실이 "파일에 새 버전"을 띄우고, 사람이 [파일 값으로 바꾸기](reseed)를 눌러야 들어간다. 실험실이 꺼진 운영에서는 git이
+ * 원본이라 실험실 수정본도 파일로 덮는다.
  * 붙을 characters 행(content 모듈)은 profile.yml의 characterName으로 찾는다 (id는 DB마다 다르다). 없으면 건너뛴다.
- * 버전과 상관없이 다시 불러오려면 실험실 reseed. 파일이 깨졌거나 DB가 준비되지 않았어도 앱은 뜬다: 그 캐릭터만 건너뛰고(설정이 없으면 SIMPLE로 답함) 로그를 남긴다.
+ * 해시와 상관없이 다시 불러오려면 실험실 reseed. 파일이 깨졌거나 DB가 준비되지 않았어도 앱은 뜬다: 그 캐릭터만 건너뛰고(설정이 없으면 SIMPLE로 답함) 로그를 남긴다.
  */
 @Component
 @RequiredArgsConstructor
@@ -69,6 +73,7 @@ public class CharacterContentSeeder implements ApplicationRunner {
 
     private final CharacterContentRepository contents;
     private final CharacterQuery characters;
+    private final LlmProperties llm;
 
     @Override
     public void run(ApplicationArguments args) throws IOException {
@@ -84,23 +89,21 @@ public class CharacterContentSeeder implements ApplicationRunner {
     }
 
     /**
-     * @return 불러온 캐릭터 id. DB 버전이 파일 버전 이상이거나(overwrite가 아닐 때) 붙을 캐릭터 행이 없으면 빈 값.
-     * overwrite(실험실 reseed)면 버전과 상관없이 git 값으로 덮는다.
+     * @return 불러온 캐릭터 id. 파일 해시가 DB와 같거나(overwrite가 아닐 때), 실험실이 켜진 채 실험실에서 고쳤거나, 붙을 캐릭터 행이
+     * 없으면 빈 값. overwrite(실험실 reseed)면 해시와 상관없이 git 값으로 덮는다.
      */
     public Optional<Long> seed(String code, boolean overwrite) {
         ProfileFile p = profile(code);
         int fileVersion = p.version() == null ? 0 : p.version();
-        Optional<Integer> dbVersion = contents.versionOf(code);
-        if (!overwrite && dbVersion.isPresent() && dbVersion.get() >= fileVersion) {
-            log.info("캐릭터 설정 {}은 그대로 둠 (DB 버전 {} ≥ 파일 버전 {})", code, dbVersion.get(), fileVersion);
+        String fileHash = sha256(bytes("characters/" + code + "/profile.yml"));
+        Optional<String> dbHash = contents.hashOf(code);
+        if (!overwrite && dbHash.isPresent() && dbHash.get().equals(fileHash)) {
+            log.info("캐릭터 설정 {}은 그대로 둠 (파일이 바뀌지 않음, 버전 {})", code, fileVersion);
             return Optional.empty();
         }
-        if (!overwrite && dbVersion.isPresent() && contents.labEditedAt(code).isPresent()) {
-            log.warn(
-                    "캐릭터 설정 {}은 실험실에서 고쳐서 그대로 둠 (DB 버전 {} < 파일 버전 {}, 실험실 [파일 값으로 바꾸기]로 들어감)",
-                    code,
-                    dbVersion.get(),
-                    fileVersion);
+        boolean labEdited = contents.labEditedAt(code).isPresent();
+        if (!overwrite && labEdited && llm.lab().enabled()) {
+            log.warn("캐릭터 설정 {}은 실험실에서 고쳐서 그대로 둠 (파일이 바뀜, 실험실 [파일 값으로 바꾸기]로 들어감)", code);
             return Optional.empty();
         }
         if (p.characterName() == null || p.characterName().isBlank())
@@ -120,10 +123,11 @@ public class CharacterContentSeeder implements ApplicationRunner {
             log.warn("캐릭터 {}에 다른 설정({})이 이미 있어 {}을 불러오지 않음 (덮으려면 실험실 reseed)", id.get(), attached.get(), code);
             return Optional.empty();
         }
-        contents.replace(build(code, p, id.get()), null);
+        contents.replace(build(code, p, id.get()), null, fileHash);
         if (overwrite) log.info("캐릭터 설정을 파일로 덮음 (reseed): {} 버전 {} → 캐릭터 {}", code, fileVersion, id.get());
-        else if (dbVersion.isPresent())
-            log.info("캐릭터 설정을 새 버전으로 다시 불러옴: {} 버전 {} → {} (캐릭터 {})", code, dbVersion.get(), fileVersion, id.get());
+        else if (labEdited)
+            log.info("캐릭터 설정의 실험실 수정본을 파일로 덮음 (실험실 꺼짐): {} 버전 {} → 캐릭터 {}", code, fileVersion, id.get());
+        else if (dbHash.isPresent()) log.info("캐릭터 설정을 바뀐 파일로 다시 불러옴: {} 버전 {} → 캐릭터 {}", code, fileVersion, id.get());
         else log.info("캐릭터 설정을 불러옴: {} 버전 {} → 캐릭터 {}", code, fileVersion, id.get());
         return id;
     }
@@ -180,11 +184,24 @@ public class CharacterContentSeeder implements ApplicationRunner {
 
     /** classpath 텍스트 파일 (PromptSeeder도 씀) */
     public static String read(String path) {
+        return new String(bytes(path), StandardCharsets.UTF_8);
+    }
+
+    /** classpath 파일 바이트 그대로 (해시용. .gitattributes가 LF를 강제해 OS마다 같다) */
+    private static byte[] bytes(String path) {
         try (InputStream in = CharacterContentSeeder.class.getClassLoader().getResourceAsStream(path)) {
             if (in == null) throw new IllegalStateException("리소스 없음: " + path);
-            return new String(in.readAllBytes(), StandardCharsets.UTF_8);
+            return in.readAllBytes();
         } catch (IOException e) {
             throw new UncheckedIOException(e);
+        }
+    }
+
+    private static String sha256(byte[] bytes) {
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
         }
     }
 

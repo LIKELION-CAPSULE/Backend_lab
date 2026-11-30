@@ -60,7 +60,8 @@ public class ChatRoomService {
     public boolean hasConversation(long userId, long mateId) {
         return conversations
                 .findByUserIdAndCharacterId(userId, mateId)
-                .map(c -> messages.existsByConversationIdAndSenderAndHiddenAtIsNull(c.getId(), ChatMessage.CHARACTER))
+                .map(c -> messages.existsByConversationIdAndSenderAndHiddenAtIsNullAndReactionIsNull(
+                        c.getId(), ChatMessage.CHARACTER))
                 .orElse(false);
     }
 

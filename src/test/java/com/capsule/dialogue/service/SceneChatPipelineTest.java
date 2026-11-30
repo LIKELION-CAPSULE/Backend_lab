@@ -6,11 +6,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.capsule.dialogue.client.Llm;
 import com.capsule.dialogue.client.LlmJson;
 import com.capsule.dialogue.config.CharacterContentSeeder;
-import com.capsule.dialogue.domain.ChatMessage;
 import com.capsule.dialogue.dto.CharacterContent;
-import com.capsule.dialogue.dto.ChatLine;
 import java.util.List;
-import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 /** 답장 · 반응이 같이 쓰는 도우미: 고정 블록 변수, 반응 예시 · 카드, 말버릇, 답 글 꺼내기 (DB 없이, 채린 처음 값으로) */
@@ -28,22 +25,36 @@ class SceneChatPipelineTest {
     }
 
     @Test
-    void reactionExamplesAreOnlyThisSituationsLines() {
-        // 강도 칸(AWAY_3)이 없으면 기본 칸(AWAY)
-        assertThat(ReactionWriter.examples(CHAERIN, "AWAY", 3, 1, "민수")).containsExactly("어디 가?", "말도 없이 가네. 뭐, 다녀와.");
-        String card = ReactionWriter.card(CHAERIN, "민수", null, List.of(), CHAERIN.toneFor(1), List.of("어디 가?"), null);
-        assertThat(card).contains("- 어디 가?").contains("지금 이 사람과의 사이: 아직 어색한 단계");
+    void reactionCardIsFactsOnly() {
+        // 말투 예시 · 관계 설명 · 피할 말버릇은 없다 (ADR 0047): 관계는 답장과 같은 고정 블록(mate.system)에, 앞 반응 대사는 대화에
+        String card = ReactionWriter.card("민수", null, null);
+        assertThat(card).contains("상대: 민수").contains("한두 문장").contains("방금 일어난 일");
+        assertThat(card)
+                .doesNotContain("<지난 만남")
+                .doesNotContain("오늘:")
+                .doesNotContain("말투 예시")
+                .doesNotContain("피할 것");
+        assertThat(ReactionWriter.card("민수", "지난번엔 과제 얘기", null)).contains("<지난 만남들 (최근 것이 아래)>\n지난번엔 과제 얘기");
+        // 말 걸기는 '이번 말' 줄 대신 꺼낼 얘기
+        assertThat(ReactionWriter.card("민수", null, "이번 말: 꺼낼 얘기"))
+                .contains("이번 말: 꺼낼 얘기")
+                .doesNotContain("한두 문장");
     }
 
     @Test
-    void reactionCardIsFactsAndFormatOnly() {
-        String card = ReactionWriter.card(CHAERIN, "민수", null, List.of(), null, List.of(), null);
-        assertThat(card).contains("사용자: 민수").contains("한두 문장");
-        assertThat(card).doesNotContain("<지난 연결 흐름").doesNotContain("오늘:").doesNotContain("말투 예시"); // 없는 재료는 칸도 없음
-        // 말 걸기는 '이번 말' 줄 대신 꺼낼 얘기
-        assertThat(ReactionWriter.card(CHAERIN, "민수", null, List.of(), null, List.of(), "이번 말: 꺼낼 얘기"))
-                .contains("이번 말: 꺼낼 얘기")
-                .doesNotContain("한두 문장");
+    void singleCharacterKeysOnlyMatchWholeWords() {
+        // 한 글자 키는 홀로 선 낱말이거나 조사가 붙었을 때만: '공부' · '집중' · '준비' · '책임'에 걸리지 않는다 (ADR 0047)
+        assertThat(CharacterContent.hit(List.of("공"), "공 날아왔어")).isTrue();
+        assertThat(CharacterContent.hit(List.of("공"), "공이 또 창문에 맞았어")).isTrue();
+        assertThat(CharacterContent.hit(List.of("공"), "공부해야 돼")).isFalse();
+        assertThat(CharacterContent.hit(List.of("집"), "집에 가고 싶다")).isTrue();
+        assertThat(CharacterContent.hit(List.of("집"), "집중이 안 돼")).isFalse();
+        assertThat(CharacterContent.hit(List.of("비"), "비 와?")).isTrue();
+        assertThat(CharacterContent.hit(List.of("비"), "준비 다 했어")).isFalse();
+        assertThat(CharacterContent.hit(List.of("쌤"), "감독 쌤 온다")).isTrue();
+        // 두 글자부터는 전처럼 부분 일치 (공백 · 대소문자 무시)
+        assertThat(CharacterContent.hit(List.of("딸기 우유"), "딸기우유 먹고 싶다")).isTrue();
+        assertThat(CharacterContent.hit(List.of("GPT"), "gpt가 더 낫던데")).isTrue();
     }
 
     @Test
@@ -55,23 +66,6 @@ class SceneChatPipelineTest {
         assertThat(CHAERIN.loreFor("오늘 날씨 좋다", 3)).isEmpty();
         // 실험실에서 keys 없이 저장한 카드도 대화를 깨지 않는다
         assertThat(new CharacterContent.Lore("빈 카드", null, "x").keys()).isEmpty();
-    }
-
-    @Test
-    void habitsAreData() {
-        List<ChatLine> history =
-                List.of(new ChatLine(ChatMessage.USER, "안녕"), new ChatLine(ChatMessage.CHARACTER, "추워 보여서. 착각하지 마."));
-        // 채린의 '한 연결에 한 번' 말버릇: 이번 연결 대사에 이미 있으면 피할 것에
-        assertThat(SceneChatPipeline.avoid(CHAERIN, history)).containsExactly("\"착각하지 마\" 쓰지 않기 (이번 연결에 이미 씀)");
-        assertThat(SceneChatPipeline.avoid(CHAERIN, List.of())).isEmpty();
-        // 첫마디 금지는 규칙을 정해 둔 사본으로: 뒤 쉼표 · 공백까지 뗀다. 낱말 경계만, 떼고 남는 게 없으면 원문
-        CharacterContent noOpening = withHabits(Map.of("흥", CharacterContent.NO_OPENING));
-        assertThat(SceneChatPipeline.avoid(noOpening, List.of())).containsExactly("첫마디에 \"흥\" 쓰지 않기");
-        assertThat(SceneChatPipeline.dropOpening(noOpening, "흥, 왔네")).isEqualTo("왔네");
-        assertThat(SceneChatPipeline.dropOpening(noOpening, "흥… 됐어")).isEqualTo("됐어");
-        assertThat(SceneChatPipeline.dropOpening(noOpening, "흥미롭네, 그거")).isEqualTo("흥미롭네, 그거");
-        assertThat(SceneChatPipeline.dropOpening(noOpening, "왔어? 흥, 나도")).isEqualTo("왔어? 흥, 나도"); // 중간은 그대로
-        assertThat(SceneChatPipeline.dropOpening(noOpening, "흥.")).isEqualTo("흥.");
     }
 
     @Test
@@ -133,24 +127,5 @@ class SceneChatPipelineTest {
 
     static Llm.Result result(String text, String stopReason) {
         return new Llm.Result(text, null, null, 0, stopReason, false);
-    }
-
-    private static CharacterContent withHabits(Map<String, String> habits) {
-        return new CharacterContent(
-                CHAERIN.characterId(),
-                CHAERIN.code(),
-                CHAERIN.version(),
-                CHAERIN.speaker(),
-                CHAERIN.bible(),
-                CHAERIN.rules(),
-                CHAERIN.safety(),
-                CHAERIN.expressions(),
-                CHAERIN.expressionGuide(),
-                CHAERIN.stageTones(),
-                CHAERIN.lines(),
-                CHAERIN.scores(),
-                habits,
-                CHAERIN.lore(),
-                CHAERIN.episodes());
     }
 }

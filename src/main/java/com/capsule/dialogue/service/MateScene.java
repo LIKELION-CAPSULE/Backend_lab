@@ -52,7 +52,7 @@ public final class MateScene {
     public static final String SPOKEN = "말:";
 
     /**
-     * 답 형식 (답장 mate.system · 상태 반응 scene.reaction의 {{format}}): 표정 키 · 대사 위 지문 · 말.
+     * 답 형식 (mate.system의 {{format}}, 답장 · 상태 반응 공통): 표정 키 · 대사 위 지문 · 말.
      * 표정은 언제 쓰는지(expressionGuide)까지 한 줄씩: 이름만 주면 고르는 기준이 없다. 고정 블록이라 캐시는 그대로
      */
     public static String format(CharacterContent c) {
@@ -64,7 +64,7 @@ public final class MateScene {
                 %s 줄로 쓴다.
                 표정: 아래 중 하나 (이름만)
                 %s%s
-                지문: 지금 이 순간 네 쪽을 소설처럼 짧게 서술한다. 동작 · 소리 · 시선 · 속마음. 너와 상대는 각자 자기 자리에서 영상통화로 이어져 있다. 네 생김새 · 표정 · 옷 · 배경은 화면이 보여 주니 쓰지 않는다
+                지문: 지금 이 순간 네 쪽을 소설처럼 짧게 서술한다. 동작 · 소리 · 시선 · 속마음 중 이번에 새로 일어난 것 하나. 앞 답의 지문에 쓴 동작 · 소품을 다시 쓰지 않는다(뺀 이어폰을 또 빼지 않는다). 너와 상대는 각자 자기 자리에서 영상통화로 이어져 있다. 네 생김새 · 표정 · 옷 · 배경은 화면이 보여 주니 쓰지 않는다
                 말: 입으로 하는 말. 메신저처럼 한두 문장, 길어도 세 문장 (따옴표 없이)""".formatted(c.voice().isEmpty() ? "세" : "네", faces, voiceFormat(c.voice()));
     }
 
@@ -85,6 +85,26 @@ public final class MateScene {
     /** 답의 표정 줄 → 화면 표정. 없거나 목록 밖이면 null: 표정을 바꾸지 않는다 (명세 19 · 20, 답장 · 반응 같은 규칙) */
     public static String expression(CharacterContent c, String picked) {
         return picked != null && c.expressions().contains(picked) ? picked : null;
+    }
+
+    /** 19 반응 대사의 숨긴 칸 첫 줄: 그때 일어난 일 (DialogueService.saveReaction). 프롬프트에서는 사용자 차례로 옮긴다 */
+    public static final String SITUATION = "상황: ";
+
+    /** 숨긴 칸의 상황 줄 내용. 반응 대사가 아니면 null */
+    static String situationOf(String aside) {
+        if (aside == null) return null;
+        return aside.lines()
+                .filter(r -> r.startsWith(SITUATION))
+                .map(r -> r.substring(SITUATION.length()).strip())
+                .findFirst()
+                .orElse(null);
+    }
+
+    /** 숨긴 칸에서 상황 줄을 뺀 것. 남는 게 없으면 null */
+    static String withoutSituation(String aside) {
+        if (aside == null) return null;
+        String kept = aside.lines().filter(r -> !r.startsWith(SITUATION)).collect(Collectors.joining("\n"));
+        return kept.isBlank() ? null : kept;
     }
 
     /** 앞 답의 숨긴 칸에서 지문 · 목소리 줄을 뺀 것 (표정 줄만). 남는 게 없으면 null */
@@ -234,13 +254,9 @@ public final class MateScene {
                 : MOODS.get(Math.floorMod(Long.hashCode(connectionId * 31 + 7), MOODS.size()));
     }
 
-    /** 사용자 말에 키워드가 하나라도 있는지. 공백 · 영문 대소문자는 가리지 않는다 (로어북 loreFor와 같은 규칙) */
+    /** 사용자 말에 키워드가 하나라도 있는지 (로어북 loreFor와 같은 규칙: {@link CharacterContent#hit}) */
     public static boolean hit(List<String> keys, String message) {
-        if (message == null || message.isBlank()) return false;
-        String said = message.replaceAll("\\s", "").toLowerCase();
-        return keys.stream()
-                .anyMatch(k ->
-                        !k.isBlank() && said.contains(k.replaceAll("\\s", "").toLowerCase()));
+        return CharacterContent.hit(keys, message);
     }
 
     /** 늘 알고 있는 것: PROFILE을 중요한 것부터 (같으면 최근 것부터) */
@@ -248,12 +264,21 @@ public final class MateScene {
         return byImportance(notes.reversed().stream().filter(n -> CharacterMemory.PROFILE.equals(n.kind())));
     }
 
-    /** 방금 말에 떠오른 기억: 키워드가 걸린 EVENT · THREAD */
+    /** 방금 말에 떠오른 기억: 키워드가 걸린 EVENT · THREAD. 키워드가 없는 기억은 내용의 낱말로 (안 그러면 영영 떠오르지 않는다, ADR 0047) */
     public static List<Note> recalled(List<Note> notes, String message) {
         return byImportance(notes.reversed().stream()
-                        .filter(n -> !CharacterMemory.PROFILE.equals(n.kind()) && hit(n.keys(), message)))
+                        .filter(n -> !CharacterMemory.PROFILE.equals(n.kind())
+                                && hit(n.keys().isEmpty() ? words(n.content()) : n.keys(), message)))
                 .stream()
                 .limit(RECALL_MAX)
+                .toList();
+    }
+
+    /** 기억 내용의 낱말(두 글자 이상). 주어 '사용자'와 날짜는 뺀다 */
+    static List<String> words(String content) {
+        return java.util.Arrays.stream(content.split("[^\\p{L}\\p{N}]+"))
+                .filter(w ->
+                        w.length() >= 2 && !w.startsWith("사용자") && !w.chars().allMatch(Character::isDigit))
                 .toList();
     }
 
@@ -331,11 +356,13 @@ public final class MateScene {
         // 로어북: 상대의 말(바로 앞 말 · 방금 말)에서 찾는다. 고백 뒤에 "장난 아닌데"가 와도 카드가 한 턴 더 남는다.
         // 메이트 자신의 답에서는 찾지 않는다: 자기가 "딸기우유"라고 하면 다음 턴에 그 카드가 다시 들어와 같은 소품을 되풀이했다
         // (2026-11-28 품질 테스트 184턴: 설정 카드가 걸린 78번 중 76번이 자기 앞 답, 상대 말은 2번)
+        // 바로 앞 말 = 마지막 사용자 줄 (답장 · 반응 대사가 그 뒤에 몇 줄 있어도)
         List<CharacterContent.Lore> lore = c.loreFor(
-                PromptVars.tail(history, 2).stream()
+                history.reversed().stream()
                                 .filter(l -> ChatMessage.USER.equals(l.sender()))
                                 .map(ChatLine::content)
-                                .collect(Collectors.joining(" "))
+                                .findFirst()
+                                .orElse("")
                         + " " + said,
                 LORE);
         if (!lore.isEmpty())

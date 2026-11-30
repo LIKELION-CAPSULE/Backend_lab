@@ -119,14 +119,17 @@ class MateSceneTest {
         assertThat(ReplyStream.partial("표정: 기본\n지문: 하품한다.\n말:")).isNull();
         assertThat(ReplyStream.partial("표정: 기본\n지문: 하품한다.\n말: ")).isNull();
         assertThat(ReplyStream.partial("왔네.")).isEqualTo("왔네.");
-        // 다음 턴 프롬프트에는 표정 · 지문 칸까지. 지문은 바로 앞 답에만 (앞 답들의 소품을 되풀이하지 않게)
-        List<ChatLine> two = List.of(
-                user("a"),
-                new ChatLine(ChatMessage.CHARACTER, "응", "표정: 웃음\n지문: 빨대를 문다."),
-                user("b"),
-                new ChatLine(ChatMessage.CHARACTER, "왜", "지문: 하품한다."));
-        List<com.capsule.dialogue.client.Llm.ChatTurn> turns = PromptVars.turns(two, 10);
+        // 다음 턴 프롬프트에는 표정 · 지문 칸까지. 지문은 최근 3개 답에만, 그 앞은 표정 줄만 (오래된 소품을 되풀이하지 않게, ADR 0047)
+        List<ChatLine> four = new java.util.ArrayList<>();
+        four.add(user("a"));
+        four.add(new ChatLine(ChatMessage.CHARACTER, "응", "표정: 웃음\n지문: 빨대를 문다."));
+        for (String s : List.of("b", "c", "d")) {
+            four.add(user(s));
+            four.add(new ChatLine(ChatMessage.CHARACTER, "왜", "지문: 하품한다."));
+        }
+        List<com.capsule.dialogue.client.Llm.ChatTurn> turns = PromptVars.turns(four, 10);
         assertThat(turns.get(1).text()).isEqualTo("표정: 웃음\n말: 응");
+        assertThat(turns.get(3).text()).isEqualTo("지문: 하품한다.\n말: 왜");
         assertThat(turns.getLast().text()).isEqualTo("지문: 하품한다.\n말: 왜");
     }
 
@@ -164,12 +167,13 @@ class MateSceneTest {
         // 말투는 장면을 따른다
         assertThat(CHAERIN.toneFor(1)).contains("아직 어색한 단계");
         assertThat(CHAERIN.at("EP03").toneFor(1)).contains("편한 친구");
-        // 규칙 카드: 그 말이 나왔을 때만 (영문 대소문자 무시), 키가 없는 다음 말에도 한 턴 더 남는다
-        String rule = "AI냐고 묻거나";
-        assertThat(MateScene.card(CHAERIN, input("나 왔어", List.of()), null)).doesNotContain(rule);
-        assertThat(MateScene.card(CHAERIN, input("너 ai야?", one), null)).contains(rule, "AI라는 것까지만");
-        List<ChatLine> confessed = List.of(user("나 너 좋아하는 것 같아"), mate("뭐래."));
-        assertThat(MateScene.card(CHAERIN, input("장난 아닌데", confessed), null)).contains("고백하거나");
+        // 그 상황에서 하는 식(AI 질문 · 고백)은 카드가 아니라 늘 들어가는 규칙 (ADR 0047): 키워드로는 "너 혹시 AI 아니야?"를 놓쳤다
+        String rules = MateScene.systemVars(CHAERIN, 1).get("rules");
+        assertThat(rules).contains("AI냐고 물으면", "AI라는 것까지만", "고백하거나 연애 쪽으로", "연락처 · 주소 교환은 하지 않는다");
+        assertThat(MateScene.card(CHAERIN, input("너 혹시 ai 아니야?", one), null)).doesNotContain("AI냐고");
+        // 설정 카드는 그대로 키워드로, 키가 없는 다음 말에도 한 턴 더 남는다
+        List<ChatLine> asked = List.of(user("딸기우유 좋아해?"), mate("…응."));
+        assertThat(MateScene.card(CHAERIN, input("그렇구나", asked), null)).contains("최애 음료");
         // 카드는 소재만: 답 길이 · 피할 것 같은 지시는 넣지 않는다 (2026-11-29)
         assertThat(MateScene.card(CHAERIN, input("나 왔어", List.of()), 7L))
                 .doesNotContain("이번 답")
@@ -184,6 +188,102 @@ class MateSceneTest {
     void stripsStageDirections() {
         assertThat(MateScene.spoken("*펜을 돌리며* 뭐래. (한숨) 됐어.")).isEqualTo("뭐래. 됐어.");
         assertThat(MateScene.spoken("*끄덕*")).isEqualTo("*끄덕*");
+    }
+
+    @Test
+    void historyStartsWithAUserTurnEvenWhenTheMateSpokeFirst() {
+        // 말 걸기(19 IDLE)가 대화의 첫 줄이면 "(연결됨)" 사용자 차례를 앞에 둔다: 메이트가 자기가 건 말을 안다 (ADR 0047)
+        List<ChatLine> history = List.of(
+                new ChatLine(ChatMessage.CHARACTER, "창틀에 축구공 또 맞았어.", "표정: 삐짐"),
+                new ChatLine(ChatMessage.USER, "9번이 누군데?"),
+                new ChatLine(ChatMessage.CHARACTER, "축구부 주장.", "표정: 집중\n지문: 창밖을 본다."),
+                new ChatLine(ChatMessage.USER, "ㅇㅇ"),
+                new ChatLine(ChatMessage.CHARACTER, "뭐야 그 반응은.", "표정: 삐짐\n지문: 펜을 돌린다."));
+        List<com.capsule.dialogue.client.Llm.ChatTurn> turns = PromptVars.turns(history, 10);
+        assertThat(turns).hasSize(6);
+        assertThat(turns.get(0).role()).isEqualTo("user");
+        assertThat(turns.get(0).text()).isEqualTo(PromptVars.CONNECTED);
+        assertThat(turns.get(1).text()).startsWith("표정: 삐짐\n말: 창틀에");
+        // 지문은 최근 3개 메이트 답에만 남는다
+        assertThat(turns.get(3).text()).isEqualTo("표정: 집중\n지문: 창밖을 본다.\n말: 축구부 주장.");
+        // 캐시 지점은 끝에서 네 번째 메이트 턴 (최근 셋은 지문이 들어가 다음 턴에 달라질 수 있다). 메이트 턴이 그보다 적으면 없음
+        PromptVars.cacheHistory(turns);
+        assertThat(turns).noneMatch(com.capsule.dialogue.client.Llm.ChatTurn::cache);
+        List<ChatLine> longer = new java.util.ArrayList<>(history);
+        for (int i = 0; i < 3; i++) {
+            longer.add(new ChatLine(ChatMessage.USER, "말 " + i));
+            longer.add(new ChatLine(ChatMessage.CHARACTER, "답 " + i, "표정: 집중\n지문: 펜을 든다."));
+        }
+        List<com.capsule.dialogue.client.Llm.ChatTurn> cached = PromptVars.turns(longer, 30);
+        PromptVars.cacheHistory(cached);
+        assertThat(cached.stream()
+                        .filter(com.capsule.dialogue.client.Llm.ChatTurn::cache)
+                        .toList())
+                .singleElement()
+                .extracting(t -> t.text())
+                .isEqualTo("표정: 삐짐\n말: 뭐야 그 반응은."); // 끝에서 네 번째 메이트 턴, 지문 없음
+    }
+
+    @Test
+    void reactionLinesCarryWhatHappenedAsAUserTurn() {
+        // 19 반응 대사의 숨긴 칸 첫 줄 "상황: …"은 반응을 만들 때처럼 "(방금 일어난 일: …)" 사용자 차례로 앞에 놓인다
+        List<ChatLine> history = List.of(
+                new ChatLine(ChatMessage.USER, "잠깐만"),
+                new ChatLine(ChatMessage.CHARACTER, "어디 가?", "상황: 자리를 비웠다\n표정: 삐짐"),
+                new ChatLine(ChatMessage.CHARACTER, "왔네.", "상황: 돌아왔다\n표정: 집중\n지문: 고개를 든다."),
+                new ChatLine(ChatMessage.USER, "화장실 갔다 옴"));
+        List<com.capsule.dialogue.client.Llm.ChatTurn> turns = PromptVars.turns(history, 10);
+        assertThat(turns)
+                .extracting(com.capsule.dialogue.client.Llm.ChatTurn::text)
+                .containsExactly(
+                        "잠깐만",
+                        PromptVars.SITUATION_PREFIX + "자리를 비웠다)",
+                        "표정: 삐짐\n말: 어디 가?",
+                        PromptVars.SITUATION_PREFIX + "돌아왔다)",
+                        "표정: 집중\n지문: 고개를 든다.\n말: 왔네.",
+                        "화장실 갔다 옴");
+        // 말 걸기가 첫 줄이면 "(연결됨)" 대신 상황 차례가 앞에 선다
+        List<com.capsule.dialogue.client.Llm.ChatTurn> first =
+                PromptVars.turns(List.of(new ChatLine(ChatMessage.CHARACTER, "졸아?", "상황: 한동안 조용하다")), 10);
+        assertThat(first)
+                .extracting(com.capsule.dialogue.client.Llm.ChatTurn::text)
+                .containsExactly(PromptVars.SITUATION_PREFIX + "한동안 조용하다)", "졸아?");
+    }
+
+    @Test
+    void keywordlessMemoriesRecallByTheirWords() {
+        // 키워드 없이 저장된 EVENT는 내용의 낱말로 떠오른다 (ADR 0047). PROFILE은 늘 들어가므로 recalled에 없다
+        List<Note> notes = List.of(
+                new Note("EVENT", "사용자는 11/30 면접 봄", List.of(), 2), new Note("PROFILE", "사용자는 디자이너", List.of(), 3));
+        assertThat(MateScene.recalled(notes, "면접 어떻게 됐냐고? 망했어"))
+                .extracting(Note::content)
+                .containsExactly("사용자는 11/30 면접 봄");
+        assertThat(MateScene.recalled(notes, "사용자는 누구야")).isEmpty(); // 주어 · 날짜는 낱말이 아니다
+        assertThat(MateScene.words("사용자는 11/30 면접 봄")).containsExactly("면접");
+    }
+
+    @Test
+    void connectedTurnOnlyWhenTheWholeConnectionFits() {
+        // 창이 밀려 앞이 잘렸으면(대화 중간) 앞쪽 메이트 말을 버린다: 중간에 "(연결됨)"이 끼면 다시 인사한다
+        List<ChatLine> history = new java.util.ArrayList<>();
+        history.add(new ChatLine(ChatMessage.CHARACTER, "졸아?", "표정: 하품"));
+        for (int i = 0; i < 20; i++) {
+            history.add(new ChatLine(ChatMessage.USER, "말 " + i));
+            history.add(new ChatLine(ChatMessage.CHARACTER, "답 " + i, "표정: 집중"));
+        }
+        assertThat(PromptVars.turns(history, 100).get(0).text()).isEqualTo(PromptVars.CONNECTED);
+        List<com.capsule.dialogue.client.Llm.ChatTurn> slid = PromptVars.turns(history, 30);
+        assertThat(slid.get(0).role()).isEqualTo("user");
+        assertThat(slid).noneMatch(t -> t.text().equals(PromptVars.CONNECTED));
+        // 창은 limit/3 줄 단위로만 밀린다: 41줄이면 앞 20줄을 잘라 21줄 (매 턴 한 줄씩 밀리면 캐시 접두사가 매번 달라진다)
+        assertThat(PromptVars.window(history, 30))
+                .hasSize(21)
+                .first()
+                .extracting(ChatLine::content)
+                .isEqualTo("답 9");
+        assertThat(PromptVars.window(history.subList(0, 31), 30)).hasSize(21);
+        assertThat(PromptVars.window(history.subList(0, 40), 30)).hasSize(30);
+        assertThat(PromptVars.window(history.subList(0, 7), 6)).hasSize(5); // 반응 창(6)은 2줄 단위
     }
 
     @Test

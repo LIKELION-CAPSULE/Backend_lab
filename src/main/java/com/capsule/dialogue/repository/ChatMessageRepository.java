@@ -28,7 +28,7 @@ public interface ChatMessageRepository extends JpaRepository<ChatMessage, Long> 
      * 신고로 가린 답장(hidden_at)은 뺀다 (41, 2026-11-23). 그 답장의 사용자 말은 남는다
      */
     @Query("select m from ChatMessage m where m.conversationId = :conversationId and m.id < :beforeId"
-            + " and m.hiddenAt is null"
+            + " and m.hiddenAt is null and m.reaction is null" // 19 반응 대사는 대화방 기록(32)에 안 나간다 (ADR 0047)
             + " and (m.sender = 'CHARACTER' or exists (select 1 from ChatMessage r where r.conversationId = m.conversationId"
             + " and r.requestId = m.requestId and r.sender = 'CHARACTER'))"
             + " order by m.id desc")
@@ -42,9 +42,11 @@ public interface ChatMessageRepository extends JpaRepository<ChatMessage, Long> 
             + " and m.conversationId in (select c.id from Conversation c where c.userId = :userId) order by m.id desc")
     List<ChatMessage> findMyReplies(long userId, UUID requestId);
 
-    /** 31 hasConversation: 답장까지 받은 대화가 하나라도 있는지 */
-    /** 31 hasConversation: 가리지 않은 답장이 있는지 (47 대화 초기화 뒤에는 false, 2026-11-24) */
-    boolean existsByConversationIdAndSenderAndHiddenAtIsNull(long conversationId, String sender);
+    /**
+     * 31 hasConversation: 가리지 않은 답장이 있는지 (47 대화 초기화 뒤에는 false, 2026-11-24).
+     * 19 반응 대사는 세지 않는다: 32에 안 나오는 줄만 있는데 "이전 대화 있음"이면 프론트가 빈 기록을 불러온다 (ADR 0047)
+     */
+    boolean existsByConversationIdAndSenderAndHiddenAtIsNullAndReactionIsNull(long conversationId, String sender);
 
     /**
      * 47 대화 초기화: 이 대화방 메시지를 전부 가린다(지우지 않음, 41 신고와 같은 hidden_at). 카드에 아직 안 넣은 것도

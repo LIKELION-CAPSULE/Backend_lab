@@ -64,12 +64,13 @@ public class SceneChatPipeline implements ChatPipeline {
         PromptVersion system = prompts.resolve(PromptKey.MATE_SYSTEM, characterId, in.pinnedPrompts());
         DialogueProperties now = props.current(); // 운영 설정: 실험실에서 바꾸면 다음 답장부터
         String card = MateScene.card(c, in, ctx.sessionId());
+        // 고정 블록만 시스템에 (캐시). 상황 카드는 이번 사용자 말 앞에: 시스템 블록 뒤에 두면 매 턴 바뀌어 그 뒤 대화가 캐시되지 않았다 (ADR 0047)
         List<Llm.SystemBlock> blocks = List.of(
-                new Llm.SystemBlock(PromptService.render(system.getBody(), MateScene.systemVars(c, in.stage())), true),
-                new Llm.SystemBlock(card, false));
+                new Llm.SystemBlock(PromptService.render(system.getBody(), MateScene.systemVars(c, in.stage())), true));
         List<Llm.ChatTurn> messages =
                 new ArrayList<>(PromptVars.turns(in.history(), Math.max(MateScene.HISTORY, now.historyLines())));
-        messages.add(new Llm.ChatTurn("user", in.userMessage()));
+        PromptVars.cacheHistory(messages);
+        messages.add(new Llm.ChatTurn("user", card + "\n\n" + in.userMessage()));
         Llm.Result r =
                 llm.complete(LlmPurpose.CHAT, blocks, messages, ctx.withPrompts(List.of(system.getId())), onText);
 
@@ -139,31 +140,6 @@ public class SceneChatPipeline implements ChatPipeline {
                 .filter(l -> ChatMessage.USER.equals(l.sender()))
                 .count();
     }
-
-    /**
-     * 첫마디 금지(NO_OPENING) 말로 시작하면 그 말과 뒤의 쉼표 · 공백을 뗀다 ("흥, 왔네" → "왔네").
-     * '피할 것' 부탁만으로는 상태 반응(haiku)이 12번 중 5번 "흥,"으로 시작했다 (2026-11-06 품질 테스트).
-     * 낱말 경계만: "흥미롭네"는 그대로. 떼고 남는 게 없으면 원문
-     */
-    public static String dropOpening(CharacterContent c, String line) {
-        String out = line;
-        for (Map.Entry<String, String> h : c.habits().entrySet()) {
-            if (!CharacterContent.NO_OPENING.equals(h.getValue())) continue;
-            out = out.replaceFirst("^\\s*" + Pattern.quote(h.getKey()) + "(?=[\\s,.…!?~]|$)[\\s,.…!?~]*", "");
-        }
-        return out.isBlank() ? line : out;
-    }
-
-    /** 말버릇 규칙: 첫마디 금지는 늘, 연결에 한 번(ONCE_PER_SESSION)은 이번 연결 캐릭터 대사에 이미 있으면 */
-    public static List<String> avoid(CharacterContent c, List<ChatLine> history) {
-        List<String> out = new ArrayList<>();
-        c.habits().forEach((phrase, rule) -> {
-            if (CharacterContent.NO_OPENING.equals(rule)) out.add("첫마디에 \"" + phrase + "\" 쓰지 않기");
-            else if (CharacterContent.ONCE_PER_SESSION.equals(rule)
-                    && history.stream()
-                            .anyMatch(l -> ChatMessage.CHARACTER.equals(l.sender())
-                                    && l.content().contains(phrase))) out.add("\"" + phrase + "\" 쓰지 않기 (이번 연결에 이미 씀)");
-        });
-        return out;
-    }
+    // 말버릇 규칙(habits: 첫마디 금지 · 연결에 한 번)은 2026-11-30에 뺐다 (ADR 0047): 답장에서는 쓰지 않았고(제약을 쌓지 않는다),
+    // 반응도 앞 대사가 대화에 남아 모델이 이미 본다. 설정 칸 · 테이블은 다음 정리 때 지운다
 }

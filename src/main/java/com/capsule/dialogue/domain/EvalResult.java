@@ -35,6 +35,12 @@ public class EvalResult {
     private String transcript;
 
     private BigDecimal judgeScore;
+
+    /** 항목 → 점수 JSON ({"일관성": 8, ...}). 없으면 null */
+    @Column(columnDefinition = "jsonb")
+    @ColumnTransformer(write = "?::jsonb")
+    private String judgeScores;
+
     private String judgeNote;
     private Integer humanScore;
     private String humanNote;
@@ -50,6 +56,7 @@ public class EvalResult {
             UUID traceId,
             String transcript,
             BigDecimal judgeScore,
+            String judgeScores,
             String judgeNote,
             int latencyMs,
             BigDecimal costUsd,
@@ -61,6 +68,7 @@ public class EvalResult {
         this.traceId = traceId;
         this.transcript = transcript;
         this.judgeScore = judgeScore;
+        this.judgeScores = judgeScores;
         this.judgeNote = judgeNote;
         this.latencyMs = latencyMs;
         this.costUsd = costUsd;
