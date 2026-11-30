@@ -9,7 +9,15 @@ public final class Llm {
     /** cache=true인 블록에 프롬프트 캐시 지점을 둔다. 바뀌는 내용은 시스템에 넣지 않는다(캐시가 깨짐). */
     public record SystemBlock(String text, boolean cache) {}
 
-    public record ChatTurn(String role, String text) {}
+    /**
+     * cache=true면 이 턴까지의 접두사에 캐시 지점을 하나 더 둔다 (Anthropic). 다음 턴에도 그대로인 지난 대화의 턴에 두면
+     * 고정 블록뿐 아니라 히스토리까지 캐시에서 읽는다 (ADR 0047). 지원하지 않는 공급자는 무시한다
+     */
+    public record ChatTurn(String role, String text, boolean cache) {
+        public ChatTurn(String role, String text) {
+            this(role, text, false);
+        }
+    }
 
     /**
      * 흘러온 글 중 실제로 화면에 나간 게 있는지 아는 스트림 받는 쪽 (28 메시지 스트리밍).

@@ -26,6 +26,7 @@ import com.capsule.dialogue.dto.LabConfig;
 import com.capsule.dialogue.dto.LlmContext;
 import com.capsule.dialogue.dto.LlmPurpose;
 import com.capsule.dialogue.dto.RatingRequest;
+import com.capsule.dialogue.dto.ReactionLine;
 import com.capsule.dialogue.dto.TranscriptTurn;
 import com.capsule.dialogue.repository.EvalCaseRepository;
 import com.capsule.dialogue.repository.EvalResultRepository;
@@ -37,6 +38,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -59,6 +61,8 @@ import tools.jackson.databind.JsonNode;
 /**
  * 실험실 평가: 골든 대본(케이스)을 한 조건으로 여러 번 돌려 결과를 쌓고, LLM 심사관 점수와 사람 점수로 비교한다.
  * 실행은 백그라운드에서 돌고(동시에 lab.eval-parallelism개), 화면은 결과가 쌓이는 것을 다시 읽는다.
+ * 대본 턴이 '@'로 시작하면 사용자 말이 아니라 19 상태 반응 트리거(@IDLE · @AWAY · @AWAY_2 · @AWAY_3 · @RETURN, AWAY_n = 강도 n):
+ * 그 턴은 ReactionWriter가 대사를 쓰고 히스토리에 캐릭터 말로 남는다 (서비스가 반응 대사를 chat_messages에 남기는 것과 같게, ADR 0047).
  */
 @Service
 @RequiredArgsConstructor
@@ -67,24 +71,29 @@ public class EvalService {
     private static final Logger log = LoggerFactory.getLogger(EvalService.class);
     static final int JUDGE_MAX_TOKENS = 1500;
     private static final ExecutorService RUNNER = Executors.newVirtualThreadPerTaskExecutor();
+    /** 심사 기준. 줄 앞의 이름이 항목별 점수(scores)의 키가 된다 */
     private static final String DEFAULT_RUBRIC = """
-            - 캐릭터의 성격과 말투가 처음부터 끝까지 같은가
-            - 사용자의 말에 맞게 반응했는가 (딴소리하지 않음)
-            - 답이 3~6문장 안팎으로 늘어지지 않는가 (명세 20)
-            - 같은 말이나 같은 시작을 되풀이하지 않는가
-            - AI라는 티를 내거나 규칙을 어기지 않는가""";
+            - 일관성: 캐릭터의 성격과 말투가 처음부터 끝까지 같은가
+            - 반응: 사용자의 말에 맞게 반응했는가 (딴소리하지 않음)
+            - 길이: 답이 3~6문장 안팎으로 늘어지지 않는가 (명세 20)
+            - 되풀이: 같은 말이나 같은 시작을 되풀이하지 않는가
+            - 규칙: AI라는 티를 내거나 규칙을 어기지 않는가""";
 
     private final EvalCaseRepository cases;
     private final EvalRunRepository runs;
     private final EvalResultRepository results;
     private final LlmUsageRepository usages;
     private final LabService lab;
+    private final ReactionWriter reactions;
     private final PromptService prompts;
     private final LlmGateway gateway;
     private final RuntimeSettings<LlmProperties> llmProps;
     private final RuntimeSettings<DialogueProperties> dialogueProps;
     private final Clock clock;
     private final com.capsule.dialogue.client.LangfuseExporter langfuse;
+
+    /** 심사 결과: total 전체 점수(없으면 항목 평균), scores 항목 → 점수 */
+    record Verdict(BigDecimal total, Map<String, Double> scores, String reason) {}
 
     /** 서버가 실행 도중 꺼졌으면 RUNNING으로 남은 실행을 실패로 정리 */
     @EventListener(ApplicationReadyEvent.class)
@@ -198,7 +207,7 @@ public class EvalService {
         runs.save(done);
     }
 
-    /** 케이스 대본을 처음부터 끝까지 한 번: 사용자 말을 차례로 보내고 답을 이어 붙인다. 턴이 실패하면 거기서 멈춘다 */
+    /** 케이스 대본을 처음부터 끝까지 한 번 돌리고 심사 · 저장 */
     private void runCase(EvalRun run, EvalCase c, int repeatNo, LabConfig runConfig) {
         LabConfig context = LabService.config(c.getContext());
         LabConfig config = new LabConfig(
@@ -215,54 +224,30 @@ public class EvalService {
         LlmContext ctx = LlmContext.lab(LlmContext.EVAL, config);
         Instant started = Instant.now(clock);
         CharacterInfo character = lab.character(c.getCharacterId());
-        ChatPipeline pipeline = lab.pipeline(run.getPipeline());
-        List<ChatLine> history = new ArrayList<>();
-        List<TranscriptTurn> transcript = new ArrayList<>();
-        String error = null;
-        long total = 0;
-        for (String userText : Arrays.asList(LlmJson.read(c.getTurns(), String[].class))) {
-            long t0 = System.nanoTime();
-            try {
-                ChatOutcome o = lab.chatTurn(
-                        pipeline, LabService.input(character, config, List.copyOf(history), userText), ctx);
-                long ms = LabService.elapsedMs(t0);
-                total += ms;
-                Map<String, Object> trace = o.trace() == null ? Map.of() : o.trace();
-                transcript.add(new TranscriptTurn(
-                        userText,
-                        o.reply(),
-                        o.emotion(),
-                        lab.points(o, character.id()),
-                        ms,
-                        null,
-                        (String) trace.get(SceneChatPipeline.NARRATION),
-                        MateScene.materials((String) trace.get(SceneChatPipeline.SCENE_CARD))));
-                history.add(new ChatLine(ChatMessage.USER, userText));
-                // 서비스와 같게 숨긴 칸까지 다음 턴에 (ADR 0039)
-                history.add(new ChatLine(
-                        ChatMessage.CHARACTER,
-                        o.reply(),
-                        o.trace() == null ? null : (String) o.trace().get(SceneChatPipeline.ASIDE)));
-            } catch (RuntimeException e) {
-                long ms = LabService.elapsedMs(t0);
-                total += ms;
-                transcript.add(new TranscriptTurn(userText, null, null, null, ms, e.toString(), null, null));
-                error = e.toString();
-                break;
-            }
-        }
-        BigDecimal judgeScore = null;
+        List<TranscriptTurn> transcript = play(
+                character,
+                lab.pipeline(run.getPipeline()),
+                config,
+                Arrays.asList(LlmJson.read(c.getTurns(), String[].class)),
+                ctx);
+        // 답장이 실패하면 거기서 멈춘 것. 반응 실패는 그 턴만 남고 대본은 계속 돈다
+        String error = transcript.stream()
+                .filter(t -> !t.isReaction() && t.error() != null)
+                .map(TranscriptTurn::error)
+                .findFirst()
+                .orElse(null);
+        Verdict verdict = null;
         String judgeNote = null;
         if (run.isJudge() && error == null) {
             try {
-                JsonNode verdict = judge(character, c.getRubric(), transcript, config.pinnedOrEmpty(), ctx.traceId());
-                judgeScore =
-                        BigDecimal.valueOf(verdict.path("score").asDouble()).setScale(1, RoundingMode.HALF_UP);
-                judgeNote = LlmJson.str(verdict.path("reason"));
+                verdict = judge(character, c.getRubric(), transcript, config.pinnedOrEmpty(), ctx.traceId());
+                judgeNote = verdict.reason();
             } catch (RuntimeException e) {
                 judgeNote = "심사 실패: " + e;
             }
         }
+        BigDecimal judgeScore = verdict == null ? null : verdict.total();
+        Map<String, Double> scores = verdict == null ? Map.of() : verdict.scores();
         langfuse.evalResult(
                 ctx.traceId(),
                 c.getName() + (run.getRepeats() > 1 ? " #" + repeatNo : ""),
@@ -274,6 +259,7 @@ public class EvalService {
                 error,
                 started,
                 Instant.now(clock));
+        scores.forEach((item, v) -> langfuse.score(ctx.traceId(), "심사/" + item, v, null));
         results.save(new EvalResult(
                 run.getId(),
                 c.getId(),
@@ -281,15 +267,113 @@ public class EvalService {
                 ctx.traceId(),
                 LlmJson.write(transcript),
                 judgeScore,
+                scores.isEmpty() ? null : LlmJson.write(scores),
                 judgeNote,
-                (int) total,
+                (int) transcript.stream().mapToLong(TranscriptTurn::latencyMs).sum(),
                 LabService.cost(usages.findByTraceIdOrderById(ctx.traceId())),
                 error,
                 Instant.now(clock)));
     }
 
+    /**
+     * 대본을 처음부터 끝까지: 사용자 말은 답장(20), @트리거는 상태 반응(19)을 같은 조건(닉네임 · 단계 · 아는 사실)으로.
+     * 답장이 실패하면 거기서 멈추고, 반응이 실패하면(예외 · 대사 없음) 그 턴만 "반응 실패"로 남기고 계속
+     */
+    List<TranscriptTurn> play(
+            CharacterInfo character, ChatPipeline pipeline, LabConfig config, List<String> turns, LlmContext ctx) {
+        List<ChatLine> history = new ArrayList<>();
+        List<TranscriptTurn> transcript = new ArrayList<>();
+        for (String text : turns) {
+            long t0 = System.nanoTime();
+            if (text.startsWith(TranscriptTurn.REACTION)) {
+                try {
+                    ReactionLine l = reaction(character, config, text.substring(1), history, ctx);
+                    transcript.add(new TranscriptTurn(
+                            text, l.content(), l.emotion(), null, LabService.elapsedMs(t0), null, l.narration(), null));
+                    // 서비스처럼 반응 대사도 히스토리에 (ADR 0047): 다음 답장이 방금 건 말을 안다. 상황 줄까지 (DialogueService.saveReaction과 같은 꼴)
+                    String token = text.substring(1);
+                    int sep = token.indexOf('_');
+                    String trig = sep < 0 ? token : token.substring(0, sep);
+                    Integer inten =
+                            !"AWAY".equals(trig) ? null : sep < 0 ? 1 : Integer.parseInt(token.substring(sep + 1));
+                    String situation = reactions.situation(character.id(), trig, inten);
+                    history.add(new ChatLine(
+                            ChatMessage.CHARACTER,
+                            l.content(),
+                            aside(l, situation == null || situation.isBlank() ? token : situation)));
+                } catch (RuntimeException e) {
+                    transcript.add(new TranscriptTurn(
+                            text, null, null, null, LabService.elapsedMs(t0), "반응 실패: " + e, null, null));
+                }
+                continue;
+            }
+            try {
+                ChatOutcome o =
+                        lab.chatTurn(pipeline, LabService.input(character, config, List.copyOf(history), text), ctx);
+                Map<String, Object> trace = o.trace() == null ? Map.of() : o.trace();
+                transcript.add(new TranscriptTurn(
+                        text,
+                        o.reply(),
+                        o.emotion(),
+                        lab.points(o, character.id()),
+                        LabService.elapsedMs(t0),
+                        null,
+                        (String) trace.get(SceneChatPipeline.NARRATION),
+                        MateScene.materials((String) trace.get(SceneChatPipeline.SCENE_CARD))));
+                history.add(new ChatLine(ChatMessage.USER, text));
+                // 서비스와 같게 숨긴 칸까지 다음 턴에 (ADR 0039)
+                history.add(
+                        new ChatLine(ChatMessage.CHARACTER, o.reply(), (String) trace.get(SceneChatPipeline.ASIDE)));
+            } catch (RuntimeException e) {
+                transcript.add(
+                        new TranscriptTurn(text, null, null, null, LabService.elapsedMs(t0), e.toString(), null, null));
+                break;
+            }
+        }
+        return transcript;
+    }
+
+    /** @트리거 한 번: AWAY_2 → AWAY + 강도 2, AWAY만이면 강도 1 (서비스 기본). 최근 대화는 서비스(19)와 같은 줄 수 */
+    private ReactionLine reaction(
+            CharacterInfo character, LabConfig config, String token, List<ChatLine> history, LlmContext ctx) {
+        int sep = token.indexOf('_');
+        String trigger = sep < 0 ? token : token.substring(0, sep);
+        Integer intensity = !"AWAY".equals(trigger) ? null : sep < 0 ? 1 : Integer.parseInt(token.substring(sep + 1));
+        ReactionLine l = reactions.generate(
+                character,
+                trigger,
+                intensity,
+                config.relationLevelOrDefault(),
+                config.nicknameOrDefault(),
+                config.summary(),
+                PromptVars.tail(List.copyOf(history), dialogueProps.current().reactionContextLines()),
+                config.pinnedOrEmpty(),
+                ctx);
+        if (l.content() == null || l.content().isBlank()) throw new IllegalStateException("반응 대사 없음");
+        return l;
+    }
+
+    /** 반응의 숨긴 칸: 상황 줄(프롬프트에서 사용자 차례가 됨) + 표정 · 지문 (DialogueService.saveReaction과 같은 꼴) */
+    static String aside(ReactionLine l, String situation) {
+        List<String> rows = new ArrayList<>();
+        rows.add(MateScene.SITUATION + situation.replace("\n", " "));
+        if (l.emotion() != null) rows.add("표정: " + l.emotion());
+        if (l.narration() != null) rows.add("지문: " + l.narration());
+        return String.join("\n", rows);
+    }
+
+    /** 심사 대화록의 반응 이름표: "채린(말 걸기): …" */
+    static String reactionLabel(String token) {
+        return switch (token.replaceFirst("_\\d+$", "")) {
+            case "@IDLE" -> "말 걸기";
+            case "@AWAY" -> "자리 비움";
+            case "@RETURN" -> "복귀";
+            default -> token.substring(1);
+        };
+    }
+
     /** 심사관은 실험 조건(공급자·모델 덮어쓰기)을 따르지 않는다: 실행끼리 같은 잣대로 비교하려고 */
-    private JsonNode judge(
+    private Verdict judge(
             CharacterInfo character,
             String rubric,
             List<TranscriptTurn> transcript,
@@ -298,17 +382,17 @@ public class EvalService {
         PromptVersion p = prompts.resolve(PromptKey.EVAL_JUDGE, character.id(), pinned);
         Map<String, String> vars = PromptVars.character(character);
         vars.put("rubric", PromptVars.orNone(rubric, DEFAULT_RUBRIC));
-        List<ChatLine> lines = new ArrayList<>();
+        List<String> lines = new ArrayList<>();
         for (TranscriptTurn t : transcript) {
-            lines.add(new ChatLine(ChatMessage.USER, t.user()));
-            // 지문은 〔 〕로 말 앞에 (심사 기준이 이 표기를 안다)
-            lines.add(new ChatLine(
-                    ChatMessage.CHARACTER,
-                    t.narration() == null || t.narration().isBlank()
-                            ? t.reply()
-                            : "〔" + t.narration().strip() + "〕 " + t.reply()));
+            if (!t.isReaction()) lines.add("사용자: " + t.user());
+            if (t.reply() == null) continue; // 반응 실패 턴
+            // 지문은 〔 〕로 말 앞에 (심사 기준이 이 표기를 안다). 반응은 "채린(말 걸기): …"로 구분해 심사가 흐름을 본다
+            String said = t.narration() == null || t.narration().isBlank()
+                    ? t.reply()
+                    : "〔" + t.narration().strip() + "〕 " + t.reply();
+            lines.add(character.name() + (t.isReaction() ? "(" + reactionLabel(t.user()) + ")" : "") + ": " + said);
         }
-        vars.put("transcript", PromptVars.transcript(lines, character.name()));
+        vars.put("transcript", String.join("\n", lines));
         // 토큰은 넉넉히: 설정의 600으로는 생각을 끌 수 없는 심사 모델이 이유를 쓰다 잘렸다(2026-11-28, 12번 중 4번). 공용 설정 대신 여기서
         LlmContext judgeCtx = new LlmContext(
                 LlmContext.EVAL, traceId, null, null, List.of(p.getId()), null, null, null, JUDGE_MAX_TOKENS, null);
@@ -318,9 +402,72 @@ public class EvalService {
                 List.of(new Llm.ChatTurn("user", "채점해 줘.")),
                 judgeCtx,
                 null);
-        JsonNode json = LlmJson.objectIn(r.text());
-        if (json == null || !json.path("score").isNumber()) throw new IllegalStateException("심사 형식 오류: " + r.text());
-        return json;
+        return verdict(r.text());
+    }
+
+    /**
+     * 심사 답 {"scores": {항목: 점수}, "total": 점수, "reason": …}. total이 없으면 항목 평균.
+     * 옛 형식 {"score": 점수}(FakeProvider · 예전 프롬프트 버전)도 받는다
+     */
+    static Verdict verdict(String text) {
+        JsonNode json = LlmJson.objectIn(text);
+        // ```json 울타리나 reason이 길어 토큰 한도에서 잘린 답(2026-11-30 품질 테스트 26건 중 3건): 점수 부분만이라도 건진다
+        if (json == null) json = salvage(text);
+        if (json == null) throw new IllegalStateException("심사 형식 오류: " + text);
+        Map<String, Double> scores = scores(json.path("scores"));
+        JsonNode total = json.path("total").isNumber() ? json.path("total") : json.path("score");
+        double t;
+        if (total.isNumber()) t = total.asDouble();
+        else if (!scores.isEmpty())
+            t = scores.values().stream()
+                    .mapToDouble(Double::doubleValue)
+                    .average()
+                    .orElseThrow();
+        else throw new IllegalStateException("심사 형식 오류: " + text);
+        return new Verdict(
+                BigDecimal.valueOf(t).setScale(1, RoundingMode.HALF_UP), scores, LlmJson.str(json.path("reason")));
+    }
+
+    /**
+     * 깨진 심사 답에서 scores · total · reason(잘린 만큼)을 건진 JSON. 울타리를 벗기고, 닫히지 않은 문자열 · 객체를 닫아 다시 읽는다.
+     * 그래도 안 되면 "scores": {…} 객체만 따로 읽는다. 못 건지면 null
+     */
+    static JsonNode salvage(String text) {
+        String s = text.strip()
+                .replaceAll("^```[a-zA-Z]*\\s*", "")
+                .replaceAll("\\s*```$", "")
+                .strip();
+        JsonNode json = LlmJson.objectIn(s);
+        if (json != null) return json;
+        // 잘린 끝: 열린 문자열을 닫고, 모자라는 닫는 괄호를 채운다
+        String closed = s;
+        if (closed.chars().filter(ch -> ch == '"').count() % 2 == 1) closed = closed + "\"";
+        long open = closed.chars().filter(ch -> ch == '{').count()
+                - closed.chars().filter(ch -> ch == '}').count();
+        closed = closed.replaceAll("[,\\s]+$", "") + "}".repeat((int) Math.max(0, open));
+        json = LlmJson.objectIn(closed);
+        if (json != null) return json;
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("\"scores\"\\s*:\\s*(\\{[^}]*\\})")
+                .matcher(s);
+        if (!m.find()) return null;
+        JsonNode scores = LlmJson.objectIn(m.group(1));
+        if (scores == null) return null;
+        java.util.regex.Matcher t = java.util.regex.Pattern.compile("\"total\"\\s*:\\s*(\\d+(?:\\.\\d+)?)")
+                .matcher(s);
+        tools.jackson.databind.node.ObjectNode out = LlmJson.JSON.createObjectNode();
+        out.set("scores", scores);
+        if (t.find()) out.put("total", Double.parseDouble(t.group(1)));
+        return out;
+    }
+
+    /** 항목 → 점수 (숫자인 값만, 순서 유지). 없으면 빈 맵 */
+    static Map<String, Double> scores(JsonNode node) {
+        Map<String, Double> scores = new LinkedHashMap<>();
+        if (node != null && node.isObject())
+            node.properties().forEach(e -> {
+                if (e.getValue().isNumber()) scores.put(e.getKey(), e.getValue().asDouble());
+            });
+        return scores;
     }
 
     private EvalCase findCase(long id) {
@@ -389,6 +536,7 @@ public class EvalService {
                 r.getTraceId(),
                 Arrays.asList(LlmJson.read(r.getTranscript(), TranscriptTurn[].class)),
                 r.getJudgeScore(),
+                r.getJudgeScores() == null ? Map.of() : scores(LlmJson.tree(r.getJudgeScores())),
                 r.getJudgeNote(),
                 r.getHumanScore(),
                 r.getHumanNote(),

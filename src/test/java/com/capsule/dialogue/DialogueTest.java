@@ -207,6 +207,16 @@ class DialogueTest {
                 .andExpect(jsonPath("$.data.charged").value(20));
         verify(reactionQuery).pick(CHARACTER_ID, "HAPPY", null); // 명세 19: trigger가 아니라 감정으로 고름
         verifyNoInteractions(relationCommands); // 호감도는 18이 맡는다 (여기선 단계만 읽음)
+        // 반응 대사는 대화에 남는다 (ADR 0047): 다음 답장이 메이트가 방금 건 말을 안다. 대화방 기록(32)에는 안 나간다
+        assertThat(jdbc.queryForObject(
+                        "select count(*) from chat_messages where connection_id = ? and reaction = 'IDLE' and sender = 'CHARACTER'",
+                        Integer.class,
+                        sessionId))
+                .isEqualTo(1);
+        mvc.perform(get("/api/mates/" + CHARACTER_ID + "/messages")
+                        .with(jwt().jwt(j -> j.subject(String.valueOf(userId)))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.messages.length()").value(0));
     }
 
     @Test

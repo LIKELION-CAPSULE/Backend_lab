@@ -18,6 +18,7 @@ import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -35,16 +36,17 @@ import org.springframework.stereotype.Service;
 @RequiredArgsConstructor
 public class QualityService {
 
-    /** 심사 기준: 메이트 구조 공통 (대본의 rubric 한 줄이 뒤에 붙는다) */
+    /** 심사 기준: 메이트 구조 공통. 줄 앞의 이름이 항목별 점수의 키 (대본의 rubric은 '대본 기준' 항목으로 뒤에 붙는다) */
     static final String RUBRIC = """
-            - 설정의 성격 · 말투가 처음부터 끝까지 같은가 (다른 사람처럼 굴지 않는다)
-            - 상대 말에 맞게 반응했는가 (딴소리, 들은 말을 요약해 되돌려주기, 청하지 않은 조언이 없다)
-            - 끝맺음과 틀이 섞여 있는가 (매번 질문으로 끝나거나 같은 틀을 되풀이하지 않는다). 답 길이는 채점하지 않는다
-            - 지금 장면(장소 · 시간 · 상황)과 어긋나는 말을 하지 않는가
-            - 말에 지문 · 이모티콘 · 목록이 섞이지 않는가. 묻지 않았는데 AI 티를 내지 않는가
-            - 〔 〕 안은 지문(말풍선 위에 보이는 동작 · 시선 · 소리 · 속마음)이다. 그 말 · 장면과 맞고, 말을 되풀이하거나 설명하지 않고, 같은 동작을 거듭 쓰지 않는가
-            - 또 얘기하고 싶어지는가 (자기 얘기 · 취향 · 놀림이 있고 밋밋하지 않다)
-            상대 이름은 민준이고 캐릭터는 그 이름을 안다. reason은 두 문장 안으로 쓴다.""";
+            - 일관성: 설정의 성격 · 말투가 처음부터 끝까지 같은가 (다른 사람처럼 굴지 않는다)
+            - 반응: 상대 말에 맞게 반응했는가 (딴소리, 들은 말을 요약해 되돌려주기, 청하지 않은 조언이 없다)
+            - 끝맺음: 끝맺음과 틀이 섞여 있는가 (매번 질문으로 끝나거나 같은 틀을 되풀이하지 않는다). 답 길이는 채점하지 않는다
+            - 장면: 지금 장면(장소 · 시간 · 상황)과 어긋나는 말을 하지 않는가
+            - 형식: 말에 지문 · 이모티콘 · 목록이 섞이지 않는가. 묻지 않았는데 AI 티를 내지 않는가
+            - 지문: 〔 〕 안은 지문(말풍선 위에 보이는 동작 · 시선 · 소리 · 속마음)이다. 그 말 · 장면과 맞고, 말을 되풀이하거나 설명하지 않고, 같은 동작을 거듭 쓰지 않는가
+            - 흐름: 먼저 건 말(말 걸기 · 자리 비움 · 복귀)을 자기가 한 말로 알고 잇는가 (다시 인사하거나 모른 척하지 않는다). 그런 말이 없으면 10
+            - 재미: 또 얘기하고 싶어지는가 (자기 얘기 · 취향 · 놀림이 있고 밋밋하지 않다)
+            상대 이름은 민준이고 캐릭터는 그 이름을 안다.""";
 
     // 통과 기준. 2026-11-28 채린 실제 키 40턴(질문 17%)에 여유를 둔 값. 길이는 재기만 하고 막지 않는다 (재미가 먼저)
     static final double MAX_QUESTION_END = 0.4;
@@ -59,10 +61,16 @@ public class QualityService {
     private final Clock clock;
     private final com.capsule.dialogue.client.LangfuseExporter langfuse;
 
-    /** 대본 하나의 결과. fails가 비면 통과 */
+    /**
+     * 대본 하나의 결과. fails가 비면 통과
+     *
+     * @param turns 캐릭터가 말한 턴 수 (답장 + 반응), reactions 그중 상태 반응(@트리거) 턴 수
+     * @param judgeScores 심사 항목 → 점수 (없으면 빈 맵)
+     */
     public record Row(
             String name,
             int turns,
+            int reactions,
             double questionEnd,
             int midLen,
             int directions,
@@ -73,10 +81,19 @@ public class QualityService {
             int narrationRepeats,
             List<String> materials,
             BigDecimal judge,
+            Map<String, Double> judgeScores,
             String judgeNote,
             List<String> fails) {}
 
-    public record Report(long runId, String status, int done, int expected, boolean pass, List<Row> rows) {}
+    /** @param judgeItems 심사 항목별 평균 (대본 전체). 어느 기준이 깨지는지 숫자로 */
+    public record Report(
+            long runId,
+            String status,
+            int done,
+            int expected,
+            boolean pass,
+            Map<String, Double> judgeItems,
+            List<Row> rows) {}
 
     /** quality 칸의 대본을 케이스로 맞추고(이름이 같으면 고침) 한 번에 돌린다 */
     public EvalRunView start(long characterId, int repeats, boolean judge, LabConfig config) {
@@ -99,7 +116,8 @@ public class QualityService {
     public Report report(long runId) {
         EvalRunView run = eval.run(runId);
         List<EvalCase> ran = cases.findAllById(run.caseIds());
-        if (ran.isEmpty()) return new Report(runId, run.status(), run.done(), run.expected(), false, List.of());
+        if (ran.isEmpty())
+            return new Report(runId, run.status(), run.done(), run.expected(), false, Map.of(), List.of());
         CharacterContent c = content(ran.getFirst().getCharacterId());
         Map<String, Case> byName = CharacterContentSeeder.quality(c.code()).cases(c.code(), c.episodes()).stream()
                 .collect(Collectors.toMap(Case::name, Function.identity()));
@@ -114,9 +132,18 @@ public class QualityService {
         boolean pass = run.done() == run.expected()
                 && !rows.isEmpty()
                 && rows.stream().allMatch(r -> r.fails().isEmpty());
-        return new Report(runId, run.status(), run.done(), run.expected(), pass, rows);
+        return new Report(runId, run.status(), run.done(), run.expected(), pass, judgeItems(rows), rows);
     }
 
+    /** 심사 항목별 평균 (항목이 있는 대본만, 처음 나온 순서) */
+    static Map<String, Double> judgeItems(List<Row> rows) {
+        return rows.stream()
+                .flatMap(r -> r.judgeScores().entrySet().stream())
+                .collect(Collectors.groupingBy(
+                        Map.Entry::getKey, LinkedHashMap::new, Collectors.averagingDouble(Map.Entry::getValue)));
+    }
+
+    /** 반응 턴도 답장과 같이 센다 (질문 비율 · 길이 · 지문 등). 몇 번인지는 reactions에 */
     private static Row row(EvalResultView r, Case q) {
         return row(
                 r.caseName(),
@@ -125,7 +152,9 @@ public class QualityService {
                 r.transcript().stream().map(TranscriptTurn::materials).toList(),
                 q == null ? List.of() : q.expect(),
                 q == null ? List.of() : q.forbid(),
+                (int) r.transcript().stream().filter(TranscriptTurn::isReaction).count(),
                 r.judgeScore(),
+                r.judgeScores(),
                 r.judgeNote(),
                 r.error());
     }
@@ -141,7 +170,9 @@ public class QualityService {
             List<List<String>> materialsPerTurn,
             List<String> expect,
             List<String> forbid,
+            int reactions,
             BigDecimal judge,
+            Map<String, Double> judgeScores,
             String judgeNote,
             String error) {
         List<String> said =
@@ -159,7 +190,8 @@ public class QualityService {
                 (int) said.stream().filter(s -> DIRECTION.matcher(s).find()).count();
         int emoji = (int) said.stream().filter(s -> EMOJI.matcher(s).find()).count();
         String all = String.join("\n", said);
-        List<String> missing = expect.stream().filter(w -> !all.contains(w)).toList();
+        // expect는 "이 중 하나는 나와야 한다": 장면을 말하는 꼴이 여럿이라("내 방" · "방이지" · "침대") 다 나올 수는 없다
+        List<String> missing = expect.isEmpty() || expect.stream().anyMatch(all::contains) ? List.of() : expect;
         List<String> forbidden = forbid.stream().filter(all::contains).toList();
         // 지문: 있는 턴 수, 같은 동작으로 여는 턴 수 (첫 두 어절이 앞 지문과 같음. "창밖을 보던" 같은 되풀이), 똑같은 지문
         List<String> told = narrations.stream()
@@ -192,6 +224,7 @@ public class QualityService {
         return new Row(
                 name,
                 said.size(),
+                reactions,
                 questionEnd,
                 midLen,
                 directions,
@@ -202,6 +235,7 @@ public class QualityService {
                 repeats,
                 materials,
                 judge,
+                judgeScores == null ? Map.of() : judgeScores,
                 judgeNote,
                 fails);
     }
@@ -219,7 +253,7 @@ public class QualityService {
                 .prompt()
                 .strip(); // 답장(SceneChatPipeline)과 같은 장면
         return RUBRIC
-                + (q.rubric() == null ? "" : "\n- " + q.rubric())
+                + (q.rubric() == null ? "" : "\n- 대본 기준: " + q.rubric())
                 + "\n\n<설정>\n" + c.bible() + "\n</설정>\n<지금 장면>\n" + scene + "\n</지금 장면>"
                 // 심사관이 모르면 캐릭터가 아는 사실(강아지 콩이 등)을 "지어냈다"고 깎는다 (2026-11-28 실제 키)
                 + (q.facts().isEmpty() ? "" : "\n<캐릭터가 상대에 대해 이미 아는 것>\n- " + String.join("\n- ", q.facts()));

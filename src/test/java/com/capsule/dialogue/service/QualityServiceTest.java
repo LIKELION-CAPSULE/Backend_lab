@@ -11,6 +11,7 @@ import com.capsule.dialogue.dto.CharacterQuality.Case;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 /** 캐릭터 품질 테스트 칸: 에피소드마다 대본이 생기는지, 코드가 세는 통과 기준 */
@@ -88,13 +89,16 @@ class QualityServiceTest {
                 List.of(List.of("소재: 축구부 공"), List.of(), List.of("설정: 딸기우유"), List.of("설정: 딸기우유"), List.of()),
                 List.of("교실"),
                 List.of("카페"),
+                1,
                 new BigDecimal("8.0"),
+                Map.of("일관성", 9.0, "흐름", 7.0),
                 null,
                 null);
         assertThat(good.fails()).isEmpty();
         assertThat(good.narrated()).isEqualTo(3); // 빈 지문은 안 셈
         assertThat(good.narrationRepeats()).isZero();
         assertThat(good.materials()).containsExactly("소재: 축구부 공", "설정: 딸기우유");
+        assertThat(good.reactions()).isEqualTo(1);
 
         QualityService.Row bad = QualityService.row(
                 "장면",
@@ -103,12 +107,18 @@ class QualityServiceTest {
                 List.of(),
                 List.of("교실"),
                 List.of("카페"),
+                0,
                 new BigDecimal("5.0"),
+                Map.of("일관성", 5.0),
                 null,
                 null);
         // 질문 · 말에 섞인 지문 · 이모티콘 · 줄바꿈 · 장면 말 없음 · 다른 장면 · 심사 · 똑같은 지문
         assertThat(bad.fails()).hasSize(8);
         assertThat(bad.narrationRepeats()).isEqualTo(2); // "창밖을 보던"으로 두 번 · "펜을 멈춘다." 두 번
+        // 항목별 평균은 항목이 있는 대본만으로
+        assertThat(QualityService.judgeItems(List.of(good, bad)))
+                .containsEntry("일관성", 7.0)
+                .containsEntry("흐름", 7.0);
     }
 
     @Test

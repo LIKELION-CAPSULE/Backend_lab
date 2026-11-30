@@ -166,19 +166,23 @@ class LabTest {
                                         Map.of("sender", "USER", "content", "잠깐 물 좀 떠 올게"),
                                         Map.of("sender", "CHARACTER", "content", "그래, 다녀와."))))
                 .andExpect(jsonPath("$[0].output.content").value(startsWith("(가짜 반응)")))
-                // 캐릭터 설정이 있으면 [답장과 같은 고정 블록] + [상황 카드], 방금 나눈 대화는 메시지로, 일어난 일은 마지막 사용자 차례
+                // 캐릭터 설정이 있으면 답장과 같은 고정 블록 하나, 방금 나눈 대화는 메시지로, 상황 카드 + 일어난 일은 마지막 사용자 차례 (ADR 0047)
                 .andExpect(jsonPath("$[0].usages[0].request.messages[0].text").value("잠깐 물 좀 떠 올게"))
                 .andExpect(jsonPath("$[0].usages[0].request.messages[2].text")
-                        .value(org.hamcrest.Matchers.containsString("5분째 돌아오지 않았다")))
-                .andExpect(jsonPath("$[0].usages[0].request.system[1].text")
-                        .value(org.hamcrest.Matchers.containsString("말도 없이 가네."))) // AWAY_3 칸이 없으면 AWAY 대사가 반응 카드에 예시로
-                // 반응 고정 블록은 바이블 · 지금 장면 · 규칙만: 장면의 말투(tone) · 예시 대사는 카드에
+                        .value(org.hamcrest.Matchers.allOf(
+                                org.hamcrest.Matchers.containsString("<상황>"),
+                                org.hamcrest.Matchers.containsString("상대: 민수"),
+                                org.hamcrest.Matchers.containsString("5분째 돌아오지 않았다"),
+                                org.hamcrest.Matchers.not(
+                                        org.hamcrest.Matchers.containsString("말도 없이 가네"))))) // 말투 예시 없음
+                .andExpect(jsonPath("$[0].usages[0].request.system.length()").value(1))
+                // 고정 블록은 mate.system 그대로: 정체성 · 지금 장면 · 이 장면의 말투 · 규칙 · 답 형식 (답장과 같은 캐시)
                 .andExpect(jsonPath("$[0].usages[0].request.system[0].text")
                         .value(org.hamcrest.Matchers.allOf(
                                 org.hamcrest.Matchers.containsString("이름은 강채린"),
                                 org.hamcrest.Matchers.containsString("# 지금 장면"),
-                                org.hamcrest.Matchers.containsString("(방금 일어난 일: …)"),
-                                org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("아직 어색한 단계")),
+                                org.hamcrest.Matchers.containsString("아직 어색한 단계"),
+                                org.hamcrest.Matchers.containsString("# 답하는 형식"),
                                 org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("말도 없이 가네")))));
 
         mvc.perform(get(API + "/usages/summary").param("days", "1"))

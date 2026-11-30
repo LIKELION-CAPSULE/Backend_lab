@@ -120,6 +120,15 @@ public class MemoryKeeper {
                 ctx);
         if (d == null || NOOP.equals(d.choice())) return;
         String op = d.choice();
+        // 고치기 · 지우기는 확신이 있을 때만 (말의 종류 판정과 같은 문턱): 기억 20개면 보기가 42개라 낮은 확신으로 엉뚱한 기억을 지웠다 (ADR 0047)
+        if (!ADD.equals(op) && d.confidence() < props.current().signalMinConfidence()) {
+            log.info(
+                    "기억 {} 확신 {} < {}: 이번 턴은 그대로 둠",
+                    op,
+                    d.confidence(),
+                    props.current().signalMinConfidence());
+            return;
+        }
         Optional<CharacterMemory> target =
                 known.stream().filter(m -> op.endsWith("_" + m.getId())).findFirst();
         if (op.startsWith("DELETE_")) {
@@ -140,7 +149,7 @@ public class MemoryKeeper {
         if (known.size() + 1 > props.current().memoryMax()) drop(character, userId, ctx);
     }
 
-    /** 넘치면 하나 버린다. 결정 모델이 못 고르면 가장 오래된 것 */
+    /** 넘치면 하나 버린다. 결정 모델이 못 고르면 늘 알아야 하는 것(PROFILE)을 뺀 나머지 중 덜 중요한 것부터 ({@link #leastWorth}) */
     private void drop(CharacterInfo character, long userId, LlmContext ctx) {
         List<CharacterMemory> all = memories.findByUserIdAndCharacterIdOrderById(userId, character.id());
         Map<String, String> criteria = new LinkedHashMap<>();
@@ -156,14 +165,27 @@ public class MemoryKeeper {
                             ctx)
                     .get(DROP);
         } catch (RuntimeException e) {
-            log.warn("버릴 기억 고르기 실패, 가장 오래된 것을 버림: {}", e.toString());
+            log.warn("버릴 기억 고르기 실패, 덜 중요한 것을 버림: {}", e.toString());
         }
         String choice = d == null ? null : d.choice();
         CharacterMemory victim = all.stream()
                 .filter(m -> ("m" + m.getId()).equals(choice))
                 .findFirst()
-                .orElse(all.getFirst());
+                .orElseGet(() -> leastWorth(all));
         memories.delete(victim);
+    }
+
+    /**
+     * 결정 모델 없이 버릴 것: PROFILE(이름 · 하는 일)이 아닌 것 중 importance가 가장 낮은 것, 같으면 오래된 것.
+     * 전엔 "가장 오래된 것"이라 첫날의 이름 · 하는 일부터 잊었다 (ADR 0047). 전부 PROFILE이면 그중 덜 중요한 것
+     */
+    static CharacterMemory leastWorth(List<CharacterMemory> all) {
+        java.util.Comparator<CharacterMemory> worth = java.util.Comparator.comparingInt(CharacterMemory::getImportance)
+                .thenComparing(CharacterMemory::getId);
+        return all.stream()
+                .filter(m -> !CharacterMemory.PROFILE.equals(m.getKind()))
+                .min(worth)
+                .orElseGet(() -> all.stream().min(worth).orElseThrow());
     }
 
     private Written write(
@@ -207,6 +229,7 @@ public class MemoryKeeper {
     /** 답장 프롬프트에 넣을 후보 전부 (오래된 것부터). 이번 말에 맞는 것만 고르는 건 MateScene.recall */
     public List<ChatInput.Note> notes(long userId, long characterId) {
         Instant stale = Instant.now(clock).minus(THREAD_FRESH);
+        LocalDate today = today();
         return memories.findByUserIdAndCharacterIdOrderById(userId, characterId).stream()
                 .map(m -> new ChatInput.Note(
                         // 하다 만 이야기는 THREAD_FRESH 안에 갱신된 것만 첫 대화에 묻는다. 그보다 오래되면 키워드가 나올 때만(EVENT):
@@ -215,12 +238,36 @@ public class MemoryKeeper {
                                         && m.getUpdatedAt().isBefore(stale)
                                 ? CharacterMemory.EVENT
                                 : m.getKind(),
-                        m.getContent(),
+                        dated(m.getContent(), today),
                         m.getKeywords().isEmpty()
                                 ? List.of()
                                 : List.of(m.getKeywords().split(",")),
                         m.getImportance()))
                 .toList();
+    }
+
+    private static final Pattern DATE = Pattern.compile("(?<!\\d)(1[0-2]|0?[1-9])/(3[01]|[12]\\d|0?[1-9])(?!\\d)");
+
+    /**
+     * 기억의 날짜("11/30 면접") 뒤에 오늘과의 거리를 붙인다 → "11/30(오늘) 면접". 답장 카드에는 오늘 날짜를 넣지 않아서
+     * (평일 장면에서 "오늘 토요일"이 나왔다, E-8) 메이트가 면접 전에 "어땠어?"를 물었다 (ADR 0047). 첫 날짜 하나만, 같은 해로 본다
+     */
+    static String dated(String content, LocalDate today) {
+        java.util.regex.Matcher m = DATE.matcher(content);
+        if (!m.find()) return content;
+        LocalDate day;
+        try {
+            day = LocalDate.of(today.getYear(), Integer.parseInt(m.group(1)), Integer.parseInt(m.group(2)));
+        } catch (java.time.DateTimeException e) {
+            return content;
+        }
+        long diff = java.time.temporal.ChronoUnit.DAYS.between(today, day);
+        // 해가 바뀌는 즈음: 1월의 "12/25"는 지난해, 12월의 "1/3"은 내년
+        if (diff > 182) diff = java.time.temporal.ChronoUnit.DAYS.between(today, day.minusYears(1));
+        else if (diff < -182) diff = java.time.temporal.ChronoUnit.DAYS.between(today, day.plusYears(1));
+        String when =
+                diff == 0 ? "오늘" : diff == 1 ? "내일" : diff == -1 ? "어제" : diff > 0 ? diff + "일 뒤" : (-diff) + "일 전";
+        return content.substring(0, m.end()) + "(" + when + ")" + content.substring(m.end());
     }
 
     /** 이미 아는 사실 (id는 결정 보기 이름에 쓰임) */

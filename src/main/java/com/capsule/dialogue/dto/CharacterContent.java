@@ -316,13 +316,38 @@ public record CharacterContent(
      */
     public List<Lore> loreFor(String message, int max) {
         if (message == null || message.isBlank()) return List.of();
-        String said = message.replaceAll("\\s", "").toLowerCase();
         List<Lore> scene = episode() == null ? List.of() : episode().lore();
         return java.util.stream.Stream.concat(lore.stream(), scene.stream())
-                .filter(l -> l.keys().stream()
-                        .anyMatch(k -> said.contains(k.replaceAll("\\s", "").toLowerCase())))
+                .filter(l -> hit(l.keys(), message))
                 .limit(max)
                 .toList();
+    }
+
+    /**
+     * 말에 키워드가 하나라도 있는지 (로어북 · 기억 공통). 공백 · 영문 대소문자는 가리지 않는다 ("해리 포터" = "해리포터", "ai" = "AI").
+     * 한 글자 키('공' · '집' · '쌤')는 낱말로 홀로 있거나 조사가 붙었을 때만: 부분 일치로는 공부 · 집중 · 준비에 다 걸렸다 (ADR 0047)
+     */
+    public static boolean hit(List<String> keys, String message) {
+        if (message == null || message.isBlank() || keys == null) return false;
+        String said = message.replaceAll("\\s", "").toLowerCase();
+        String raw = message.toLowerCase();
+        return keys.stream().anyMatch(k -> {
+            String key = k == null ? "" : k.replaceAll("\\s", "").toLowerCase();
+            if (key.isEmpty()) return false;
+            if (key.length() >= 2) return said.contains(key);
+            return SINGLE.computeIfAbsent(key, CharacterContent::single)
+                    .matcher(raw)
+                    .find();
+        });
+    }
+
+    private static final java.util.concurrent.ConcurrentHashMap<String, java.util.regex.Pattern> SINGLE =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** 한 글자 키: 앞뒤가 글자가 아니거나(홀로 선 낱말) 흔한 조사가 바로 붙은 꼴 ("공 날아" · "집에" · "쌤이" · "비 와") */
+    private static java.util.regex.Pattern single(String ch) {
+        return java.util.regex.Pattern.compile("(?<!\\p{L})" + java.util.regex.Pattern.quote(ch)
+                + "(?:이랑|에서|으로|한테|인데|이야|이지|이네|이요|까지|부터|처럼|보다|이|가|은|는|을|를|도|에|로|랑|하고|야|만)?(?!\\p{L})");
     }
 
     /** 상대를 대하는 법: 지금 장면에 tone이 있으면 그것(ADR 0040), 없으면 지금 단계 이하 중 가장 높은 단계의 stageTones */

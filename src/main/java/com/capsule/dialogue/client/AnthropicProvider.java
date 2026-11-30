@@ -47,11 +47,7 @@ public class AnthropicProvider implements LlmProvider {
         body.put("max_tokens", r.maxTokens());
         if (!r.system().isEmpty())
             body.put("system", r.system().stream().map(AnthropicProvider::block).toList());
-        body.put(
-                "messages",
-                r.messages().stream()
-                        .map(m -> Map.of("role", m.role(), "content", m.text()))
-                        .toList());
+        body.put("messages", r.messages().stream().map(AnthropicProvider::turn).toList());
         if (r.temperature() != null) body.put("temperature", r.temperature());
         // 모델별 생각 설정 (#92, 게이트웨이가 모델 이름으로 골라 줌). 표에 없는 모델은 보내지 않는다:
         //   between_tools처럼 한 모델만 받는 값이 다른 모델에서 400이 나지 않게
@@ -124,6 +120,16 @@ public class AnthropicProvider implements LlmProvider {
 
     private static boolean present(String s) {
         return s != null && !s.isBlank();
+    }
+
+    /** 캐시 지점이 있는 턴은 content를 블록 배열로 (cache_control은 블록에만 붙는다) */
+    private static Map<String, Object> turn(Llm.ChatTurn m) {
+        if (!m.cache()) return Map.of("role", m.role(), "content", m.text());
+        Map<String, Object> block = new LinkedHashMap<>();
+        block.put("type", "text");
+        block.put("text", m.text());
+        block.put("cache_control", Map.of("type", "ephemeral"));
+        return Map.of("role", m.role(), "content", java.util.List.of(block));
     }
 
     private static Map<String, Object> block(Llm.SystemBlock b) {

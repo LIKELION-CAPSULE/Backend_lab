@@ -50,23 +50,77 @@ public final class PromptVars {
         return lines.subList(Math.max(0, lines.size() - n), lines.size());
     }
 
-    /** 최근 limit개를 LLM 대화 턴으로. 사용자 말로 시작해야 해서 앞쪽 캐릭터 말은 버린다 */
+    /** 메이트 말로 시작하는 대화(말 걸기가 첫 줄) 앞에 넣는 사용자 차례: LLM 대화는 사용자 차례로 시작해야 한다 */
+    static final String CONNECTED = "(연결됨)";
+
+    /**
+     * 최근 limit개 안의 대화를 LLM 대화 턴으로 ({@link #window}). 사용자 말로 시작해야 해서, 연결 처음부터 다 들어갈 때 메이트 말이
+     * 먼저면 "(연결됨)" 한 차례를 앞에 둔다(19 반응 대사도 대화에 남으므로 말 걸기가 첫 줄일 수 있다, ADR 0047).
+     * 창이 밀려 앞이 잘린 대화면 전처럼 앞쪽 메이트 말을 버린다(대화 중간에 "연결됨"이 끼면 다시 인사한다)
+     */
     public static List<Llm.ChatTurn> turns(List<ChatLine> history, int limit) {
         List<Llm.ChatTurn> turns = new ArrayList<>();
-        List<ChatLine> lines = tail(history, limit);
-        int last = lines.size() - 1;
-        while (last >= 0 && ChatMessage.USER.equals(lines.get(last).sender())) last--;
+        List<ChatLine> lines = window(history, limit);
+        boolean fromStart = lines.size() == history.size();
+        // 지문을 남길 메이트 턴: 끝에서 NARRATED개 (그 앞은 표정 줄만)
+        int narratedFrom = lines.size();
+        for (int i = lines.size() - 1, seen = 0; i >= 0 && seen < NARRATED; i--)
+            if (!ChatMessage.USER.equals(lines.get(i).sender())) {
+                narratedFrom = i;
+                seen++;
+            }
         for (int i = 0; i < lines.size(); i++) {
             ChatLine l = lines.get(i);
             boolean user = ChatMessage.USER.equals(l.sender());
-            if (turns.isEmpty() && !user) continue;
+            String situation = user ? null : MateScene.situationOf(l.aside());
+            if (turns.isEmpty() && !user && !fromStart) continue;
+            // 19 반응 대사 앞에는 그때 일어난 일을 사용자 차례로: 반응을 만들 때와 같은 모양이라 메이트가 "왔냐"를 왜 했는지 안다
+            // (상황 없이 반응 줄만 보이면 복귀한 상대에게 또 인사했다, 2026-11-30 품질 테스트)
+            if (situation != null) turns.add(new Llm.ChatTurn("user", SITUATION_PREFIX + situation + ")"));
+            else if (turns.isEmpty() && !user) turns.add(new Llm.ChatTurn("user", CONNECTED));
             // 메이트 답장은 답한 형식 그대로(표정 · 지문 · 말): 형식을 지키고 바로 앞 동작을 이어 간다 (ADR 0039).
-            // 지문은 바로 앞 답에만: 앞 답들의 동작 · 소품이 다 보이면 같은 소품을 되풀이했다 (2026-11-29 실제 키, "빨대" 14턴 중 10번)
-            String aside = i == last ? l.aside() : MateScene.withoutNarration(l.aside());
+            // 지문은 최근 NARRATED개 답에만: 다 보이면 같은 소품을 되풀이했고(2026-11-29 "빨대" 14턴 중 10번), 하나만 보이면
+            // 이미 뺀 이어폰을 또 뺐다(2026-11-30 품질 테스트). 상황 줄은 위에서 사용자 차례로 옮겼으니 뺀다
+            String aside =
+                    MateScene.withoutSituation(i >= narratedFrom ? l.aside() : MateScene.withoutNarration(l.aside()));
             String text = user || aside == null ? l.content() : aside + "\n" + MateScene.SPOKEN + " " + l.content();
             turns.add(new Llm.ChatTurn(user ? "user" : "assistant", text));
         }
         return turns;
+    }
+
+    /** 지문을 남기는 최근 메이트 답 수 (ADR 0047. 0042는 1이었다) */
+    static final int NARRATED = 3;
+
+    /** 반응 대사 앞에 넣는 사용자 차례의 머리 ("(방금 일어난 일: …)", ReactionWriter가 반응을 만들 때와 같은 말) */
+    public static final String SITUATION_PREFIX = "(방금 일어난 일: ";
+
+    /**
+     * 최근 limit줄 안의 창. limit을 넘으면 앞을 limit/3 줄 단위로만 잘라 낸다: 매 턴 창이 한 줄씩 밀리면 접두사가 처음부터 달라져
+     * 히스토리 캐시가 늘 빗나간다 (ADR 0047). limit 30이면 21~30줄 사이에서 돌고 창의 시작은 다섯 턴에 한 번 옮겨 간다
+     */
+    static List<ChatLine> window(List<ChatLine> history, int limit) {
+        int over = history.size() - limit;
+        if (over <= 0) return history;
+        int step = Math.max(1, limit / 3);
+        int drop = ((over + step - 1) / step) * step;
+        return history.subList(Math.min(drop, history.size()), history.size());
+    }
+
+    /**
+     * 지난 대화에 캐시 지점 (ADR 0047): 끝에서 NARRATED + 1번째 메이트 턴에. 최근 NARRATED개 메이트 턴은 이번엔 지문까지 들어가고
+     * 다음 턴엔 그중 하나가 지문을 잃어 글이 달라지지만, 그 앞은 다음 턴에도 똑같아서 고정 블록 + 지난 대화를 캐시에서 읽는다.
+     * 메이트 턴이 그보다 적으면 그대로
+     */
+    public static void cacheHistory(List<Llm.ChatTurn> turns) {
+        int seen = 0;
+        for (int i = turns.size() - 1; i >= 0; i--) {
+            if (!"assistant".equals(turns.get(i).role())) continue;
+            if (++seen == NARRATED + 1) {
+                turns.set(i, new Llm.ChatTurn("assistant", turns.get(i).text(), true));
+                return;
+            }
+        }
     }
 
     /** 대사의 {name} 자리를 이름으로 */
