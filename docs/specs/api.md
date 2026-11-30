@@ -2189,11 +2189,11 @@ data: {"chunks":2,"complete":true}
 | connectedDays · connectionCount | Integer | 연결한 날 수 · 연결 수 |
 | buckets | Array | DAY · WEEK · MONTH는 날짜별, YEAR는 월별(`YYYY-MM`) `key` · `presentSeconds` · `connectedSeconds` · `connectionCount`(그 칸의 연결 수). 연결이 없는 칸도 0으로 |
 | mates | Array | 기간 안 메이트별 `mateId` · `name` · `presentSeconds` · `connectedSeconds` · `connectionCount` · `stage`(지금 친밀도) |
-| recent | Array | 기간 안 최근 끝난 연결 5개(DAY는 그날 연결 전부) `connectionId` · `mateId` · `mateName` · `startedAt`(2026-11-28) · `endedAt` · `presentSeconds` · `connectedSeconds`. 취소한 연결(22 `CANCELLED`)은 이 화면의 모든 값에서 빠짐 |
+| recent | Array | 기간 안 최근 끝난 연결 5개(DAY는 그날 연결 전부) `connectionId` · `mateId` · `mateName` · `startedAt`(2026-11-28) · `endedAt` · `presentSeconds` · `connectedSeconds`. 취소한 연결(22 `CANCELLED`)과 연결 시간 0초인 연결은 이 화면의 모든 값에서 빠짐 |
 
 - 연결은 시작한 날(0시 기준)에 센다. 끝난 연결만 (진행 중은 빠짐)
 
-> 2026-12-01: 프론트 요청. `buckets[].connectionCount` 추가(날짜 칸의 「연결 N회」, 합계와 같은 기준), `range=DAY` 추가(날짜를 누르면 그날 연결 전부를 `recent`로). 0초로 끝난 연결(취소 아님)을 횟수에서 뺄지는 확정 필요 (지금은 셈)
+> 2026-12-01: 프론트 요청. `buckets[].connectionCount` 추가(날짜 칸의 「연결 N회」, 합계와 같은 기준), `range=DAY` 추가(날짜를 누르면 그날 연결 전부를 `recent`로). 0초로 끝난 연결(취소 아님)도 이 화면의 모든 값에서 뺀다 (승희 확정)
 
 ```json
 {
