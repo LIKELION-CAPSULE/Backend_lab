@@ -11,7 +11,7 @@ public final class CreditTypes {
      * 크레딧 요약 (8 · 16 · 33이 같은 모양).
      *
      * @param todayRemaining 지금 쓸 수 있는 양 = 출석분 + 초대분 + 운영 지급분
-     * @param attendanceExpiresAt 출석분이 사라지는 시각 (다음 오전 5시)
+     * @param attendanceExpiresAt 남은 출석분 중 가장 먼저 사라지는 시각 (받은 다음 날 오전 5시). 남은 출석분이 없으면 지금 받으면 사라질 시각
      * @param low 100 미만
      * @param exhausted 0
      * @param attendanceGrantedNow 이 요청에서 오늘 출석분을 방금 지급했으면 true (SCR-39 출석 토스트, 2026-11-23). 지금은 53 응답에서만

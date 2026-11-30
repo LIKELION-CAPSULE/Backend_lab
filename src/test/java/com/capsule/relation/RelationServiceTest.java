@@ -211,9 +211,9 @@ class RelationServiceTest {
         assertThat(IntimacyPolicy.stageOf(18000)).isEqualTo(3);
         assertThat(IntimacyPolicy.stageOf(144000)).isEqualTo(5);
         assertThat(IntimacyPolicy.secondsToNextStage(144000)).isNull();
-        // 오전 5시 전은 전날
-        assertThat(IntimacyPolicy.dayOf(Instant.parse("2026-11-23T19:59:59Z"))).isEqualTo(LocalDate.of(2026, 11, 23));
-        assertThat(IntimacyPolicy.dayOf(Instant.parse("2026-11-23T20:00:00Z"))).isEqualTo(LocalDate.of(2026, 11, 24));
+        // 하루는 0시(KST) = 15:00Z에 바뀐다 (2026-12-01 오전 5시 → 0시)
+        assertThat(IntimacyPolicy.dayOf(Instant.parse("2026-11-23T14:59:59Z"))).isEqualTo(LocalDate.of(2026, 11, 23));
+        assertThat(IntimacyPolicy.dayOf(Instant.parse("2026-11-23T15:00:00Z"))).isEqualTo(LocalDate.of(2026, 11, 24));
     }
 
     @Test
