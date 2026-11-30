@@ -1,6 +1,10 @@
 # 배포(운영) 프로필. DB는 Supabase PostgreSQL, 정적 파일은 Supabase Storage 공개 버킷 (ADR 0016)
 # 비밀값 없음. 값은 전부 배포 환경의 시크릿(환경변수)으로 받고, 기본값을 두지 않아 빠지면 시작할 때 바로 실패한다
 # 카카오는 HttpKakaoClient, 인증 메일은 BrevoEmailSender(ADR 0020)
+server:
+  # 개발 서버(application-dev-server.yml)와 같이 Railway 프록시 뒤 (ADR 0018 · 0051). 없으면 getRemoteAddr()가 프록시 주소라
+  # 접속 주소별 요청 제한(실험실 로그인 등)을 모든 사용자가 하나로 나눠 쓰고, https · 호스트도 프록시 기준으로 보인다
+  forward-headers-strategy: framework
 spring:
   datasource:
     # Supabase Connect > Type: JDBC, Method: Session pooler(포트 5432) 주소에 ?sslmode=require

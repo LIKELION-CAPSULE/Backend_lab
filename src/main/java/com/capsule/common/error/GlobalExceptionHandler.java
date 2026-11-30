@@ -1,5 +1,6 @@
 package com.capsule.common.error;
 
+import com.capsule.common.web.RequestBodyLimitFilter;
 import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -36,6 +37,12 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler({HttpMessageNotReadableException.class, MethodArgumentTypeMismatchException.class})
     public ResponseEntity<ErrorResponse> unreadable(Exception e) {
+        // 길이 없이(chunked) 온 본문이 상한을 넘어 읽다가 끊김 (RequestBodyLimitFilter)
+        for (Throwable t = e; t != null; t = t.getCause()) {
+            if (t instanceof RequestBodyLimitFilter.BodyTooLargeException) {
+                return error(CommonErrorCode.PAYLOAD_TOO_LARGE);
+            }
+        }
         return error(CommonErrorCode.INVALID_REQUEST);
     }
 
