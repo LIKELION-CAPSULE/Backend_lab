@@ -39,7 +39,7 @@ public class ElevenLabsTtsClient implements TtsClient {
     }
 
     /** 태그를 읽는 모델. 다른 모델(flash · multilingual v2)은 "[whispers]"를 소리 내어 읽는다 */
-    static boolean readsTags(String model) {
+    public static boolean readsTags(String model) {
         return model.startsWith("eleven_v3") || model.startsWith("eleven_v4");
     }
 
@@ -53,10 +53,13 @@ public class ElevenLabsTtsClient implements TtsClient {
         Map<String, Object> settings = new LinkedHashMap<>();
         settings.put("stability", props.stability());
         settings.put("similarity_boost", props.similarityBoost());
+        settings.put("style", props.style());
+        settings.put("use_speaker_boost", props.speakerBoost());
         settings.put("speed", speech.speed()); // 0.7~1.2 (말 빠르기 29는 0.85 · 1 · 1.2)
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("text", text);
         body.put("model_id", model);
+        if (!props.languageCode().isBlank()) body.put("language_code", props.languageCode());
         body.put("voice_settings", settings);
         try {
             http.post()

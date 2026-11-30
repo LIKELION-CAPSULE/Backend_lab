@@ -56,6 +56,9 @@ public record TtsProperties(
      * @param voice 메이트 목소리에 ID가 없을 때의 목소리 ID
      * @param stability 0~1. 낮을수록 감정 폭이 크고 불안정
      * @param similarityBoost 0~1. 원래 목소리에 얼마나 붙을지
+     * @param style 0~1. 원래 목소리의 말투를 얼마나 과장할지 (높으면 느려지고 불안정)
+     * @param speakerBoost 원래 목소리에 더 붙인다 (조금 느려짐)
+     * @param languageCode 언어 고정 (예: ko). 비우면 보내지 않음 (모델이 알아서)
      */
     public record ElevenLabs(
             @DefaultValue("") String apiKey,
@@ -63,10 +66,13 @@ public record TtsProperties(
             @DefaultValue("eleven_v4_turbo") String model,
             @DefaultValue("") String voice,
             @DefaultValue("0.5") double stability,
-            @DefaultValue("0.75") double similarityBoost) {
+            @DefaultValue("0.75") double similarityBoost,
+            @DefaultValue("0") double style,
+            @DefaultValue("true") boolean speakerBoost,
+            @DefaultValue("") String languageCode) {
 
         public static final ElevenLabs DEFAULTS =
-                new ElevenLabs("", "https://api.elevenlabs.io", "eleven_v4_turbo", "", 0.5, 0.75);
+                new ElevenLabs("", "https://api.elevenlabs.io", "eleven_v4_turbo", "", 0.5, 0.75, 0, true, "");
     }
 
     // TODO(judgment): J-10 메이트별 실제 목소리. 이제 메이트 데이터(characters.tts_voice, ADR 0036)가 먼저고, 이 값은 비었을 때만

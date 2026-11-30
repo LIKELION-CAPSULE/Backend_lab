@@ -15,6 +15,7 @@ import com.capsule.dialogue.dto.LabSessionRequest;
 import com.capsule.dialogue.dto.LabSessionView;
 import com.capsule.dialogue.dto.LabTurnRequest;
 import com.capsule.dialogue.dto.LabTurnView;
+import com.capsule.dialogue.dto.LabVoice;
 import com.capsule.dialogue.dto.PlaygroundRequest;
 import com.capsule.dialogue.dto.PlaygroundResult;
 import com.capsule.dialogue.dto.PromptRequest;
@@ -70,6 +71,7 @@ public class LlmLabController {
     private final PromptService prompts;
     private final CharacterContents contents;
     private final CharacterContentSeeder seeder;
+    private final com.capsule.dialogue.service.LabVoiceService voices;
 
     // --- 캐릭터 설정 (DB가 원본, ADR 0022 결정 15) ---
 
@@ -195,6 +197,23 @@ public class LlmLabController {
     @PatchMapping("/api/turns/{id}")
     public LabTurnView rateTurn(@PathVariable long id, @Valid @RequestBody RatingRequest r) {
         return lab.rate(id, r);
+    }
+
+    // --- 음성 테스트 (ADR 0045): 서비스 값은 안 바뀜 ---
+
+    @GetMapping("/api/voice")
+    public LabVoice.Info voiceInfo() {
+        return voices.info();
+    }
+
+    @GetMapping("/api/voice/characters/{id}")
+    public LabVoice.Mate voiceMate(@PathVariable long id) {
+        return voices.mate(id);
+    }
+
+    @PostMapping("/api/voice/speak")
+    public LabVoice.Result speak(@RequestBody LabVoice.Request r) {
+        return voices.speak(r);
     }
 
     // --- 한 번 실행 ---

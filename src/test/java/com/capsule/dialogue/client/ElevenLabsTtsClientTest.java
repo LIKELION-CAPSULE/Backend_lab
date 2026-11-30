@@ -68,7 +68,9 @@ class ElevenLabsTtsClientTest {
                 Map.of(),
                 new LlmProperties.Lab(false, "", 1));
         return new ElevenLabsTtsClient(
-                llm, new TtsProperties.ElevenLabs("", base, model, "defaultVoice01", 0.5, 0.75), "test-key");
+                llm,
+                new TtsProperties.ElevenLabs("", base, model, "defaultVoice01", 0.5, 0.75, 0, true, ""),
+                "test-key");
     }
 
     @Test

@@ -223,6 +223,7 @@ flowchart LR
 | 클래스 | 하는 일 |
 |---|---|
 | `LabService` | 서비스와 같은 파이프라인을 실험 조건(`LabConfig`: 공급자·모델·프롬프트 버전 고정)으로 부름. 실제 사용자 데이터는 안 건드림 |
+| `LabVoiceService` | 실험실 '음성' 탭 (ADR 0045): 요청마다 공급자(가짜 · OpenAI · ElevenLabs)를 새로 만들어 한 번 읽음. 모델 · 목소리 · 빠르기 · stability · similarity · style · speaker boost · 언어 코드 · 태그를 바꿔 듣고, 메이트 답 원문의 목소리 줄을 그 메이트 태그로 바꿔 봄. 서비스 TtsClient · 운영 설정은 그대로 |
 | `EvalService` | 골든 대본을 여러 번 돌리고 LLM 심사관(`EVAL_JUDGE`) + 사람 점수로 비교 |
 | `QualityService` | 캐릭터 품질 테스트: `profile.yml`의 `quality` 대본을 에피소드마다 돌리고 코드 검사 + 심사관 점수 (`POST /internal/llm-lab/api/characters/{id}/quality`) |
 
@@ -244,7 +245,7 @@ flowchart LR
 |---|---|
 | `DialogueProperties` | `capsule.dialogue.*` |
 | `LlmProperties` | `capsule.llm.*` (routes, models, prices, thinking) |
-| `TtsProperties`, `TtsConfig` | `capsule.tts.*`(yml에 없고 기본값은 코드: `provider` fake · `model` gpt-4o-mini-tts · `voice` coral · `wait-after-done` 30s). 켜려면 환경변수 `CAPSULE_TTS_PROVIDER=openai`, ElevenLabs는 `=elevenlabs` + `ELEVENLABS_API_KEY` + `CAPSULE_TTS_ELEVENLABS_VOICE`(`capsule.tts.elevenlabs.*`: 모델 eleven_v4_turbo · stability 0.5 · similarity-boost 0.75). 시작할 때 정해진다(운영 설정 아님) |
+| `TtsProperties`, `TtsConfig` | `capsule.tts.*`(yml에 없고 기본값은 코드: `provider` fake · `model` gpt-4o-mini-tts · `voice` coral · `wait-after-done` 30s). 켜려면 환경변수 `CAPSULE_TTS_PROVIDER=openai`, ElevenLabs는 `=elevenlabs` + `ELEVENLABS_API_KEY` + `CAPSULE_TTS_ELEVENLABS_VOICE`(`capsule.tts.elevenlabs.*`: 모델 eleven_v4_turbo · stability 0.5 · similarity-boost 0.75 · style 0 · speaker-boost true · language-code 비움). 시작할 때 정해진다(운영 설정 아님) |
 | `PromptSeeder` | 시작할 때 `prompts/` 파일 본문이 DB에 없으면 새 ACTIVE 버전으로 |
 | `CharacterContentSeeder` | 시작할 때 `characters/<code>/profile.yml`의 `version`이 DB보다 높으면 다시 불러옴. 실험실에서 고친 설정(`lab_edited_at`)은 덮지 않고 실험실에 "파일에 새 버전"을 띄운다 |
 | `LabSecurityConfig` | 실험실 보안: `X-Lab-Token`에 관리자 로그인 토큰 또는 고정 토큰. 둘 다 설정이 없을 때만 이 컴퓨터(loopback)에서. 프록시 뒤에서 둘 다 없이 켜면 시작 실패 |

@@ -65,6 +65,29 @@ class CharacterContentTest {
     }
 
     @Test
+    void theLabVoiceTabReadsWithTheMatesTagsAndSaysWhatIsMissing() throws Exception {
+        // 실험실 음성 (ADR 0045): 메이트 답 원문의 말 · 목소리 줄을 그 메이트 태그로. 가짜 공급자라 비용 없음
+        mvc.perform(post("/internal/llm-lab/api/voice/speak")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"provider": "fake", "characterId": 1,
+                                 "raw": "표정: 웃음\\n목소리: 피식, 속삭임\\n지문: 고개를 든다.\\n말: 왔어?"}"""))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.tags").value("[chuckles] [whispers]"))
+                .andExpect(jsonPath("$.sent").value("왔어?"))
+                .andExpect(jsonPath("$.audio").isNotEmpty())
+                .andExpect(jsonPath("$.error").doesNotExist());
+        // 테스트 환경엔 ElevenLabs 키가 없다: 500이 아니라 이유를 돌려준다
+        mvc.perform(post("/internal/llm-lab/api/voice/speak")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"provider\": \"elevenlabs\", \"text\": \"왔어?\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.error").value(org.hamcrest.Matchers.containsString("ELEVENLABS_API_KEY")));
+        mvc.perform(get("/internal/llm-lab/api/voice/characters/1"))
+                .andExpect(jsonPath("$.delivery[0].name").value("속삭임"));
+    }
+
+    @Test
     void episodeStaysForTheConnectionAndChangesOnTheNextOne() {
         // 연결 중에 친밀도가 올라도 그 연결은 처음 정한 장면 그대로, 다음 연결부터 새 장면 (2026-11-29)
         assertThat(episodes.forConnection(900001, 77, 1, 1)).isEqualTo("EP01");
