@@ -15,7 +15,7 @@
 원본은 레포 `docs/specs/api.md`·`schema.sql`(ADR 0013). 명세를 바꿀 때는 이 파일만 고치는 작은 명세 PR을 먼저 올려 기능 PR보다 먼저 머지하고, 머지되면 spec-sync 스킬로 노션 사본에 반영한다. api.md를 바꾸면 코드 반영까지 챙긴다: `zones.py spec-impact`로 영향받는 API를 찾고, 명세 PR 위에 기능 PR을 이어서 올린다(남의 모듈도 직접 고치고 담당자에게 공유). 명세 PR 본문 `### 코드 반영`이 비면 pr-write의 본문 검사가 실패한다(ADR 0015). 노션은 프론트·기획이 보는 읽기 전용 사본이라 노션을 고치지 않는다(노션에서 고친 흔적이 보이면 사람에게 알린다). 기획 판단이 필요한 내용은 명세에 지어 넣지 않고 "확정 필요"로 표시한다.
 
 ## 명령
-- 검증(유일한 기준): `scripts/verify.sh --quick` (작업 중, Stop 훅이 자동) / `scripts/verify.sh` (PR 전, 공용 · 계약 · 마이그레이션 · 여러 모듈을 바꿨을 때. 머지된 마이그레이션 불변 검사 포함). PR CI는 없다(ADR 0021 · 0023)
+- 검증(유일한 기준): `scripts/verify.sh --quick` (작업을 마쳤을 때 직접. Stop 훅은 없앰, ADR 0043) / `scripts/verify.sh` (PR 전, 공용 · 계약 · 마이그레이션 · 여러 모듈을 바꿨을 때. 머지된 마이그레이션 불변 검사 포함). PR CI는 없다(ADR 0021 · 0023)
 - 마이그레이션 생성: `scripts/new-migration.sh <모듈> <설명>` (파일을 직접 만들지 않는다)
 - 로컬 실행: `scripts/run-local.sh` (Docker 로컬 DB) / `scripts/run-local.sh --shared` (공용 개발 DB, 마이그레이션은 develop 머지 때 Actions만, ADR 0017)
 - 실제 요청 흐름 확인: 서버를 백그라운드로 띄우고 `scripts/smoke-flow.sh` (끝나면 띄운 서버를 끈다)

@@ -4,7 +4,7 @@
   - `.github/workflows/verify.yml`을 지운다. PR · develop push에서 Gradle 빌드 · 전체 테스트(Testcontainers)를 돌리지 않는다
   - verify가 같이 하던 몇 초짜리 검사(이미 머지된 마이그레이션 수정 금지, `zones.conf` 엄격 검사)는 `pr-zones`로 옮긴다. 머지 조건은 `zones` 초록
   - 테스트는 로컬에서 한다
-    - 작업 중: Stop 훅의 `verify.sh --quick`(바뀐 모듈 테스트)
+    - 작업 중: Stop 훅의 `verify.sh --quick`(바뀐 모듈 테스트). 2026-11-30 Stop 훅은 없앰, 작업을 마칠 때 직접 (ADR 0043)
     - PR 전: pr-write가 `git rebase origin/develop` 후 검증. 공용 · 계약 · 마이그레이션 · 여러 모듈을 바꿨으면 full, 내 모듈 안이면 `--quick`
     - 결과를 PR 본문 '검증'에 적는다
   - `dev-db-migrate`는 "develop verify 성공 뒤"에서 "develop에 `db/**`가 바뀐 push"로 바꾼다

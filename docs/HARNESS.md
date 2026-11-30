@@ -60,7 +60,7 @@
 | Redis | 리프레시 토큰, 이메일 인증번호, 로그인 잠금, 요청 속도 제한(채팅 1분 30번 등) (DB 최종본 원칙: 만료 있는 값은 DB에 안 둠) | `docs/decisions/0009` |
 | Testcontainers | H2의 "테스트 통과, 실서버 실패"를 막음 | `docs/decisions/0003` |
 | git flow (가볍게) | main ← develop ← feature. 에이전트는 많이 바꾸므로 브랜치는 짧게 | `docs/decisions/0004` |
-| Spotless | 포맷 논쟁 제거, Stop 훅이 자동 정리 | - |
+| Spotless | 포맷 논쟁 제거, `verify.sh`가 자동 정리 | - |
 | 코드 스타일: `public` 기본 + Lombok | 팀이 익숙한 흔한 Spring 레포 모양. 경계는 접근 제어자가 아니라 Modulith가 지킴. 처음 뼈대는 package-private + Lombok 없음이었음 | `docs/decisions/0029` |
 | 하네스 직접 구성 | 위 표 | `docs/decisions/0006`, `0007`, `0010` |
 | 명세 원본 레포, 노션 사본 (레포 → 노션) | 위 표 | `docs/decisions/0013` (0008 대체) |
@@ -77,6 +77,7 @@
 | 콘텐츠 관리용 API (`/internal/content`) | 메이트 · 모델 · 이미지 · 목소리를 마이그레이션 없이 운영 DB에 등록 | `docs/decisions/0033` |
 | 음성은 OpenAI TTS, 문장 단위 스트리밍 | 첫 문장부터 들리게. 목소리는 메이트 데이터(`tts_voice` 등) | `docs/decisions/0034`, `0036` |
 | 알림은 user 모듈 | 단계 상승 · 출석 · 초대 보상을 내 정보 옆에서 | `docs/decisions/0035` |
+| Stop 훅(멈출 때마다 verify) 없앰 | 한 폴더에서 세션 여러 개가 돌면 남의 진행 중 변경 때문에 매번 막힘. 검증은 작업을 마칠 때 직접, PR 전은 pr-write | `docs/decisions/0043` |
 
 ### 이 원칙은 앞으로도 적용됨
 - 프레임워크·라이브러리·구조·파이프라인을 새로 고르거나 바꿀 때는 **코드보다 이유 설명이 먼저**: 무엇을 / 왜 / 버린 대안 → 확인 → `docs/decisions/`에 ADR 추가
@@ -89,7 +90,7 @@
 
 | 원칙 | 그래서 이렇게 만듦 |
 |---|---|
-| 사람·Claude Code가 **같은 검증 명령 하나**를 돌린다 | `scripts/verify.sh` 하나. Stop 훅은 `--quick`, PR 전은 full(공용·계약·마이그레이션·여러 모듈, 머지된 마이그레이션 불변 검사 포함). PR CI는 없음 (ADR 0021 · 0023) |
+| 사람·Claude Code가 **같은 검증 명령 하나**를 돌린다 | `scripts/verify.sh` 하나. 작업 중은 `--quick`, PR 전은 full(공용·계약·마이그레이션·여러 모듈, 머지된 마이그레이션 불변 검사 포함). PR CI는 없음 (ADR 0021 · 0023) |
 | 전체 플로우가 끝까지 도는 **얇은 뼈대 먼저**, 살은 나중 | skeleton 스킬 + `FlowE2ETest`. 판단이 필요한 곳은 자리만 만들고 `judgment-backlog.md`로 넘김 |
 | 하네스도 코드처럼 **레포에 커밋하고 PR로 바꾼다** (git flow) | 하네스 파일 전부 레포 안. `harness/*` 브랜치에서만 바꾸고, 판정 규칙은 `.harness/zones.py` 한 곳 |
 
@@ -233,7 +234,7 @@ skeleton 스킬이 하는 일:
 3. **작업**: `judgment-backlog.md`에서 내 항목(J-xx) 가져가서 구현. 내 모듈 안은 훅이 조용히 통과
 4. **명세를 바꿔야 하면**: `docs/specs/api.md`·`schema.sql`만 고치는 작은 명세 PR을 먼저 머지 (기능 PR에 섞지 않음) → 머지 뒤 "노션에 명세 반영해줘"(spec-sync)로 노션 사본 갱신. 노션은 고치지 않는다
 5. **내 모듈 밖이 필요해지면**: 훅이 멈추고 물어봄 → 6장 표대로 판단
-6. **수시로**: Claude가 멈출 때마다 Stop 훅이 `verify.sh --quick` → 실패하면 Claude가 계속 고침
+6. **작업을 마치면**: `verify.sh --quick` (Claude도 작업을 마칠 때 직접 돌림. Stop 훅은 없앰, ADR 0043)
 7. **작게 자주 커밋, 하루 1번 이상 push, 작업 시작하면 draft PR** (상대가 내 진행 상황을 GitHub에서 볼 수 있게)
 8. **끝나면**: `PR 올려` → pr-write(rebase → verify → 셀프 리뷰 → 제목 · 본문 검사) → PR → 내가 머지(squash) → 상대에게 한 줄 공유
 9. **상대 PR 리뷰 (선택)**: 내 작업과 겹치거나 궁금하면 `PR 12 리뷰해줘` → review-pr 스킬. 머지 조건은 아님
@@ -290,7 +291,7 @@ skeleton 스킬이 하는 일:
 
 | 상황 | 하네스가 하는 일 | 사람이 할 일 |
 |---|---|---|
-| 내 모듈 안 수정 | 통과, Stop 훅이 검증 | 없음 |
+| 내 모듈 안 수정 | 통과 | 마칠 때 `verify.sh --quick` |
 | 상대 모듈 내부를 고쳐야 함 (버그 발견 등) | 확인 질문 → 승인 시 PR 본문에 이유를 적고 담당자에게 공유 | 원칙은 상대에게 요청. 급하면 승인하고 고친 뒤 카톡 한 줄 |
 | 계약(api) 변경 | 확인 질문 → PR 본문에 적고 상대에게 공유 | contract-change 스킬: 확장→이전→제거, 각각 별도 PR |
 | 공용 수정 (`common`, gradle, yml, 문서) | 확인 없이 통과(2026-11-04부터), PR 본문에 적고 상대에게 공유 | 기능 PR에 섞지 말고 작은 공용 PR로 먼저 머지, 상대는 rebase |
@@ -346,7 +347,6 @@ skeleton 스킬이 하는 일:
 | `.claude/hooks/session_start.py` | 나·내 모듈·단계·브랜치(develop/main이면 경고)·명세 스냅샷 시각을 Claude에게 알려줌 | 세션 시작 |
 | `.claude/hooks/zone_guard.py` | 파일 수정 직전 구역 판정 | Edit/Write 직전 |
 | `.claude/hooks/bash_guard.py` | 마이그레이션 삭제·`.env` 읽기·develop/main push 차단 | Bash 직전 |
-| `.claude/hooks/stop_verify.sh` | `verify.sh --quick`, 실패하면 Claude가 계속 고치게 (연속 3회까지) | Claude가 멈추기 직전 |
 | `.claude/agents/reviewer.md` | 읽기 전용 셀프 리뷰 | pr-write가 호출 |
 | `.claude/skills/spec-sync/` | 명세 PR 만들기, 머지된 명세를 노션 사본에 반영 (레포 → 노션) | 명세 변경 시, 명세 PR 머지 뒤 |
 | `.claude/skills/skeleton/` | 명세 → 뼈대 | Phase A |
@@ -354,7 +354,7 @@ skeleton 스킬이 하는 일:
 | `.claude/skills/pr-write/` | 세션 맥락 → PR 본문 → PR | PR 올릴 때 |
 | `.claude/skills/review-pr/` | 상대 PR을 내 맥락으로 리뷰 | 리뷰할 때 |
 | `.claude/skills/contract-change/` | 확장→이전→제거 절차 | 계약 변경 시 |
-| `scripts/verify.sh` | **유일한 검증 명령** | 사람·Stop 훅·pr-write. full은 머지된 마이그레이션 불변 · zones.conf 엄격 검사도 (PR CI 없음, ADR 0021 · 0023) |
+| `scripts/verify.sh` | **유일한 검증 명령** | 사람·Claude(작업 마칠 때)·pr-write. full은 머지된 마이그레이션 불변 · zones.conf 엄격 검사도 (PR CI 없음, ADR 0021 · 0023) |
 | `scripts/new-migration.sh` | 타임스탬프 + 모듈 이름 마이그레이션 생성 | DB 변경 시 |
 | `scripts/run-local.sh` | worktree별 DB·포트로 로컬 실행 (`--reset`, `--info`). `--shared`는 공용 개발 DB(Supabase)에 붙고 마이그레이션은 안 함 (ADR 0017) | 로컬 확인 |
 | `scripts/setup.sh` | 1인 1회 세팅 | 클론 직후 |
@@ -404,7 +404,6 @@ skeleton 스킬이 하는 일:
 | 훅이 계속 "누구인지 모름" | HARNESS_ME 미설정, git 이메일이 zones.conf와 다름 | `scripts/setup.sh --me <키>` |
 | 모든 파일 수정이 차단됨 | develop/main 브랜치에 있음 | `git switch -c feature/<모듈>-<설명>` |
 | 확인 질문이 자주 뜸 | domain 단계에서 계약·남의 모듈 작업 중 / 하네스 파일을 `harness/*` 밖에서 수정 / 메인 폴더가 옛 develop이라 훅이 옛 규칙(공용 구역도 질문)으로 돎 | 원래 확인 대상. 하네스는 `harness/<설명>` 브랜치에서. 훅은 메인 폴더의 `.harness/zones.py`로 돌므로 메인 폴더를 develop 최신으로 |
-| Claude가 끝내지 않고 계속 고침 | Stop 훅이 verify 실패를 돌려보낸 것 (정상) | 연속 3번까지만 막고, 그래도 실패하면 멈추고 사람에게 넘김. 그때 오류를 보고 방향 지시 |
 | `Could not find a valid Docker environment` | Docker 꺼짐 | Docker Desktop 실행 |
 | 로컬에서 Flyway `Detected applied migration not resolved locally` | 다른 브랜치에서 적용한 마이그레이션이 로컬 DB에 남아 있음(브랜치 전환) | `scripts/run-local.sh --reset` |
 | `Migration checksum mismatch` | 적용된 마이그레이션 파일이 바뀜 | 되돌리고 새 마이그레이션 |

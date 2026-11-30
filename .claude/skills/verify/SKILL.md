@@ -1,6 +1,6 @@
 ---
 name: verify
-description: 캡슐 백엔드를 검증하고 실패를 해석한다. 구현을 마쳤을 때, "검증해", "테스트 돌려", "빌드 깨졌어", Stop 훅이 verify 실패를 알렸을 때, ModularityTests·Spotless·Testcontainers·Flyway 오류가 났을 때, 로컬에서 전체 플로우를 직접 확인하고 싶을 때 반드시 사용.
+description: 캡슐 백엔드를 검증하고 실패를 해석한다. 구현을 마쳤을 때, "검증해", "테스트 돌려", "빌드 깨졌어", ModularityTests·Spotless·Testcontainers·Flyway 오류가 났을 때, 로컬에서 전체 플로우를 직접 확인하고 싶을 때 반드시 사용.
 ---
 
 # 검증
@@ -9,7 +9,7 @@ description: 캡슐 백엔드를 검증하고 실패를 해석한다. 구현을 
 
 | 언제 | 명령 | 하는 일 |
 |---|---|---|
-| 작업 중 수시로 (Stop 훅이 자동 실행) | `scripts/verify.sh --quick` | 포맷 자동정리 → 컴파일 → 모듈 경계 → 바뀐 모듈 테스트 |
+| 작업을 마쳤을 때 (직접 실행) | `scripts/verify.sh --quick` | 포맷 자동정리 → 컴파일 → 모듈 경계 → 바뀐 모듈 테스트 |
 | PR 올리기 전, 공용 · 계약 · 마이그레이션 · 여러 모듈을 바꿨을 때 (pr-write) | `scripts/verify.sh` | 포맷 검사 → 빌드 → 전체 테스트(E2E 포함) |
 
 ## 실패 해석
