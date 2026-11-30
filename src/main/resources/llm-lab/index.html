@@ -394,7 +394,7 @@ const SITUATIONS = {
   CLOSING: ['완료 대사', '연결을 끊을 때(명세 22) AI가 못 만들면 나가는 마무리 한마디'],
 };
 const SIGNALS = {NEUTRAL: '보통', AFFECTION: '애정 표현', COMPLIMENT: '칭찬', THANKS: '고마움', CONFIDE: '고민 털어놓기', SHARE: '근황 공유', CURIOUS: '캐릭터에게 관심', LOW_EFFORT: '단답', COMPLAINT: '불평', TEASE: '놀림', RUDE: '무례', HATE_OR_SEXUAL: '혐오 · 성적'};
-const PURPOSES = {CHAT: '채팅 답장', REACTION: '상태 반응', DECIDE: '결정 (표정 · 기억 · 말 종류 고르기)', MEMORY: '기억 한 줄', SUMMARY: '흐름 카드', CLOSING: '완료 대사', EVAL_JUDGE: '평가 심사'};
+const PURPOSES = {CHAT: '채팅 답장', REACTION: '상태 반응', DECIDE: '결정 (기억 · 말 종류 · 배경 고르기)', MEMORY: '기억 한 줄', SUMMARY: '흐름 카드', CLOSING: '완료 대사', EVAL_JUDGE: '평가 심사'};
 const SOURCES = {APP: '서비스', LAB: '실험실', EVAL: '평가'};
 const PROMPTS = {
   'mate.system': ['메이트 답장 틀', '메이트(에피소드가 있는 캐릭터)의 채팅 답장(명세 20 · 28) 고정 블록. 정체성 · 지금 장면 · 장면 말투 · 꼭 지킬 것 · 답 형식(표정 · 지문 · 말)을 끼워요.'],
@@ -445,8 +445,6 @@ const SET = {
   },
   llm: {
     _groups: ['공급자', '용도별 모델', '모델 표', '가격'],
-    provider: {g: 0, name: '기본 AI 공급자', kind: 'provider', desc: '모든 용도의 기본 공급자. 용도별 표에서 공급자를 따로 정한 용도(예: 결정 → jev)만 예외예요. 키가 없는 공급자는 서버가 받지 않아요.'},
-    fallbackProvider: {g: 0, name: '실패하면 다시 보낼 공급자', kind: 'provider', blank: '없음', desc: '기본 공급자가 실패하면 같은 요청을 이 공급자로 한 번 더 보내요.'},
     maxRetries: {g: 0, name: '같은 공급자 재시도', kind: 'int', unit: '번', min: 0, max: 3, desc: '429 · 5xx · 연결 오류일 때만 같은 공급자로 다시 보내요.'},
     retryBackoff: {g: 0, name: '재시도 전 기다리는 시간', kind: 'dur', unit: '초', max: 2, desc: '0~2초.'},
     routes: {g: 1, name: '용도별 모델 등급 · 출력 한도', kind: 'routes', desc: '용도마다 모델 등급(아래 모델 표의 이름)과 출력 토큰 한도. 공급자를 비우면 기본 공급자. 출력 한도는 상한일 뿐 쓴 만큼만 내요 (Claude 5.5는 숨은 생각 토큰도 여기서 빠져요).'},
@@ -892,7 +890,7 @@ function characterTab() {
     const tones = Array.from({length: nStages}, (_, i) => [i + 1, h('textarea', {rows: 3, value: c.stageTones?.[i + 1] ?? c.stageTones?.[String(i + 1)] ?? ''})]);
     const exprRows = [...(c.expressions || []), ...Object.keys(c.expressionGuide || {}).filter(k => !(c.expressions || []).includes(k))]
       .map(name => ({name, guide: c.expressionGuide?.[name] ?? ''}));
-    const exprs = rowsEditor([{k: 'name', label: '표정 이름', w: '160px'}, {k: 'guide', label: '언제 고르나 (결정 모델이 보는 설명)', type: 'area'}], exprRows, {add: '+ 표정 추가'});
+    const exprs = rowsEditor([{k: 'name', label: '표정 이름', w: '160px'}, {k: 'guide', label: '언제 고르나 (답 형식에 들어가는 설명)', type: 'area'}], exprRows, {add: '+ 표정 추가'});
     const exprOpts = () => [['', '(없음)'], ...exprs.get().map(r => r.name).filter(Boolean)];
     const bySit = groupBy(c.lines || [], l => l.situation);
     const sits = [...Object.keys(SITUATIONS), ...[...bySit.keys()].filter(k => !SITUATIONS[k])];
@@ -925,7 +923,7 @@ function characterTab() {
         cf('관계 단계별 사이', '그 단계에서 사용자와의 거리감 · 호칭 · 챙김 수위. 지금 단계 것 한 줄만 들어가요. 단계 이름 · 호감도 구간은 운영 설정에서.', ['채팅 고정 블록', '반응 카드'],
           h('div', null, tones.map(([n, ta]) => h('div', {class: 'f'}, h('span', {class: 'lbl'}, stageLabel(n)), ta))))),
       card('c-expr', '표정',
-        cf('표정 목록 · 표정 고르는 기준', '대사를 다 만든 뒤 결정 모델이 이 중 하나를 골라요 (명세 19 · 20의 emotion 값). 이름은 프론트 Live2D 표정과 맞아야 해요. 설명이 없으면 이름만 보여 줘요.', ['결정 모델 보기'], exprs.el)),
+        cf('표정 목록 · 표정 고르는 기준', '답의 표정 줄이 이 중 하나를 골라요. 없거나 목록 밖이면 표정을 안 바꿔요 (명세 19 · 20의 emotion 값). 설명은 답 형식에 같이 들어가요. 이름은 프론트 Live2D 표정과 맞아야 해요. 설명이 없으면 이름만 보여 줘요.', ['결정 모델 보기'], exprs.el)),
       card('c-lines', '미리 쓴 대사',
         muted('상태 변화(연결 인사 · 자리 비움 · 돌아옴 · 말 걸기)는 AI 반응의 말투 예시로 그 단계 두 줄이 들어가고, AI가 마감을 넘기면 이 대사가 나가요. 지금 단계 이하 중 가장 높은 단계 묶음에서 순서대로 돌려 써요.'),
         lineEds.map(x => x[2])),

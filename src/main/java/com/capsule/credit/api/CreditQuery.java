@@ -10,4 +10,7 @@ public interface CreditQuery {
      * 출석분은 주지 않는다 (2026-11-29부터 버튼 api.md 53)
      */
     Credits current(long userId);
+
+    /** 이 요청(requestId)으로 깎인 크레딧. 깎은 적이 없으면 0 (같은 요청 재전송 응답의 charged, api.md 20) */
+    int spentFor(long userId, java.util.UUID requestId);
 }

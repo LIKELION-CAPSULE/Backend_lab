@@ -58,9 +58,9 @@ public class MemoryKeeper {
             - <사용자의 말>에 나온 사실만 쓴다. 추측하지 않는다.
             - content: 40자 이내 한 줄. 주어는 '사용자'. 날짜가 나오면 날짜를 넣는다 ("다음 주"는 날짜로 바꾼다).
             - <고칠 기억>이 있으면 그 내용에 새 내용을 합쳐 다시 쓴다.
-            - kind: PROFILE = 늘 알고 있어야 하는 것 (불러 달라는 이름, 학년 · 하는 일, 오래 가는 취향 · 목표).
+            - kind: PROFILE = 늘 알고 있어야 하는 것 (불러 달라는 이름, 하는 일, 오래 가는 취향).
               EVENT = 있었던 일, 그때의 고민, 좋아하는 것 하나하나 (그 얘기가 다시 나올 때 떠올리면 되는 것).
-              THREAD = 아직 끝나지 않은 이야기 (시험 · 면접 · 약속 · 결과를 기다리는 일. 다음에 만나면 어떻게 됐는지 물어볼 것).
+              THREAD = 아직 끝나지 않은 이야기 (면접 · 약속 · 결과를 기다리는 일. 다음에 만나면 어떻게 됐는지 물어볼 것).
             - keywords: 사용자가 이 얘기를 다시 꺼낼 때 쓸 법한 낱말 3~6개 (비슷한 말 · 줄임말 포함, 두 글자 이상).
             - importance: 1(사소) · 2(보통) · 3(잊으면 서운할 것).
             - JSON 한 줄만 출력한다: {"kind": "EVENT", "content": "…", "keywords": ["…"], "importance": 2}""";
@@ -74,6 +74,10 @@ public class MemoryKeeper {
     private final ChatMessageRepository messages;
     private final RuntimeSettings<DialogueProperties> props;
     private final Clock clock;
+
+    /** 하다 만 이야기를 첫 대화에 묻는 기간 (마지막으로 갱신된 뒤) */
+    // TODO(judgment): J-13 기간. 임시 7일
+    static final java.time.Duration THREAD_FRESH = java.time.Duration.ofDays(7);
 
     /** 답장 프롬프트에 넣을 사실 (오래된 것부터) */
     public List<String> facts(long userId, long characterId) {
@@ -202,9 +206,15 @@ public class MemoryKeeper {
 
     /** 답장 프롬프트에 넣을 후보 전부 (오래된 것부터). 이번 말에 맞는 것만 고르는 건 MateScene.recall */
     public List<ChatInput.Note> notes(long userId, long characterId) {
+        Instant stale = Instant.now(clock).minus(THREAD_FRESH);
         return memories.findByUserIdAndCharacterIdOrderById(userId, characterId).stream()
                 .map(m -> new ChatInput.Note(
-                        m.getKind(),
+                        // 하다 만 이야기는 THREAD_FRESH 안에 갱신된 것만 첫 대화에 묻는다. 그보다 오래되면 키워드가 나올 때만(EVENT):
+                        // 안 그러면 끝났는지 모를 얘기를 연결마다 되물었다
+                        CharacterMemory.THREAD.equals(m.getKind())
+                                        && m.getUpdatedAt().isBefore(stale)
+                                ? CharacterMemory.EVENT
+                                : m.getKind(),
                         m.getContent(),
                         m.getKeywords().isEmpty()
                                 ? List.of()
@@ -270,8 +280,9 @@ public class MemoryKeeper {
     // TODO(judgment): J-13 기억할 가치 기준 (임시: 아래 보기 설명). 실험실 평가로 다듬는다
     public static Decider.Question keepQuestion(List<Known> known) {
         Map<String, String> criteria = new LinkedHashMap<>();
-        criteria.put(NOOP, "기억할 것이 없다: 인사, 잡담, 맞장구, 그때뿐인 상태(배고파), 이미 아는 사실 그대로, 사용자 일정에 따로 있는 시험 · 약속 날짜");
-        criteria.put(ADD, "새로 기억할 사실이 있다: 목표 · 계획, 이어지는 고민 · 감정, 취향 · 습관, 캐릭터와 한 약속, 자기 이야기(학년, 전공, 불러 달라는 이름)");
+        criteria.put(NOOP, "기억할 것이 없다: 인사, 잡담, 맞장구, 그때뿐인 상태(배고파), 이미 아는 사실 그대로");
+        criteria.put(
+                ADD, "새로 기억할 사실이 있다: 계획 · 앞둔 일(면접 · 약속 날짜), 이어지는 고민 · 감정, 취향 · 습관, 캐릭터와 한 약속, 자기 이야기(하는 일, 불러 달라는 이름)");
         for (Known m : known) {
             criteria.put("UPDATE_" + m.id(), "이미 아는 사실 #" + m.id() + "(" + m.content() + ")에 새 내용을 더하거나 바뀐 내용으로 고친다");
             criteria.put(

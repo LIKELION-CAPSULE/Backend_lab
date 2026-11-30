@@ -12,8 +12,8 @@ import java.util.Map;
  *
  * @param version 불러온 profile.yml의 version. 파일 쪽이 더 높으면 앱 시작 때 다시 불러온다 (실험실 저장은 바꾸지 않음)
  * @param bible 공통 페르소나 (누구 · 지금 상황 · 성격 · 말하는 법)
- * @param expressions 고를 수 있는 표정 (19 · 20 응답 emotion 값). 대사를 다 만든 뒤 결정 모델이 이 중 하나를 고른다 (ADR 0028)
- * @param expressionGuide 표정 → 언제 쓰는지 (결정 모델 보기 설명). 없으면 이름만 보기로
+ * @param expressions 고를 수 있는 표정 (19 · 20 응답 emotion 값). 답의 표정 줄이 이 중 하나를 고른다, 밖이면 null (ADR 0044)
+ * @param expressionGuide 표정 → 언제 쓰는지 (답 형식에 한 줄씩). 없으면 이름만
  * @param stageTones 관계 단계 → 그 단계의 관계 설명 (거리감 · 호칭 · 챙김 수위). 지금 에피소드에 tone이 있으면 그쪽이 이긴다
  * @param lore 로어북: 대화에 키워드가 나올 때만 답장에 넣는 카드 (설정 · 그 상황에서 하는 식). 실험실이 빼고 저장하면 빈 목록
  * @param episodes 에피소드(장면). 있으면 답장이 메이트 구조로 돈다 (ADR 0037)
@@ -264,7 +264,7 @@ public record CharacterContent(
                 .toList();
     }
 
-    /** 결정 모델 보기: 표정 목록 순서대로 이름 → 언제 쓰는지 (설명이 없으면 이름) */
+    /** 답 형식의 표정 보기: 표정 목록 순서대로 이름 → 언제 쓰는지 (설명이 없으면 이름) */
     public Map<String, String> expressionChoices() {
         Map<String, String> choices = new java.util.LinkedHashMap<>();
         for (String e : expressions) choices.put(e, expressionGuide.getOrDefault(e, e));

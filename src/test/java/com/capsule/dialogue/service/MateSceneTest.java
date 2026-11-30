@@ -59,8 +59,13 @@ class MateSceneTest {
         assertThat(MateScene.systemVars(CHAERIN, 1)).doesNotContainKey("samples");
         assertThat(first + later).doesNotContain("예시");
         // 답 형식은 답장 · 상태 반응이 같은 글 (표정은 단계와 상관없이 전부). 둘은 각자 자리에서 영상통화 중
+        // 표정은 이름과 언제 쓰는지(expressionGuide)까지 한 줄씩: 이름만 주면 고르는 기준이 없다 (A6)
         assertThat(MateScene.systemVars(CHAERIN, 1).get("format"))
-                .contains("표정: 삐짐 · 행복 · 경멸 · 하품 · 화남 · 웃음 · 수줍음 · 집중 중 하나", "지문:", "말:", "영상통화");
+                .contains("표정: 아래 중 하나", "- 삐짐: 서운하거나", "- 집중: 하던 일을", "지문:", "말:", "영상통화");
+        // 표정 줄이 없거나 목록 밖이면 null (얼굴 그대로): 첫 표정('삐짐')으로 바꾸지 않는다 (A1, 명세 19 · 20)
+        assertThat(MateScene.expression(CHAERIN, "수줍음")).isEqualTo("수줍음");
+        assertThat(MateScene.expression(CHAERIN, "기본")).isNull();
+        assertThat(MateScene.expression(CHAERIN, null)).isNull();
         // 장면 글에 소품 · 버릇 목록을 두지 않는다 (매 턴 보여서 그것만 되풀이했다)
         CHAERIN.episodes().forEach(e -> assertThat(e.prompt()).doesNotContain("행동:", "지금 벌어지는 일:"));
         // 로어북: 채린 쪽 사실은 그 얘기가 나올 때만

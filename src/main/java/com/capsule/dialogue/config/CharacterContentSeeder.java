@@ -195,6 +195,20 @@ public class CharacterContentSeeder implements ApplicationRunner {
                 lines.add(new Line(situation, l.minStage() == null ? 1 : l.minStage(), i, l.text(), l.expression()));
             }
         });
+        // 표정 이름은 모델 표정 파일 이름이라 한 글자만 달라도 화면 표정이 말없이 안 바뀐다: 목록 밖 이름은 불러오지 않는다
+        List<String> faces = p.expressions() == null ? List.of() : p.expressions();
+        List<String> unknown = new ArrayList<>();
+        lines.stream()
+                .map(Line::expression)
+                .filter(e -> e != null && !faces.contains(e))
+                .forEach(unknown::add);
+        if (p.expressionGuide() != null)
+            p.expressionGuide().keySet().stream()
+                    .filter(e -> !faces.contains(e))
+                    .forEach(unknown::add);
+        if (!unknown.isEmpty())
+            throw new IllegalStateException("characters/" + code + "/profile.yml: expressions에 없는 표정 "
+                    + unknown.stream().distinct().toList());
         return new CharacterContent(
                 characterId,
                 code,

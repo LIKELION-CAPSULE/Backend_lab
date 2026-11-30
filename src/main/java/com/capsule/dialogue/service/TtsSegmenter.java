@@ -41,6 +41,12 @@ public class TtsSegmenter {
         return out;
     }
 
+    /** 다른 글로 바뀌었다(스트림 도중 실패해 대체 대사): 다음 flush는 그 글의 처음부터 */
+    public void restart() {
+        consumed = 0;
+        first = true;
+    }
+
     /** 답장이 끝났을 때: 아직 넘기지 않은 나머지를 문장 단위로 (대체 · 거절 대사처럼 한 번에 온 글도 나눠 첫 소리를 빨리) */
     public List<String> flush(String finalText) {
         List<String> out = new ArrayList<>();

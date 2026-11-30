@@ -11,6 +11,14 @@ public final class Llm {
 
     public record ChatTurn(String role, String text) {}
 
+    /**
+     * 흘러온 글 중 실제로 화면에 나간 게 있는지 아는 스트림 받는 쪽 (28 메시지 스트리밍).
+     * 나간 뒤 실패하면 게이트웨이가 다시 부르지 않는다. 숨긴 칸(표정 줄)만 온 때는 대체 공급자로 넘어가도 된다
+     */
+    public interface TextSink extends java.util.function.Consumer<String> {
+        boolean shown();
+    }
+
     public record Usage(int input, int cacheWrite, int cacheRead, int output) {
         public static final Usage ZERO = new Usage(0, 0, 0, 0);
 

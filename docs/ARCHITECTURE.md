@@ -208,7 +208,6 @@ flowchart LR
 | `EpisodeService` | 에피소드 목록 · 고르기(50 · 51). `open`: 16 연결 시작 · 17 이어하기 때 장면을 연결에 고정하고 그 장면의 배경 · 의상 code를 돌려줌(`ConnectionOpeningAdapter`, ADR 0041). `forConnection`: 이 연결의 장면. 50 항목마다 `background` · `outfit` · `place` · `summary` · `sampleLine` · `unlockedAt`(`RelationQuery.stageReachedAt`). 테이블 `mate_episode_choices`(51 고른 장면) · `mate_connection_episodes`(연결 장면) |
 | `MemoryKeeper` | 매 턴 뒤 기억 정리: 무시·추가·고치기·지우기 결정 + 한 줄 쓰기, 20개 넘으면 하나 버림 |
 | `ReplyStream` | 스트리밍 중 지금까지의 대사 (`partial`). 대사 글 그대로, 옛 형식 JSON이면 `"reply"` 값 |
-| `ExpressionPicker` | 대사를 다 쓴 뒤 결정 모델(Jev)이 캐릭터 표정 목록에서 표정 하나를 고름 (ADR 0028, 1.5초 안, 실패하면 null) |
 | `BackgroundPicker` | 답장을 다 쓴 뒤 결정 모델이 "그대로" 또는 메이트 배경 중 하나를 고름, 바뀌면 연결의 배경을 바꿈 (ADR 0032). 에피소드에 배경이 있는 메이트(`CharacterContent.episodeBackgrounds`, 채린 · 서도현)는 부르지 않고 장면 배경을 연결 내내 씀 (ADR 0041) |
 | `VoiceStreams` · `VoiceStream` · `TtsSegmenter` · `SpeechText` | 음성: 설정 `voiceEnabled` · 말 빠르기 · 메이트 목소리를 모아 스트림을 열고, 흘러오는 글을 문장(첫 조각은 쉼표) 단위로 잘라 읽기용으로 다듬어 TTS에 넘기고 순서대로 `audio` 이벤트로 보냄 (ADR 0034) |
 | `ReactionWriter` | 상태 반응 대사를 LLM으로 (`usesLlm`, `generate`) |
@@ -300,7 +299,7 @@ flowchart LR
 | SUMMARY | fast | 〃 | 〃 | 600 | `ClosingWriter.recap` |
 | CLOSING | fast | 〃 | 〃 | 400 | `ClosingWriter.closingLine` |
 | MEMORY | fast | 〃 | 〃 | 300 | `MemoryKeeper` 한 줄 쓰기 |
-| DECIDE | fast (또는 Jev `jev-1.13.0`) | 〃 | 〃 | 200 | `Decider` ← `ExpressionPicker`, `MemoryKeeper`, 그리고 에피소드 없는 캐릭터 · 장면 배경 없는 메이트만 `FactPicker`, `ChatReplier`, `BackgroundPicker` |
+| DECIDE | fast (또는 Jev `jev-1.13.0`) | 〃 | 〃 | 200 | `Decider` ← `MemoryKeeper`, 그리고 에피소드 없는 캐릭터 · 장면 배경 없는 메이트만 `FactPicker`, `ChatReplier`, `BackgroundPicker` |
 | EVAL_JUDGE | judge | claude-opus-5-5 | gpt-5 | 600 | `EvalService` (`QualityService`도 이걸로) |
 
 `LlmGateway.complete` 순서:
@@ -308,6 +307,7 @@ flowchart LR
 2. 매 시도 전에 `LlmContext.deadline`(서비스는 지금+`llm-budget`)이 지났으면 새 호출을 시작하지 않는다.
 3. 429·5xx·연결 오류만 같은 공급자로 `max-retries: 1`번, `retry-backoff: 300ms` 쉬고 다시.
 4. 거절(refusal)은 다른 공급자로 넘기지 않고 바로 실패(→ 대체 대사).
+   - 스트리밍(28)은 화면에 대사 · 지문이 한 번이라도 나간 뒤 실패하면 재시도 · 대체 공급자 없이 바로 실패(→ 대체 대사). 같은 글을 처음부터 다시 흘리면 화면이 되감기고 비용이 두 배라서. 숨긴 칸(표정 줄)만 온 때는 3 · 1 순서대로 넘어간다. 화면에 나갔는지는 받는 쪽(`Llm.TextSink.shown`, `DialogueService.streamed`)이 안다 (ADR 0044)
 5. 성공·실패 모두 `llm_usages`에 한 행. 비용은 `capsule.llm.prices` 또는 `Llm.DEFAULT_PRICES`. 원문은 `log-content`가 true이거나 실험실·평가일 때만.
 6. HTTP 한 번의 한도는 `http-timeout: 30s`. 명세의 마감(`llm-budget` 7초)은 서비스(`DialogueService`)가 따로 지킨다.
 
@@ -359,7 +359,7 @@ sequenceDiagram
    - 시스템 블록 1 (캐시 O): `mate.system`에 `MateScene.systemVars` — 정체성(`bible`), 지금 장면(`episodes[].prompt`), 장면 말투(`tone`), '대화' 한 문단(사용자가 꺼낸 얘기를 잇는다, ADR 0042), 규칙(안전 · 사실만), 답 형식(`MateScene.format`: 표정 · 지문 · 말).
    - 시스템 블록 2 (캐시 X, `MateScene.card`): 지시 없이 사실만 — 상대 이름 · 오늘 기분 / 아는 사람 · 하다 만 이야기 · 떠오른 기억 / 로어북(상대 말에 키워드가 걸린 카드 최대 3장) / 지난 만남 / 할 말이 없을 때만 장면 소재 하나(`MateScene.quiet`: 자음만 · 심심하다는 말). 말투 · 대화 예시는 없다(ADR 0042).
    - 메시지: 이번 연결 최근 `max(MateScene.HISTORY 30, history-lines)`개(앞 답장은 표정 · 말, 바로 앞 답만 지문까지, `chat_messages.aside`) + 이번 말. `LlmPurpose.CHAT`.
-   - 결과 해석(`MateScene.parse`): `말`은 대사(`content`), `지문`은 말풍선 위(`narration`, 칸 이름 없이 `*…*`로 섞어 써도 옮긴다), `표정`은 목록 안이면 그대로 · 밖이면 첫 표정. 대사가 없으면 예외 → 대체 대사. 스트리밍(28)은 `reply {content, narration}`.
+   - 결과 해석(`MateScene.parse`): `말`은 대사(`content`), `지문`은 말풍선 위(`narration`, 칸 이름 없이 `*…*`로 섞어 써도 옮긴다), `표정`은 목록 안이면 그대로 · 없거나 밖이면 null(얼굴 그대로, `MateScene.expression`, 반응과 같음, ADR 0044). 대사가 없으면 예외 → 대체 대사. 스트리밍(28)은 `reply {content, narration}`.
 5. 마감 초과·실패면 대체 대사: 캐릭터 설정의 `REPLY_FALLBACK` 대사(순서대로) → 없으면 `fixed.lines.yml`의 `fallbacks.reply`. 이때 signal은 없고 호감도 · 배경 · 크레딧은 바뀌지 않는다.
 6. 배경(`BackgroundPicker`, ADR 0032): LLM 답장일 때만 결정 모델이 "그대로" 또는 메이트 배경(`character_backgrounds`, 보기 설명 = `guide`) 중 하나를 고른다. 트랜잭션 밖. 에피소드에 배경이 있는 메이트(채린 · 서도현)는 고르지 않고 16에서 정한 장면 배경 그대로다(ADR 0041).
 7. 점수(에피소드 없는 캐릭터만, 메이트는 종류가 없어 0점): `ChatScorer.score` — 캐릭터 `scores` 표(없으면 `capsule.dialogue.chat-scores`). 연결당 한 번(`once-per-session`), 반복 점수(`repeat-points`), 최근 10턴에 같은 종류가 이미 2번이면 오르는 점수는 0.
@@ -382,10 +382,10 @@ sequenceDiagram
 4. 이벤트: `reply` `{content}`(지금까지의 대사 전체, 조각이 아님) 여러 번 → `done`(20과 같은 `MessageResponse`) → 음성을 켰으면 그사이 `audio` 조각(문장 단위 mp3, `seq` 순서 = 재생 순서) → `audio_end` → 끝. 스트림 도중 오류는 `error`(`ErrorResponse`).
 5. 사용자가 연결을 끊어도 답장은 끝까지 만들어 저장한다. 같은 `requestId`로 다시 보내면 받는다.
 
-음성(ADR 0034 · 0036): `VoiceStreams`가 설정(빠르기)과 메이트 목소리(`VoiceQuery`: `tts_voice` · `tts_model` · `tts_instructions`, 비면 `capsule.tts.*` 기본값)로 `VoiceStream`을 연다. `TtsSegmenter`가 흘러오는 글을 문장 끝(. ! ? … ~ 줄바꿈)에서 자르고 첫 조각만 쉼표에서도 자른다. `SpeechText`가 지문 · 이모지 · 자모만 있는 말을 뺀다. 조각은 한 줄로 TTS에 넘긴다. `done` 뒤 `wait-after-done`(30초)까지 남은 음성을 기다린다. 19 상태 반응도 `tts`면 대사 전체를 mp3 하나로(`speakOnce`, 20 크레딧).
+음성(ADR 0034 · 0036): `VoiceStreams`가 설정(빠르기)과 메이트 목소리(`VoiceQuery`: `tts_voice` · `tts_model` · `tts_instructions`, 비면 `capsule.tts.*` 기본값)로 `VoiceStream`을 연다. `TtsSegmenter`가 흘러오는 글을 문장 끝(. ! ? … ~ 줄바꿈)에서 자르고 첫 조각만 쉼표에서도 자른다. `SpeechText`가 지문 · 이모지 · 자모만 있는 말을 뺀다. 조각은 한 줄로 TTS에 넘긴다. `done` 뒤 `wait-after-done`(30초)까지 남은 음성을 기다린다. 스트림 도중 실패해 `done`이 대체 대사(`fallback`)면 `VoiceStream.finishInstead`: 아직 안 만든 원래 답 조각은 버리고 대체 대사를 처음부터 읽는다(이미 보낸 조각은 되돌릴 수 없음, ADR 0044). 19 상태 반응도 `tts`면 대사 전체를 mp3 하나로(`speakOnce`, 20 크레딧).
 
 `DialogueService.streamed`의 상태 규칙 (`state`: 0 = 첫 대사 전, 1 = 흘려 보내는 중, 2 = 대체 대사로 넘어감):
-- 공급자가 스트리밍으로 원문을 넘길 때마다 `ReplyStream.partial`로 지금까지의 대사를 꺼낸다(대사 글 그대로, 옛 형식 JSON이면 `"reply"` 값). 표정은 `done`에서(대사가 끝난 뒤 결정 모델). 비었거나 직전과 같으면 보내지 않는다.
+- 공급자가 스트리밍으로 원문을 넘길 때마다 `ReplyStream.partial`로 지금까지의 대사를 꺼낸다(대사 글 그대로, 옛 형식 JSON이면 `"reply"` 값). 표정은 `done`에서(답의 `표정:` 줄). 비었거나 직전과 같으면 보내지 않는다.
 - 첫 대사가 오면 0 → 1. 1이면 계속 보낸다.
 - `llm-budget`(7초)이 지났는데 아직 0이면 0 → 2로 바꾸고 대체 대사로 답한다. LLM 호출은 끝까지 돌고 기록되지만 그 뒤 온 글은 보내지 않는다.
 - 마감 안에 첫 대사가 왔으면(1) 끝까지 기다린다. 이미 보인 글을 대체 대사로 바꾸지 않기 위해서다. 상한은 LLM `http-timeout`(30초).
@@ -412,7 +412,7 @@ sequenceDiagram
 - trigger: `IDLE_TALK` → `IDLE`, 나머지(`PRESENT` · `AWAY` · `RETURN`)는 그대로(`DialogueService.triggerOf`). 서비스 19에서 `GREETING`은 나오지 않는다(16 응답의 인사 표정과 실험실만 씀). `intensity`는 `AWAY`에만(없으면 1, 1~`away-intensity-max` 3, 넘으면 400). 강도 2·3은 상황 칸 `AWAY_2`·`AWAY_3`.
 - 친밀도 단계(`RelationQuery.stage`, 1~5)를 읽어 말투를 고른다.
 - AI 대사: `reaction-llm-triggers` = `GREETING`, `AWAY`, `RETURN`, `IDLE`. `ReactionWriter.generate`를 마감(7초) 안에(`LlmPurpose.REACTION`).
-  - 캐릭터 설정이 있으면 반응 고정 블록(`scene.reaction`: 바이블 + 규칙만, 캐시) + 반응 카드(`ReactionWriter.card`: 닉네임, 그 단계 관계 설명 한 줄, 지난 연결 흐름, IDLE이면 장면 소재 하나(`MateScene.idleTalk`), 이 상황 · 단계의 미리 쓴 대사 두 줄(말투 예시), 피할 말버릇, "한두 문장, 다그치지 않기"). 메시지는 최근 `reaction-context-lines`(6)줄 + `(방금 일어난 일: …)`. LLM은 대사만 쓰고 표정은 답장과 같이 `ExpressionPicker`가.
+  - 캐릭터 설정이 있으면 반응 고정 블록(`scene.reaction`: 바이블 + 규칙만, 캐시) + 반응 카드(`ReactionWriter.card`: 닉네임, 그 단계 관계 설명 한 줄, 지난 연결 흐름, IDLE이면 장면 소재 하나(`MateScene.idleTalk`), 이 상황 · 단계의 미리 쓴 대사 두 줄(말투 예시), 피할 말버릇, "한두 문장"). 메시지는 최근 `reaction-context-lines`(6)줄 + `(방금 일어난 일: …)`. 표정 · 지문 · 말 세 줄로 쓰고, 표정은 답장과 같은 규칙(`MateScene.expression`: 없거나 목록 밖이면 null).
   - 설정이 없으면 `reaction.system` 공통 프롬프트, 감정 후보는 `capsule.dialogue.emotions`.
 - 미리 쓴 대사: LLM이 마감을 넘기거나 실패한 경우. `CharacterContents.next`(그 상황·단계 대사를 연결 단위로 순서대로) → 없으면 `FixedLines.reaction`(공통 `fixed.lines.yml`). 이때 감정은 비우고(`fallback: true`) 동작도 없다(TODO J-12).
 - 음성: 요청 `tts` + 설정 `voiceEnabled` + 20 크레딧이면 대사 mp3를 같이 준다(ADR 0034, 2026-11-25).
@@ -598,7 +598,7 @@ sequenceDiagram
 | 로어북 카드 | `profile.yml`의 `lore`(공통) · `episodes[].lore`(그 장면만). 한 턴 최대 `MateScene.LORE`장 |
 | 캐릭터별 호감도 점수표 (에피소드 없는 캐릭터만, 지금 메이트는 안 씀) | `profile.yml`의 `scores` (없으면 `capsule.dialogue.chat-scores`) |
 | 피할 말버릇 | `profile.yml`의 `habits` |
-| 표정 이름 · 표정 고르는 기준 | `profile.yml`의 `expressions`, `expressionGuide` (결정 모델 질문 문구는 `ExpressionPicker`) |
+| 표정 이름 · 표정 고르는 기준 | `profile.yml`의 `expressions`, `expressionGuide` (답 형식에 한 줄씩 들어감, `MateScene.format`. 목록 밖 이름이 대사 · 설명에 있으면 불러오지 않음) |
 | 표정 → Live2D 모션 매핑 | `live2d_reaction_maps` (content, 예시 데이터는 `db/seed/R__demo_content.sql`) |
 | 메이트 화면 칸 · 모델 · 이미지 · 목소리 | 관리용 API `/internal/content/**` (ADR 0033 · 0036). 세계관 · 내 역할 · 연령 등급 · 단계 이름은 등록 API에 없어 DB에 직접 |
 | 메이트 배경 · 의상 목록 | 관리용 API `PUT /internal/content/mates/{mateId}/backgrounds` · `/outfits` (`character_backgrounds` · `character_outfits`) |
@@ -617,7 +617,7 @@ sequenceDiagram
 | 메시지 속도 제한 | `capsule.dialogue.message-limit`·`message-limit-window` |
 | 채팅 답 길이(문장 수) | 바로: 실험실 '운영 설정'. 기본값: `capsule.dialogue.reply-min-sentences` · `reply-max-sentences` |
 | LLM 마감(7초) | `capsule.dialogue.llm-budget` |
-| 공급자 | 바로: 실험실 '운영 설정'의 AI 공급자 · 모델(provider · fallback-provider · routes, 키가 있는 공급자만). 기본값: 환경변수 `CAPSULE_LLM_PROVIDER`(+ 키), 결정 모델은 `CAPSULE_LLM_DECIDE_PROVIDER` |
+| 공급자 | 기본 · 대체 공급자는 환경변수만: `CAPSULE_LLM_PROVIDER` · `CAPSULE_LLM_FALLBACK_PROVIDER`(+ 키, 대체는 기본과 달라야 함, 키가 없으면 앱이 안 뜸, ADR 0044). 결정 모델은 `CAPSULE_LLM_DECIDE_PROVIDER`. 실험실 '운영 설정'은 용도별 모델 · 한도 · 용도별 공급자(routes)만 (용도별 공급자는 실험실이 덮을 수 있음). 시작 로그 "LLM 공급자: …"에 지금 값 |
 | 고급 모드 모델 | `capsule.llm.advanced-model` (환경변수, J-16) |
 | 음성 공급자 · 기본 목소리 | 환경변수 `CAPSULE_TTS_PROVIDER`, `TtsProperties` 기본값. 메이트별 목소리는 관리용 API |
 | 용도별 모델 등급·토큰 한도 | `capsule.llm.routes` |

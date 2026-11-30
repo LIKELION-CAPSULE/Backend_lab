@@ -50,6 +50,24 @@ public class LlmGateway {
         provider(props.defaults().provider()); // 설정 오타는 앱 시작 때 잡는다
     }
 
+    /**
+     * 장애 때 지금 어느 공급자로 도는지 로그 한 줄로 보이게 (2026-11-30: 대체 공급자가 기본과 같아 대체가 없던 것을 늦게 알았다).
+     * 지금 값으로: 용도별 공급자(routes[].provider)는 실험실 '운영 설정'이 덮을 수 있다
+     */
+    @org.springframework.context.event.EventListener(org.springframework.boot.context.event.ApplicationReadyEvent.class)
+    public void logProviders() {
+        LlmProperties s = props.current();
+        Map<LlmPurpose, String> routed = new java.util.TreeMap<>();
+        s.routes().forEach((purpose, r) -> {
+            if (present(r.provider())) routed.put(purpose, r.provider());
+        });
+        log.info(
+                "LLM 공급자: 기본 {}, 대체 {}, 용도별 {}",
+                s.provider(),
+                present(s.fallbackProvider()) ? s.fallbackProvider() : "없음",
+                routed);
+    }
+
     public Llm.Result complete(
             LlmPurpose purpose,
             List<Llm.SystemBlock> system,
@@ -61,6 +79,17 @@ public class LlmGateway {
         LlmProperties.Route route = settings.route(purpose);
         String primary = primary(settings, ctx, route);
         LlmCallException last = null;
+        // 화면에 글이 나간 스트림은 다시 부르지 않는다: 같은 onText로 처음부터 다시 흘리면 화면 글이 되감기고 비용이 두 배다.
+        // 받는 쪽이 화면에 나갔는지 알면(TextSink) 그 값으로: 숨긴 칸(표정 줄)만 온 때는 대체 공급자로 넘어가도 된다
+        java.util.concurrent.atomic.AtomicBoolean received = new java.util.concurrent.atomic.AtomicBoolean();
+        Consumer<String> sink = onText == null
+                ? null
+                : text -> {
+                    received.set(true);
+                    onText.accept(text);
+                };
+        java.util.function.BooleanSupplier streamed =
+                onText instanceof Llm.TextSink shown ? shown::shown : received::get;
         for (String name : order(settings, ctx, route)) {
             LlmProvider provider = provider(name);
             String model = !name.equals(primary)
@@ -88,16 +117,18 @@ public class LlmGateway {
                 long t0 = System.nanoTime();
                 Llm.Result r;
                 try {
-                    r = provider.complete(req, onText);
+                    r = provider.complete(req, sink);
                 } catch (LlmCallException e) {
                     record(ctx, req, name, null, e.getMessage(), t0);
                     last = e;
+                    if (streamed.getAsBoolean()) throw e; // 서비스가 대체 대사로 (재시도 · 대체 공급자 없이)
                     if (!e.retryable() || attempt >= settings.maxRetries()) break;
                     pause();
                     continue;
                 } catch (RuntimeException e) {
                     record(ctx, req, name, null, e.toString(), t0);
                     last = LlmCallException.unexpected(name, e);
+                    if (streamed.getAsBoolean()) throw last;
                     break;
                 }
                 if (LlmCallException.REFUSAL.equals(r.stopReason())) {

@@ -22,7 +22,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 /**
- * 배경은 대화 흐름에 따라 결정 모델이 고른다 (ADR 0032, 명세 20 '배경'). 표정 고르기(ExpressionPicker)와 같은 방식:
+ * 배경은 대화 흐름에 따라 결정 모델이 고른다 (ADR 0032, 명세 20 '배경'):
  * 답장을 다 쓴 뒤 "그대로" 또는 메이트 배경 중 하나. 보기가 그 목록뿐이라 목록 밖 배경은 나오지 않는다.
  */
 // TODO(judgment): J-18 ① 메이트별 배경 목록 · guide 문구(데이터) ② 너무 자주 바뀌지 않게 할 규칙. 지금은 매 답장 고르고 제한 없음

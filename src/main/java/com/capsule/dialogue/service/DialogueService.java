@@ -17,6 +17,7 @@ import com.capsule.credit.api.CreditCommands;
 import com.capsule.credit.api.CreditQuery;
 import com.capsule.credit.api.CreditTypes.Credits;
 import com.capsule.credit.api.CreditTypes.SpendResult;
+import com.capsule.dialogue.client.Llm;
 import com.capsule.dialogue.config.DialogueProperties;
 import com.capsule.dialogue.domain.ChatMessage;
 import com.capsule.dialogue.domain.Conversation;
@@ -252,7 +253,7 @@ public class DialogueService {
         }
         // 명세 19: 모션·표정은 대사의 감정으로 고른다 (trigger 기준 '알아채는' 동작은 18이 줌)
         // TODO(judgment): J-04 ④ 강도를 동작에도 쓸지. 지금은 대사(고정 대사 칸 · LLM 입력)에만
-        // 감정 후보는 캐릭터 표정 목록(character_profiles.expressions, 결정 모델이 고름, ADR 0028).
+        // 감정 후보는 캐릭터 표정 목록(character_profiles.expressions): 답의 표정 줄, 없거나 목록 밖이면 null (ADR 0044).
         // 설정이 없는 캐릭터만 공통 후보(capsule.dialogue.emotions)
         Reaction reaction = emotionReaction(characterId, line.emotion());
         ReactionVoice voice = reactionVoice(userId, characterId, requestId, line.content(), tts);
@@ -578,7 +579,7 @@ public class DialogueService {
                         reaction.expression(),
                         affinity,
                         violation.isEmpty() && outcome.isEmpty(),
-                        audio(request.tts()),
+                        null, // audioBase64: 답장 음성은 28 스트리밍 audio 이벤트로만 (명세 28 '음성')
                         mode,
                         charged,
                         credits,
@@ -609,6 +610,9 @@ public class DialogueService {
                 PromptVars.tail(history, props.current().signalContextLines()),
                 LlmContext.app(userId, sessionId, null));
         if (!props.current().memoryEnabled() || violation.isPresent()) return response; // 위반한 말은 기억하지 않는다
+        // "ㅇㅇ" · "ㅋㅋ"처럼 자음 · 말줄임뿐인 말에는 기억할 게 없어 기억 정리(LLM 1~3번)를 부르지 않는다.
+        // 대체 대사 턴은 돌린다: 사용자 말의 사실은 답장 LLM이 실패한 것과 상관없다. 심심하다는 말도 돌린다("심심해서 기타 배워")
+        if (MateScene.reactionOnly(request.content())) return response;
         if (props.current().memoryAsync()) LLM_THREADS.execute(remember);
         else remember.run();
         return response;
@@ -648,18 +652,27 @@ public class DialogueService {
         // 0 = 첫 대사 전, 1 = 흘려 보내는 중, 2 = 대체 대사로 넘어감 (넘어간 뒤 온 글은 보내지 않는다)
         AtomicInteger state = new AtomicInteger();
         Partial[] last = {null};
-        Consumer<String> onText = raw -> {
-            String content = ReplyStream.partial(raw);
-            Partial part = new Partial(content == null ? "" : content, MateScene.narration(raw));
-            if ((part.content().isBlank() && part.narration() == null) || part.equals(last[0])) return;
-            if (state.compareAndSet(0, 1) || state.get() == 1) {
-                last[0] = part;
-                try {
-                    onReply.accept(part);
-                } catch (RuntimeException e) {
-                    // 화면 쓰기 실패를 LLM 실패로 바꾸지 않는다 (게이트웨이가 다른 공급자로 다시 부르면 비용 두 번)
-                    log.debug("스트림 대사 보내기 실패: {}", e.toString());
+        // 화면에 나간 게 있는지(대사 · 지문)를 게이트웨이에 알린다: 나간 뒤 실패하면 다시 부르지 않고, 숨긴 칸만 온 때는 대체 공급자로
+        Llm.TextSink onText = new Llm.TextSink() {
+            @Override
+            public void accept(String raw) {
+                String content = ReplyStream.partial(raw);
+                Partial part = new Partial(content == null ? "" : content, MateScene.narration(raw));
+                if ((part.content().isBlank() && part.narration() == null) || part.equals(last[0])) return;
+                if (state.compareAndSet(0, 1) || state.get() == 1) {
+                    last[0] = part;
+                    try {
+                        onReply.accept(part);
+                    } catch (RuntimeException e) {
+                        // 화면 쓰기 실패를 LLM 실패로 바꾸지 않는다 (게이트웨이가 다른 공급자로 다시 부르면 비용 두 번)
+                        log.debug("스트림 대사 보내기 실패: {}", e.toString());
+                    }
                 }
+            }
+
+            @Override
+            public boolean shown() {
+                return last[0] != null;
             }
         };
         CompletableFuture<ChatOutcome> call =
@@ -691,8 +704,8 @@ public class DialogueService {
 
     /**
      * 이미 답한 requestId면 저장된 답장. mode는 저장된 답장의 모드(요청 값이 아니라), safety는 위반 기록으로,
-     * charged는 처음 답할 때와 같게: 고급 모드이고 위반 턴이 아니고 LLM 답장이었으면(사용자 말에 종류가 남음 = fallback 아님) 30.
-     * credits는 고급 모드면 지금 크레딧 (재전송은 다시 깎지 않는다)
+     * charged는 처음 답할 때와 같게: 이 requestId로 실제로 깎인 크레딧(원장). 옛 추정(사용자 말에 종류가 남음 = LLM 답장)은
+     * 종류를 고르지 않는 메이트에서 늘 0이었다 (2026-11-30). credits는 고급 모드 · 음성이면 지금 크레딧 (재전송은 다시 깎지 않는다)
      */
     private Optional<MessageResponse> answered(Conversation conversation, SessionInfo session, MessageRequest request) {
         // ponytail: 재전송 때 원래 delta(와 감정·모션·표정·fallback)는 다시 보여주지 않음 (명세 20). 필요하면 chat_messages에 같이 저장
@@ -705,11 +718,7 @@ public class DialogueService {
                     Credits credits = null;
                     boolean advanced = mode == ChatMode.ADVANCED;
                     if (advanced || m.isVoiceCharged()) {
-                        boolean llmReply = !warned
-                                && question(conversation, request)
-                                        .map(q -> q.getSignal() != null)
-                                        .orElse(false);
-                        if (llmReply) charged = (advanced ? ADVANCED_COST : 0) + (m.isVoiceCharged() ? VOICE_COST : 0);
+                        charged = creditQuery.spentFor(userId, request.requestId());
                         credits = tx.execute(s -> creditQuery.current(userId));
                     }
                     return new MessageResponse(
@@ -722,7 +731,7 @@ public class DialogueService {
                             null,
                             unchanged(userId, session.characterId()),
                             false,
-                            audio(request.tts()),
+                            null, // audioBase64: 답장 음성은 28 스트리밍 audio 이벤트로만 (명세 28 '음성')
                             mode,
                             charged,
                             credits,
@@ -899,14 +908,6 @@ public class DialogueService {
 
     private <T> Optional<T> withinBudget(Supplier<T> call) {
         return await(start(call));
-    }
-
-    /**
-     * 20 응답의 audioBase64는 늘 null: 답장 음성은 28 스트리밍의 audio 이벤트로만 (명세 28 '음성', ADR 0034).
-     * 상태 반응(19) 음성은 {@link #reactionVoice}
-     */
-    private static String audio(Boolean tts) {
-        return null;
     }
 
     /** 크레딧 내역 문구 (명세 33 · 34): "고급 모드 · 채린" · "보이스 대화 · 채린" · "고급 모드 · 보이스 대화 · 채린" */

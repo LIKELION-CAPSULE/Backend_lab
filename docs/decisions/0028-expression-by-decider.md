@@ -1,5 +1,7 @@
 # 0028 표정은 대사를 다 쓴 뒤 결정 모델(Jev)이 캐릭터 표정 목록에서 고른다
 
+> 2026-11-30: 메이트는 0044가 바꿨다. 답의 `표정:` 줄만 쓰고, 없거나 목록 밖이면 null. `ExpressionPicker`는 지웠다
+
 - 결정
   - 답장(20 · 28)과 상태 반응(19)에서 LLM은 대사만 쓴다. 표정 지시를 프롬프트(`scene.system`)에서 뺀다
   - 대사가 끝나면 `ExpressionPicker`가 `Decider`(DECIDE 용도, 설정상 Jev)에 묻는다: 상태 = 사용자 말 + 대사, 보기 = 캐릭터 표정 목록(`character_profiles.expressions`), 보기 설명 = `expression_guide`(표정마다 언제 쓰는지)
