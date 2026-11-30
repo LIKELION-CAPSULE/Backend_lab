@@ -257,16 +257,17 @@ class RecordApiTest {
 
     @Test
     void dayReturnsEveryConnectionOfThatDay() throws Exception {
-        for (int i = 0; i < 7; i++) { // KST 11/4 05:00부터 1시간마다 7번
+        for (int i = 0; i < 7; i++) { // KST 11/4 00:00부터 1시간마다 7번 (하루는 0시에 바뀜)
             connection(
                     1,
-                    java.time.Instant.parse("2026-11-03T20:00:00Z")
+                    java.time.Instant.parse("2026-11-03T15:00:00Z")
                             .plusSeconds(3600L * i)
                             .toString(),
                     60,
                     60);
         }
-        connection(1, "2026-11-04T20:00:00Z", 60, 60); // KST 11/5 05:00 → 다음 날
+        connection(1, "2026-11-03T14:59:00Z", 60, 60); // KST 11/3 23:59 → 전날
+        connection(1, "2026-11-04T15:00:00Z", 60, 60); // KST 11/5 00:00 → 다음 날
 
         records("range=DAY&date=2026-11-04")
                 .andExpect(status().isOk())
