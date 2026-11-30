@@ -100,7 +100,7 @@ capsule:
     memory-async: true # 기억 정리를 답장 뒤 따로 돈다 (테스트는 false: 바로 돌려서 확인)
     memory-enabled: true # 끄면 새 기억을 만들지 않는다 (매 턴 결정 모델 1번 + 한 줄 쓰기 0~1번이 빠짐)
     llm-budget: 7s # 명세 19·20·22: 이 안에 LLM이 못 만들면 고정 대사 (실험실은 넘었는지 표시만). 2026-11-06 승희: 5초 → 7초 (당시 답이 길어 5초면 22턴 중 4번 대체)
-    in-flight-wait: 10s # 명세 20: 같은 requestId가 처리 중이면 이만큼 기다린다 (LLM 7초 + 저장 여유). 지나면 이 요청이 이어서 답함
+    in-flight-wait: 35s # 명세 20: 같은 requestId가 처리 중이면 이만큼 기다린다. 지나면 이 요청이 이어서 답함. 스트리밍(28)은 마감 뒤에도 끝까지 받아(최대 http-timeout 30초) 10초면 같은 답을 LLM · 기억 정리로 한 번 더 돌렸다 (2026-11-30)
     in-flight-poll: 200ms #   기다리는 동안 답장이 저장됐는지 보는 간격
     message-limit: 30 # 명세 20: 사용자 한 명이 window 안에 보낼 수 있는 메시지 수 (넘으면 429, 재전송은 세지 않음)
     message-limit-window: 1m
