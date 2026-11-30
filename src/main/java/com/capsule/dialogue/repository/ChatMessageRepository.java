@@ -15,17 +15,6 @@ public interface ChatMessageRepository extends JpaRepository<ChatMessage, Long> 
 
     List<ChatMessage> findByConversationIdAndSessionIdOrderById(long conversationId, long sessionId);
 
-    /**
-     * 이 연결 전에 사용자가 말한 날들 (한국 날짜 'YYYY-MM-DD', 47 초기화로 가린 것 제외).
-     * 메이트 이야기(ADR 0040)가 몇 번째 대목인지를 이걸로 센다: 진행 상황을 따로 저장하지 않는다
-     */
-    @Query(
-            value = "select distinct to_char(created_at at time zone 'Asia/Seoul', 'YYYY-MM-DD') from chat_messages"
-                    + " where conversation_id = :conversationId and connection_id <> :sessionId"
-                    + " and sender = 'USER' and hidden_at is null",
-            nativeQuery = true)
-    List<String> findEarlierDays(long conversationId, long sessionId);
-
     /** 아직 카드로 못 쓴 메시지 전부 (이번 연결 + 앞선 종료에서 카드 쓰기에 실패한 것) */
     List<ChatMessage> findByConversationIdAndRecappedAtIsNullOrderById(long conversationId);
 

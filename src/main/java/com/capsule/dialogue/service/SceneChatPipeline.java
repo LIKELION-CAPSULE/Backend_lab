@@ -1,7 +1,6 @@
 package com.capsule.dialogue.service;
 
 import com.capsule.common.settings.RuntimeSettings;
-import com.capsule.common.time.ClockConfig;
 import com.capsule.dialogue.client.Llm;
 import com.capsule.dialogue.client.LlmGateway;
 import com.capsule.dialogue.client.LlmJson;
@@ -15,29 +14,25 @@ import com.capsule.dialogue.dto.ChatLine;
 import com.capsule.dialogue.dto.ChatOutcome;
 import com.capsule.dialogue.dto.LlmContext;
 import com.capsule.dialogue.dto.LlmPurpose;
-import java.time.Clock;
-import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
 import java.util.regex.Pattern;
-import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
 
 /**
  * 메이트 답장 (ADR 0037 · 0039 · 0040). 캐릭터 설정은 DB(CharacterContent, 원본은 characters/<code>/profile.yml).
- * LLM은 한 번: [mate.system: 정체성 · 지금 장면 · 장면 말투 · 규칙 · 답 형식 (캐시)] + [상황 카드: 이번 턴의 소재] + 이번 연결 대화.
+ * LLM은 한 번: [mate.system: 정체성 · 지금 장면 · 장면 말투 · 규칙 · 답 형식 (캐시)] + [상황 카드: 이번 턴의 기억 · 설정 카드] + 이번 연결 대화.
  * 에피소드가 있는 설정이 없는 캐릭터는 공통 프롬프트(SimpleChatPipeline). 에피소드 없는 옛 장면 구조(말포이)는 2026-11-29에 지웠다
  */
 @Component
 @RequiredArgsConstructor
 public class SceneChatPipeline implements ChatPipeline {
 
-    private static final String TODAY = "TODAY";
     /** trace 키: 메이트 답의 숨긴 칸 (DialogueService가 chat_messages.aside에 저장) */
     public static final String ASIDE = "aside";
     /** 지문 (말풍선 위). 품질 테스트가 읽는다 */
@@ -50,7 +45,6 @@ public class SceneChatPipeline implements ChatPipeline {
     private final CharacterContents contents;
     private final SimpleChatPipeline generic;
     private final RuntimeSettings<DialogueProperties> props;
-    private final Clock clock;
 
     @Override
     public String name() {
@@ -70,11 +64,9 @@ public class SceneChatPipeline implements ChatPipeline {
         // 메이트 구조 (ADR 0037): 답장 전 LLM 없이 코드가 기억 · 로어북을 고른다
         PromptVersion system = prompts.resolve(PromptKey.MATE_SYSTEM, characterId, in.pinnedPrompts());
         DialogueProperties now = props.current(); // 운영 설정: 실험실에서 바꾸면 다음 답장부터
-        String card = MateScene.card(c, in, today(c, clock), ctx.sessionId());
+        String card = MateScene.card(c, in, ctx.sessionId());
         List<Llm.SystemBlock> blocks = List.of(
-                new Llm.SystemBlock(
-                        PromptService.render(system.getBody(), MateScene.systemVars(c, in.stage(), in.nickname())),
-                        true),
+                new Llm.SystemBlock(PromptService.render(system.getBody(), MateScene.systemVars(c, in.stage())), true),
                 new Llm.SystemBlock(card, false));
         List<Llm.ChatTurn> messages =
                 new ArrayList<>(PromptVars.turns(in.history(), Math.max(MateScene.HISTORY, now.historyLines())));
@@ -100,22 +92,6 @@ public class SceneChatPipeline implements ChatPipeline {
         trace.put(SCENE_CARD, card);
         trace.put("raw", r.text());
         return ChatOutcome.of(reply.strip(), emotion, trace);
-    }
-
-    /** 고정 블록 공통 변수 (MateScene.systemVars가 장면 · 답 형식을 더한다): 바이블 · 규칙 · 이름 · 장면 말투 · 말투 예시 */
-    public static Map<String, String> systemVars(CharacterContent c, int stage, String nickname) {
-        Map<String, String> vars = new LinkedHashMap<>();
-        vars.put("bible", c.bible());
-        vars.put("rules", c.rules());
-        vars.put("speaker", c.speaker());
-        vars.put("relation", PromptVars.orNone(c.toneFor(stage), "보통"));
-        vars.put(
-                "samples",
-                c.samplesFor(stage).stream()
-                        .map(s ->
-                                "사용자: " + s.user() + "\n" + c.speaker() + ": " + PromptVars.named(s.reply(), nickname))
-                        .collect(Collectors.joining("\n\n")));
-        return vars;
     }
 
     /**
@@ -158,14 +134,6 @@ public class SceneChatPipeline implements ChatPipeline {
         String reply = LlmJson.str(json.path("reply"));
         if ((reply == null || reply.isBlank()) && text.indexOf('{') > 0) return text.substring(0, text.indexOf('{'));
         return reply;
-    }
-
-    /** 캐릭터의 오늘 근황: TODAY 대사를 요일(월 = 0)로 고른다 (결정 19). 없으면 null */
-    public static String today(CharacterContent c, Clock clock) {
-        List<CharacterContent.Line> notes = c.linesFor(TODAY, 1);
-        if (notes.isEmpty()) return null;
-        int day = LocalDate.now(clock.withZone(ClockConfig.KST)).getDayOfWeek().getValue() - 1;
-        return notes.get(day % notes.size()).text();
     }
 
     public static int userTurns(List<ChatLine> history) {

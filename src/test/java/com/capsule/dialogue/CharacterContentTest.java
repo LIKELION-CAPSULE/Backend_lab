@@ -207,11 +207,9 @@ class CharacterContentTest {
                 c.expressionGuide(),
                 c.stageTones(),
                 c.lines(),
-                c.samples(),
                 c.scores(),
                 c.habits(),
                 c.lore(),
-                c.episodes(),
-                c.mate());
+                c.episodes());
     }
 }

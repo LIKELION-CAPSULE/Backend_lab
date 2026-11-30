@@ -39,61 +39,32 @@ class MateSceneTest {
     @Test
     void chaerinRunsOnAnEpisode() {
         assertThat(CHAERIN.episode().code()).isEqualTo("EP01");
-        assertThat(MateScene.systemVars(CHAERIN, 1, "민수").get("episode")).contains("방과 후 교실");
+        assertThat(MateScene.systemVars(CHAERIN, 1).get("episode")).contains("방과 후 교실");
     }
 
     @Test
     void cardCarriesOnlyTheMemoriesThisTurnNeeds() {
         // 첫 대화: 늘 아는 것 + 하다 만 이야기. 강아지 얘기는 안 꺼냈으니 없다
-        String first = MateScene.card(CHAERIN, input("나 왔어", List.of()), "딸기우유 품절", 7L);
-        assertThat(first).contains("미대 준비", "실기 모의평가", "채린 오늘").doesNotContain("콩이");
-        // 뒤 턴: 키워드가 걸린 기억만. 하다 만 이야기 · 근황은 다시 안 넣는다
+        String first = MateScene.card(CHAERIN, input("나 왔어", List.of()), 7L);
+        assertThat(first).contains("미대 준비", "실기 모의평가").doesNotContain("콩이");
+        // 뒤 턴: 키워드가 걸린 기억만. 하다 만 이야기는 다시 안 넣는다
         List<ChatLine> history = List.of(user("나 왔어"), mate("왔네."));
-        String later = MateScene.card(CHAERIN, input("우리 강아지 또 사고 침", history), "딸기우유 품절", 7L);
-        assertThat(later).contains("미대 준비", "콩이").doesNotContain("실기 모의평가", "채린 오늘");
-        // 공부 세션 개념 · 실제 날짜는 카드에 없다 (장면 시간을 따른다, E-8)
-        assertThat(first + later).doesNotContain("공부한 지", "쉬는 시간", "실제 날짜");
+        String later = MateScene.card(CHAERIN, input("우리 강아지 또 사고 침", history), 7L);
+        assertThat(later).contains("미대 준비", "콩이").doesNotContain("실기 모의평가");
+        // 공부 세션 개념 · 실제 날짜 · 근황은 카드에 없다 (장면 시간을 따른다, E-8. 근황은 LLM이 장면 안에서, ADR 0042)
+        assertThat(first + later).doesNotContain("공부한 지", "쉬는 시간", "실제 날짜", "채린 오늘");
         // 기분은 연결 안에서 같다
         assertThat(MateScene.mood(7L)).isEqualTo(MateScene.mood(7L));
-        // 말투 예시는 고정 블록이 아니라 카드에, 지금 단계 묶음에서 5개씩 매번 다르게
-        assertThat(MateScene.systemVars(CHAERIN, 1, "민수")).doesNotContainKey("samples");
-        // 답 형식은 답장 · 상태 반응이 같은 글 (표정은 단계와 상관없이 전부)
-        assertThat(MateScene.systemVars(CHAERIN, 1, "민수").get("format"))
-                .contains("표정: 삐짐 · 행복 · 경멸 · 하품 · 화남 · 웃음 · 수줍음 · 집중 중 하나", "지문:", "말:");
-        assertThat(first).contains("<말투 예시");
-        List<CharacterContent.Sample> pool = java.util.stream.IntStream.range(0, 30)
-                .mapToObj(i -> new CharacterContent.Sample(1, "u" + i, "r" + i))
-                .toList();
-        CharacterContent big = new CharacterContent(
-                CHAERIN.characterId(),
-                CHAERIN.code(),
-                CHAERIN.version(),
-                CHAERIN.speaker(),
-                CHAERIN.bible(),
-                CHAERIN.rules(),
-                CHAERIN.safety(),
-                CHAERIN.expressions(),
-                CHAERIN.expressionGuide(),
-                CHAERIN.stageTones(),
-                CHAERIN.lines(),
-                pool,
-                CHAERIN.scores(),
-                CHAERIN.habits(),
-                CHAERIN.lore(),
-                CHAERIN.episodes());
-        assertThat(java.util.stream.IntStream.range(0, 5)
-                        .mapToObj(i -> MateScene.samples(big, 1))
-                        .peek(s -> assertThat(s).hasSize(MateScene.SAMPLES))
-                        .distinct()
-                        .count())
-                .isGreaterThan(1);
+        // 말투 · 대화 예시(few-shot)는 어디에도 넣지 않는다 (ADR 0042: 예시 문장 · 소품을 되풀이했다)
+        assertThat(MateScene.systemVars(CHAERIN, 1)).doesNotContainKey("samples");
+        assertThat(first + later).doesNotContain("예시");
+        // 답 형식은 답장 · 상태 반응이 같은 글 (표정은 단계와 상관없이 전부). 둘은 각자 자리에서 영상통화 중
+        assertThat(MateScene.systemVars(CHAERIN, 1).get("format"))
+                .contains("표정: 삐짐 · 행복 · 경멸 · 하품 · 화남 · 웃음 · 수줍음 · 집중 중 하나", "지문:", "말:", "영상통화");
+        // 장면 글에 소품 · 버릇 목록을 두지 않는다 (매 턴 보여서 그것만 되풀이했다)
+        CHAERIN.episodes().forEach(e -> assertThat(e.prompt()).doesNotContain("행동:", "지금 벌어지는 일:"));
         // 로어북: 채린 쪽 사실은 그 얘기가 나올 때만
-        assertThat(MateScene.card(CHAERIN, input("너 필통에 뭐 있어?", history), null, null))
-                .contains("굿즈");
-        // 다른 장면의 예시는 섞지 않는다
-        assertThat(MateScene.samples(CHAERIN.at("EP03"), 1))
-                .extracting(CharacterContent.Sample::reply)
-                .noneMatch(r -> r.contains("노을") || r.contains("감독 쌤"));
+        assertThat(MateScene.card(CHAERIN, input("너 필통에 뭐 있어?", history), null)).contains("굿즈");
     }
 
     @Test
@@ -143,48 +114,65 @@ class MateSceneTest {
         assertThat(ReplyStream.partial("표정: 기본\n지문: 하품한다.\n말:")).isNull();
         assertThat(ReplyStream.partial("표정: 기본\n지문: 하품한다.\n말: ")).isNull();
         assertThat(ReplyStream.partial("왔네.")).isEqualTo("왔네.");
-        // 다음 턴 프롬프트에는 표정 · 지문 칸까지
-        assertThat(PromptVars.turns(List.of(user("a"), new ChatLine(ChatMessage.CHARACTER, "왜", "지문: 하품한다.")), 10)
-                        .getLast()
-                        .text())
-                .isEqualTo("지문: 하품한다.\n말: 왜");
+        // 다음 턴 프롬프트에는 표정 · 지문 칸까지. 지문은 바로 앞 답에만 (앞 답들의 소품을 되풀이하지 않게)
+        List<ChatLine> two = List.of(
+                user("a"),
+                new ChatLine(ChatMessage.CHARACTER, "응", "표정: 웃음\n지문: 빨대를 문다."),
+                user("b"),
+                new ChatLine(ChatMessage.CHARACTER, "왜", "지문: 하품한다."));
+        List<com.capsule.dialogue.client.Llm.ChatTurn> turns = PromptVars.turns(two, 10);
+        assertThat(turns.get(1).text()).isEqualTo("표정: 웃음\n말: 응");
+        assertThat(turns.getLast().text()).isEqualTo("지문: 하품한다.\n말: 왜");
     }
 
-    /** ADR 0040: 메이트가 먼저 꺼내는 얘기 · 장면마다 다른 말투 · 그 상황에서만 들어가는 규칙 카드 */
+    /** ADR 0042: 대화는 사용자가 이끈다. 메이트 소재는 할 말이 없을 때만, 그 상황에서만 들어가는 규칙 카드 */
     @Test
-    void bringsItsOwnTopicsAndPullsRulesOnlyWhenTheyApply() {
-        String talk = "네가 꺼낼 얘기";
+    void bringsATopicOnlyWhenThereIsNothingToSay() {
         List<ChatLine> one = List.of(user("나 왔어"), mate("왔네."));
-        List<ChatLine> two = List.of(user("나 왔어"), mate("왔네."), user("그냥 있었어"), mate("그래."));
-        // 첫 말에는 안 꺼내고, 두 번째 말부터. 연달아 꺼내지 않고, 길게 털어놓는 중에는 끼어들지 않는다
-        assertThat(MateScene.card(CHAERIN, input("나 왔어", List.of()), null, 7L)).doesNotContain(talk);
-        assertThat(MateScene.card(CHAERIN, input("그냥 있었어", one), null, 7L)).contains(talk);
-        assertThat(MateScene.card(CHAERIN, input("ㅇㅇ", two), null, 7L)).doesNotContain(talk);
-        assertThat(MateScene.card(CHAERIN, input("가".repeat(MateScene.LONG), one), null, 7L))
-                .doesNotContain(talk);
+        // 사용자가 얘기를 하고 있으면 몇 턴이 지나도 소재를 넣지 않는다 (PM 테스트: 5턴마다 꺼내니 하던 얘기가 끊겼다)
+        List<ChatLine> long_ = new java.util.ArrayList<>();
+        for (int i = 0; i < 10; i++) {
+            long_.add(user("과제 얘기 " + i));
+            long_.add(mate("그래서?"));
+        }
+        assertThat(MateScene.card(CHAERIN, input("시장 조사가 제일 막막함", long_), 7L)).doesNotContain(MateScene.TOPIC);
+        assertThat(MateScene.card(CHAERIN, input("응", one), 7L)).doesNotContain(MateScene.TOPIC);
+        for (String talking : List.of("왜?", "??", "ㅠㅠ", "뭔 얘기 하는 거야?", "영화 얘기해 줘"))
+            assertThat(MateScene.card(CHAERIN, input(talking, one), 7L))
+                    .as(talking)
+                    .doesNotContain(MateScene.TOPIC);
+        // 할 말이 떨어졌을 때: 자음만 · 심심하다 · 아무 얘기나 해 달라 → 지금 장면 소재 하나
+        for (String quiet : List.of("ㅇㅇ", "ㅋㅋㅋㅋ", "…", "아 심심해", "아무 얘기나 해 줘")) {
+            String card = MateScene.card(CHAERIN, input(quiet, one), 7L);
+            assertThat(card).as(quiet).contains(MateScene.TOPIC);
+            String topic = card.substring(card.indexOf(MateScene.TOPIC) + MateScene.TOPIC.length())
+                    .split("\n")[0];
+            assertThat(CHAERIN.episode().topics()).contains(topic);
+        }
+        // 장면마다 소재가 넉넉하다 (랜덤으로 뽑아도 한 연결에서 잘 안 겹치게)
+        CHAERIN.episodes().forEach(e -> assertThat(e.topics()).as(e.code()).hasSizeGreaterThanOrEqualTo(90));
+        // 말 걸기 반응도 지금 장면의 소재를 하나 던진다
+        assertThat(MateScene.idleTalk(CHAERIN.at("EP03")))
+                .startsWith("이번 말: 한동안 조용해서 네가 먼저 말을 건다. 꺼낼 만한 얘기: ")
+                .satisfies(s -> assertThat(CHAERIN.at("EP03").episode().topics())
+                        .contains(s.substring(s.indexOf("얘기: ") + "얘기: ".length())));
         // 말투는 장면을 따른다
         assertThat(CHAERIN.toneFor(1)).contains("아직 어색한 단계");
         assertThat(CHAERIN.at("EP03").toneFor(1)).contains("편한 친구");
         // 규칙 카드: 그 말이 나왔을 때만 (영문 대소문자 무시), 키가 없는 다음 말에도 한 턴 더 남는다
         String rule = "AI냐고 묻거나";
-        assertThat(MateScene.card(CHAERIN, input("나 왔어", List.of()), null, null))
-                .doesNotContain(rule);
-        assertThat(MateScene.card(CHAERIN, input("너 ai야?", one), null, null)).contains(rule);
+        assertThat(MateScene.card(CHAERIN, input("나 왔어", List.of()), null)).doesNotContain(rule);
+        assertThat(MateScene.card(CHAERIN, input("너 ai야?", one), null)).contains(rule, "AI라는 것까지만");
         List<ChatLine> confessed = List.of(user("나 너 좋아하는 것 같아"), mate("뭐래."));
-        assertThat(MateScene.card(CHAERIN, input("장난 아닌데", confessed), null, null))
-                .contains("고백하거나");
-        // 말 걸기 반응은 지금 장면의 얘깃거리를 하나 던진다 (단계로 열린 것만)
-        assertThat(MateScene.idleTalk(CHAERIN, 1)).startsWith("이번 말: 한동안 조용해서 네가 먼저 말을 건다. 꺼낼 얘기: ");
+        assertThat(MateScene.card(CHAERIN, input("장난 아닌데", confessed), null)).contains("고백하거나");
         // 카드는 소재만: 답 길이 · 피할 것 같은 지시는 넣지 않는다 (2026-11-29)
-        assertThat(MateScene.card(CHAERIN, input("나 왔어", List.of()), null, 7L))
+        assertThat(MateScene.card(CHAERIN, input("나 왔어", List.of()), 7L))
                 .doesNotContain("이번 답")
                 .doesNotContain("피할 것");
         // 메이트 자신의 답에 나온 낱말로는 카드를 넣지 않는다 (같은 소품을 되풀이하게 된다)
-        // (세 번째 말 · 긴 말로 물어서 꺼낼 얘기가 뜨지 않는 턴: 꺼낼 얘기 제목 '매점 딸기우유'도 카드를 부른다)
         List<ChatLine> echoed = List.of(user("나 왔어"), mate("왔네."), user("그냥 있었어"), mate("딸기우유 사 올걸."));
-        assertThat(MateScene.card(CHAERIN, input("그러게 말이야", echoed), null, null))
-                .doesNotContain("최애 음료");
-        assertThat(MateScene.card(CHAERIN, input("딸기우유 좋아해?", one), null, null)).contains("최애 음료");
+        assertThat(MateScene.card(CHAERIN, input("그러게 말이야", echoed), null)).doesNotContain("최애 음료");
+        assertThat(MateScene.card(CHAERIN, input("딸기우유 좋아해?", one), null)).contains("최애 음료");
     }
 
     @Test
