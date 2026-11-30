@@ -131,11 +131,11 @@ public class ReactionWriter {
                         PromptService.render(system.getBody(), MateScene.systemVars(c, stage)), true)),
                 messages,
                 ctx.withPrompts(List.of(system.getId())),
-                null);
-        String said = SceneChatPipeline.spoken(r);
+                null,
+                MateScene.schema(c)); // 답장과 같은 구조화 출력 (ADR 0050)
         // 답장처럼 표정 · 지문 · 말로 쓴다 (2026-11-29): 지문은 대사 위에, 고른 표정이 목록 안이면 그대로
-        MateScene.Reply mate = MateScene.parse(said);
-        if (mate.line().isBlank()) throw new IllegalStateException("메이트 반응에 대사가 없음: " + said); // 부르는 쪽이 미리 쓴 대사로
+        MateScene.Reply mate = MateScene.reply(r);
+        if (mate.line().isBlank()) throw new IllegalStateException("메이트 반응에 대사가 없음: " + r.text()); // 부르는 쪽이 미리 쓴 대사로
         // 답장과 같은 규칙: 표정 줄이 없거나 목록 밖이면 null (결정 모델로 다시 고르지 않는다, 명세 19 · 20)
         return new ReactionLine(mate.line(), MateScene.expression(c, mate.emotion()), mate.narration(), mate.voice());
     }

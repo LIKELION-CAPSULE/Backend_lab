@@ -57,6 +57,15 @@ public class OpenAiProvider implements LlmProvider {
         if (r.temperature() != null) body.put("temperature", r.temperature());
         if (r.reasoningEffort() != null && !r.reasoningEffort().isBlank() && reasoningModel(r.model()))
             body.put("reasoning_effort", r.reasoningEffort());
+        // 구조화 출력 (ADR 0050, 대체 공급자일 때): strict 스키마라 enum 칸은 목록 안에서만
+        if (r.schema() != null)
+            body.put(
+                    "response_format",
+                    Map.of(
+                            "type",
+                            "json_schema",
+                            "json_schema",
+                            Map.of("name", "reply", "strict", true, "schema", r.schema())));
         long t0 = System.nanoTime();
 
         if (onText == null) {

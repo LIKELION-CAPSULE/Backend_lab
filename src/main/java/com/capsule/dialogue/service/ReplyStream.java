@@ -9,6 +9,8 @@ public final class ReplyStream {
 
     private ReplyStream() {}
 
+    private static final java.util.regex.Pattern JSON_START = java.util.regex.Pattern.compile("\\{\\s*\"");
+
     /** 지금까지의 대사. 아직 대사가 시작되지 않았으면 null */
     public static String partial(String raw) {
         if (raw == null) return null;
@@ -22,21 +24,41 @@ public final class ReplyStream {
         // 메이트 형식(속 · 행동 · 표정 · 말, ADR 0039): '말:' 뒤만 흘려 보낸다. 숨긴 칸은 화면에 나가지 않는다
         String mate = MateScene.partialSpoken(t);
         if (mate != null) return mate.isEmpty() ? null : mate;
-        if (!t.startsWith("{\"")) {
+        // JSON 답: "{" 다음(줄바꿈 · 공백 뒤) 따옴표. 구조화 출력은 공백을 넣을 수 있다 (ADR 0050). "{1, 2}부터 봐" 같은 대사는 글
+        if (!JSON_START.matcher(t).lookingAt()) {
             // 글만 쓰는 답(기본 형식)은 그 글. 옛 습관으로 뒤에 JSON({"reply" · {"emotion")을 붙이기 시작하면 그 앞까지
             int tail = t.indexOf("{\"");
             String text = (tail < 0 ? t : t.substring(0, tail)).strip();
             return text.isEmpty() ? null : text;
         }
-        int key = t.indexOf("\"reply\"");
-        if (key < 0) return null;
-        int i = key + "\"reply\"".length();
-        while (i < t.length() && Character.isWhitespace(t.charAt(i))) i++;
-        if (i >= t.length() || t.charAt(i) != ':') return null;
-        i++;
-        while (i < t.length() && Character.isWhitespace(t.charAt(i))) i++;
-        if (i >= t.length() || t.charAt(i) != '"') return null;
-        return unescape(t, i + 1);
+        // 메이트 구조화 출력(ADR 0050)은 "line", 옛 형식은 "reply"
+        String line = field(t, "line");
+        return line != null ? line : field(t, "reply");
+    }
+
+    /**
+     * 스트리밍 중인 JSON 글에서 문자열 칸 하나: 지금까지 온 만큼 (닫는 따옴표 전이어도). 칸이 아직 시작 안 했으면 null.
+     * 구조화 출력의 칸 이름은 스키마가 정해서 값 글 속의 같은 글자와 헷갈리지 않게 따옴표 · 콜론까지 본다
+     */
+    public static String field(String t, String name) {
+        if (t == null) return null;
+        String quoted = "\"" + name + "\"";
+        int from = 0;
+        while (true) {
+            int key = t.indexOf(quoted, from);
+            if (key < 0) return null;
+            int i = key + quoted.length();
+            while (i < t.length() && Character.isWhitespace(t.charAt(i))) i++;
+            if (i >= t.length()) return null;
+            if (t.charAt(i) != ':') { // 값 글 안의 같은 글자: 다음 것을 본다
+                from = i;
+                continue;
+            }
+            i++;
+            while (i < t.length() && Character.isWhitespace(t.charAt(i))) i++;
+            if (i >= t.length() || t.charAt(i) != '"') return null;
+            return unescape(t, i + 1);
+        }
     }
 
     /** from부터 닫는 따옴표(또는 끝)까지의 JSON 문자열. 끝에 걸친 이스케이프는 다음 조각을 기다린다 */

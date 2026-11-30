@@ -120,9 +120,10 @@ public record CharacterContent(
             return new Picked(d, s);
         }
 
+        /** 이름(옛 '목소리:' 줄) 또는 태그 그대로(구조화 출력, ADR 0050. 대소문자만 다를 수 있음) */
         private static String tag(List<Tag> tags, String name) {
             return tags.stream()
-                    .filter(t -> t.name().equals(name))
+                    .filter(t -> t.name().equals(name) || t.tag().equalsIgnoreCase(name))
                     .map(Tag::tag)
                     .findFirst()
                     .orElse("");

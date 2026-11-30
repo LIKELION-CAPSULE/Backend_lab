@@ -71,11 +71,17 @@ public class SceneChatPipeline implements ChatPipeline {
                 new ArrayList<>(PromptVars.turns(in.history(), Math.max(MateScene.HISTORY, now.historyLines())));
         PromptVars.cacheHistory(messages);
         messages.add(new Llm.ChatTurn("user", card + "\n\n" + in.userMessage()));
-        Llm.Result r =
-                llm.complete(LlmPurpose.CHAT, blocks, messages, ctx.withPrompts(List.of(system.getId())), onText);
+        // 구조화 출력 (ADR 0050): 표정 · 말투 · 소리는 이 메이트 목록 안에서만 (공급자가 막음)
+        Llm.Result r = llm.complete(
+                LlmPurpose.CHAT,
+                blocks,
+                messages,
+                ctx.withPrompts(List.of(system.getId())),
+                onText,
+                MateScene.schema(c));
 
         // 표정 · 지문 · 말: 말은 말풍선, 지문은 그 위에, 표정은 답이 고른 것 (없거나 목록 밖이면 null = 얼굴 그대로)
-        MateScene.Reply parsed = MateScene.parse(spoken(r)); // spoken: 옛 JSON 모양 답이면 reply 글만
+        MateScene.Reply parsed = MateScene.reply(r); // 구조화 출력을 못 하는 공급자면 세 줄 글로 읽는다
         // 대사가 없는 답(표정 · 지문만)은 실패로: 서비스가 대체 대사로 넘긴다 (칸 이름이 화면 · 음성으로 나가지 않게)
         if (parsed.line().isBlank()) throw new IllegalStateException("메이트 답에 대사가 없음: " + r.text());
         String reply = MateScene.spoken(parsed.line());

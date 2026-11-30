@@ -52,10 +52,14 @@ public class AnthropicProvider implements LlmProvider {
         // 모델별 생각 설정 (#92, 게이트웨이가 모델 이름으로 골라 줌). 표에 없는 모델은 보내지 않는다:
         //   between_tools처럼 한 모델만 받는 값이 다른 모델에서 400이 나지 않게
         LlmProperties.Thinking config = r.thinking();
+        Map<String, Object> output = new LinkedHashMap<>();
         if (config != null) {
             if (present(config.type())) body.put("thinking", Map.of("type", config.type()));
-            if (present(config.effort())) body.put("output_config", Map.of("effort", config.effort()));
+            if (present(config.effort())) output.put("effort", config.effort());
         }
+        // 구조화 출력 (ADR 0050): 답이 이 스키마 모양으로만, enum 칸은 목록 안에서만 나온다. 스트리밍은 JSON 글이 text_delta로 온다
+        if (r.schema() != null) output.put("format", Map.of("type", "json_schema", "schema", r.schema()));
+        if (!output.isEmpty()) body.put("output_config", output);
         long t0 = System.nanoTime();
 
         if (onText == null) {

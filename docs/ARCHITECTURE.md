@@ -204,7 +204,7 @@ flowchart LR
 | `ChatReplier` | 파이프라인 답장 + 사용자 말의 종류(SignalType) 판정을 묶음. 종류 판정은 에피소드가 없는 캐릭터만, 결정 모델을 답장과 동시에 부름 |
 | `ChatScorer` | 결정 모델이 고른 종류에 점수표·연결 안 반복 규칙으로 호감도 점수(`score`). 메이트(에피소드가 있는 캐릭터)는 종류가 없어 0점 |
 | `FactPicker` | 설정 없는 캐릭터(SIMPLE): 아는 사실 중 이번 말에 꺼낼 것 하나를 결정 모델로 고름 (1.5초 안) |
-| `MateScene` | 메이트 답장 프롬프트 조립(고정 블록 변수 · 상황 카드 · 할 말 없을 때의 장면 소재)과 답 나누기(표정 · 지문 · 말). LLM을 부르지 않는 순수 함수 |
+| `MateScene` | 메이트 답장 프롬프트 조립(고정 블록 변수 · 상황 카드 · 할 말 없을 때의 장면 소재), 답 스키마(`schema`: 구조화 출력, 표정 · 말투 · 소리는 enum, ADR 0050)와 답 나누기(`reply`: JSON 칸, 못 하는 공급자면 옛 세 줄). LLM을 부르지 않는 순수 함수 |
 | `EpisodeService` | 에피소드 목록 · 고르기(50 · 51). `open`: 16 연결 시작 · 17 이어하기 때 장면을 연결에 고정하고 그 장면의 배경 · 의상 code를 돌려줌(`ConnectionOpeningAdapter`, ADR 0041). `forConnection`: 이 연결의 장면. 50 항목마다 `background` · `outfit` · `place` · `summary` · `sampleLine` · `unlockedAt`(`RelationQuery.stageReachedAt`). 테이블 `mate_episode_choices`(51 고른 장면) · `mate_connection_episodes`(연결 장면) |
 | `MemoryKeeper` | 매 턴 뒤 기억 정리: 무시·추가·고치기·지우기 결정 + 한 줄 쓰기, 20개 넘으면 하나 버림 |
 | `ReplyStream` | 스트리밍 중 지금까지의 대사 (`partial`). 대사 글 그대로, 옛 형식 JSON이면 `"reply"` 값 |
@@ -328,7 +328,7 @@ sequenceDiagram
   S->>S: SafetyGuard.violation (위반이면 LLM 없이 거절 대사)
   S->>R: reply (7초 안, 가상 스레드)
   R->>P: reply
-  P->>G: CHAT [mate.system] + 이번 연결 30개(19 반응 대사 포함) + [상황 카드 + 이번 말] → 표정 · 지문 · 말
+  P->>G: CHAT [mate.system] + 이번 연결 30개(19 반응 대사 포함) + [상황 카드 + 이번 말] + 스키마 → {표정, 말투, 소리, 말, 지문}
   R-->>S: ChatOutcome (대사, 표정, 지문은 trace aside)
   S->>G: DECIDE (BackgroundPicker, 장면 배경이 없는 메이트만)
   S->>S: ChatScorer.score
@@ -356,7 +356,7 @@ sequenceDiagram
    - 말 종류(옛 호감도): 에피소드가 없는 캐릭터만 결정 모델이 답장과 동시에 `SignalType`을 고른다(`ChatReplier`). 메이트(에피소드가 있는 캐릭터)는 고르지 않는다(I-1, ADR 0039).
 4. `SceneChatPipeline.reply` (에피소드가 있는 캐릭터 설정이 없으면 `SimpleChatPipeline`, 2026-11-29 옛 장면 구조 삭제):
    - 프롬프트 `MATE_SYSTEM`을 `PromptService.resolve`로 고른다. 답장 전에 도는 LLM은 없다: 기억 · 로어북은 코드가 키워드로 고른다(`MateScene`).
-   - 시스템 블록 1 (캐시 O): `mate.system`에 `MateScene.systemVars` — 정체성(`bible`), 지금 장면(`episodes[].prompt`), 장면 말투(`tone`), '대화' 한 문단(사용자가 꺼낸 얘기를 잇는다, ADR 0042), 규칙(안전 · 사실만), 답 형식(`MateScene.format`: 표정 · 지문 · 말).
+   - 시스템 블록 1 (캐시 O): `mate.system`에 `MateScene.systemVars` — 정체성(`bible`), 지금 장면(`episodes[].prompt`), 장면 말투(`tone`), '대화' 한 문단(사용자가 꺼낸 얘기를 잇는다, ADR 0042), 규칙(안전 · 사실만), 답 형식(`MateScene.format`: 칸마다 무엇을 쓰는지 · 고를 값과 언제). 답은 구조화 출력(`MateScene.schema`, ADR 0050): `{expression, voice, sound, line, narration}`, 표정 · 말투 · 소리는 그 메이트 목록 안(enum, 공급자가 막음), 말이 지문보다 먼저 만들어진다. Anthropic `output_config.format`, OpenAI `response_format`(strict).
    - 상황 카드 (`MateScene.card`, 이번 사용자 말 앞에 붙임): 지시 없이 사실만 — 상대 이름 · 오늘 기분 / 아는 사람 · 하다 만 이야기 · 떠오른 기억(날짜엔 오늘과의 거리 "11/30(오늘)") / 로어북(상대 말에 키워드가 걸린 설정 카드 최대 3장. 한 글자 키는 낱말로 홀로 있거나 조사가 붙었을 때만) / 지난 만남 / 할 말이 없을 때만 장면 소재 하나(`MateScene.quiet`: 자음만 · 심심하다는 말). 말투 · 대화 예시는 없다(ADR 0042). 시스템 블록에 두면 매 턴 바뀌어 그 뒤 대화가 캐시되지 않아 사용자 말 앞으로 옮겼다(ADR 0047).
    - 이번 연결 대화(`PromptVars.turns`, 최근 30줄): 19 반응 대사도 CHARACTER 줄로 들어간다(메이트가 건 말을 안다). 메이트 말이 첫 줄이면 "(연결됨)" 사용자 차례를 앞에. 끝에서 두 번째 메이트 턴에 캐시 지점(`cacheHistory`): 그 앞은 다음 턴에도 같아서 고정 블록 + 지난 대화를 캐시에서 읽는다(마지막 메이트 턴만 지문이 들어가 다음 턴에 달라짐).
    - 메시지: 이번 연결 최근 `max(MateScene.HISTORY 30, history-lines)`개(앞 답장은 표정 · 말, 바로 앞 답만 지문까지, `chat_messages.aside`) + 이번 말. `LlmPurpose.CHAT`.
@@ -385,10 +385,10 @@ sequenceDiagram
 
 음성(ADR 0034 · 0036): `VoiceStreams`가 설정(빠르기)과 메이트 목소리(`VoiceQuery`: `tts_voice` · `tts_model` · `tts_instructions`, 비면 `capsule.tts.*` 기본값)로 `VoiceStream`을 연다. `TtsSegmenter`가 흘러오는 글을 문장 끝(. ! ? … ~ 줄바꿈)에서 자르고 첫 조각만 쉼표에서도 자른다. `SpeechText`가 지문 · 이모지 · 자모만 있는 말을 뺀다. 조각은 한 줄로 TTS에 넘긴다. `done` 뒤 `wait-after-done`(30초)까지 남은 음성을 기다린다. 스트림 도중 실패해 `done`이 대체 대사(`fallback`)면 `VoiceStream.finishInstead`: 아직 안 만든 원래 답 조각은 버리고 대체 대사를 처음부터 읽는다(이미 보낸 조각은 되돌릴 수 없음, ADR 0044). 19 상태 반응도 `tts`면 대사 전체를 mp3 하나로(`speakOnce`, 20 크레딧).
 
-목소리 태그(ADR 0045): 메이트 설정에 `voice`(말투 · 소리 이름 → 태그)가 있으면 답 형식에 `목소리:` 줄이 붙는다(표정 줄 다음, 이름만). 스트리밍 중 `MateScene.voiceLine`이 다 온 줄을 꺼내 `Partial.voice`(화면에는 안 나감)로 넘기고, `VoiceStream`이 처음 온 줄로 한 번 `Voice.pick`(말투 하나 · 소리 하나, 목록 밖 이름은 버림)해 말투는 모든 조각, 소리는 첫 조각의 `Speech.tags`에 싣는다. 태그를 붙일지는 공급자가 정한다(ElevenLabs v3 · v4만). 대체 대사로 바뀌면 태그를 버린다. 다음 턴 프롬프트에서 목소리 줄은 바로 앞 답에만 남긴다(형식 유지, 지문과 같은 규칙. 더 앞 답들은 같은 목소리를 되풀이하지 않게 뺌). 메이트 목소리 행이 지금 공급자 것이 아니면(`TtsClient.accepts`) 통째로 기본값.
+목소리 태그(ADR 0045 · 0050): 메이트 설정에 `voice`(말투 · 소리 태그 목록)가 있으면 답 스키마에 `voice` · `sound` 칸이 붙는다(빈 값 + 태그 enum, 목록 밖은 공급자가 막음). 스트리밍 중 `line` 칸이 시작되면(앞 칸이 다 옴) `MateScene.voiceLine`이 두 칸을 꺼내 `Partial.voice`(화면에는 안 나감)로 넘기고, `VoiceStream`이 한 번 `Voice.pick`(태그 그대로 맞춤, 옛 '목소리:' 줄의 이름도 받음)해 말투는 모든 조각, 소리는 첫 조각의 `Speech.tags`에 싣는다. 태그를 붙일지는 공급자가 정한다(ElevenLabs v3 · v4만). 대체 대사로 바뀌면 태그를 버린다. 다음 턴 프롬프트에서 목소리 줄은 바로 앞 답에만 남긴다(형식 유지, 지문과 같은 규칙. 더 앞 답들은 같은 목소리를 되풀이하지 않게 뺌). 메이트 목소리 행이 지금 공급자 것이 아니면(`TtsClient.accepts`) 통째로 기본값.
 
 `DialogueService.streamed`의 상태 규칙 (`state`: 0 = 첫 대사 전, 1 = 흘려 보내는 중, 2 = 대체 대사로 넘어감):
-- 공급자가 스트리밍으로 원문을 넘길 때마다 `ReplyStream.partial`로 지금까지의 대사를 꺼낸다(대사 글 그대로, 옛 형식 JSON이면 `"reply"` 값). 표정은 `done`에서(답의 `표정:` 줄). 비었거나 직전과 같으면 보내지 않는다.
+- 공급자가 스트리밍으로 원문을 넘길 때마다 `ReplyStream.partial`로 지금까지의 대사를 꺼낸다(구조화 출력이면 JSON의 `line` 칸을 지금까지 온 만큼, ADR 0050. 옛 세 줄이면 '말:' 뒤, 옛 JSON이면 `"reply"`). 대사가 먼저, 지문은 뒤에 채워진다. 표정은 `done`에서(답의 표정 칸). 비었거나 직전과 같으면 보내지 않는다.
 - 첫 대사가 오면 0 → 1. 1이면 계속 보낸다.
 - `llm-budget`(7초)이 지났는데 아직 0이면 0 → 2로 바꾸고 대체 대사로 답한다. LLM 호출은 끝까지 돌고 기록되지만 그 뒤 온 글은 보내지 않는다.
 - 마감 안에 첫 대사가 왔으면(1) 끝까지 기다린다. 이미 보인 글을 대체 대사로 바꾸지 않기 위해서다. 상한은 LLM `http-timeout`(30초).
