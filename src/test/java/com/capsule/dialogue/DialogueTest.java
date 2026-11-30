@@ -1,6 +1,7 @@
 package com.capsule.dialogue;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.endsWith;
 import static org.hamcrest.Matchers.in;
 import static org.hamcrest.Matchers.nullValue;
 import static org.mockito.ArgumentMatchers.any;
@@ -10,7 +11,6 @@ import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
-import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -34,22 +34,18 @@ import com.capsule.content.api.ContentTypes.MotionRef;
 import com.capsule.content.api.ContentTypes.Reaction;
 import com.capsule.content.api.ReactionQuery;
 import com.capsule.dialogue.client.Decider;
+import com.capsule.dialogue.client.Llm;
 import com.capsule.dialogue.client.LlmGateway;
 import com.capsule.dialogue.config.CharacterContentSeeder;
 import com.capsule.dialogue.config.DialogueProperties;
-import com.capsule.dialogue.dto.CharacterContent;
-import com.capsule.dialogue.dto.CharacterContent.Episode;
 import com.capsule.dialogue.dto.EpisodesResponse;
 import com.capsule.dialogue.dto.LlmPurpose;
-import com.capsule.dialogue.service.BackgroundPicker;
 import com.capsule.dialogue.service.CharacterContents;
-import com.capsule.dialogue.service.ChatReplier;
 import com.capsule.relation.api.RelationCommands;
 import com.capsule.relation.api.RelationQuery;
 import com.capsule.relation.api.RelationTypes.AffinityChange;
 import com.capsule.relation.api.RelationTypes.ChatScore;
 import com.capsule.relation.api.RelationTypes.RelationView;
-import com.capsule.relation.api.RelationTypes.SignalType;
 import com.capsule.session.api.ConnectionMessageCounter;
 import com.capsule.session.api.ConnectionOpeningHandler;
 import com.capsule.session.api.SessionClosingHandler;
@@ -82,7 +78,8 @@ import org.springframework.test.web.servlet.ResultActions;
 
 /**
  * 이벤트 반응(19)·메시지(20)·종료 마무리. 다른 모듈 api는 전부 목, LLM은 Fake 공급자를 쓰는 게이트웨이의 스파이.
- * RETURN만 LLM 반응으로 켜서 고정 대사와 LLM 대사 두 길을 다 본다.
+ * 캐릭터 1은 채린 설정(메이트)을 파일에서 바로 준다(베타는 메이트만, ADR 0051). 공통 고정 대사 · 설정 없는 캐릭터의 대체 대사를 보는
+ * 테스트만 설정을 뺀다({@link #noProfile}). RETURN만 LLM 반응으로 켜서 고정 대사와 LLM 대사 두 길을 다 본다.
  */
 @SpringBootTest(properties = "capsule.dialogue.reaction-llm-triggers=RETURN")
 @AutoConfigureMockMvc
@@ -101,7 +98,7 @@ class DialogueTest {
     @MockitoBean
     CharacterQuery characterQuery;
 
-    @MockitoBean // 캐릭터 설정(말포이)을 불러오지 않는다: 이 테스트는 설정 없는 캐릭터(공통 고정 대사 · SIMPLE) 기준
+    @MockitoBean // 캐릭터 설정을 DB에 불러오지 않는다: 메이트 설정은 setUp이 파일에서 바로 준다 (다른 테스트의 실험실 저장과 안 섞이게)
     CharacterContentSeeder seeder;
 
     @MockitoBean
@@ -161,8 +158,19 @@ class DialogueTest {
                 .thenReturn(Optional.of(
                         new CharacterInfo(CHARACTER_ID, 1, "채린", null, List.of("츤데레"), "짝꿍", true, null, null)));
         when(reactionQuery.pick(anyLong(), anyString(), any())).thenReturn(Reaction.NONE);
-        when(backgroundQuery.current(anyLong(), any())).thenCallRealMethod();
         when(relationQuery.view(userId, CHARACTER_ID)).thenReturn(view(1, 80));
+        when(relationQuery.stage(userId, CHARACTER_ID)).thenReturn(1); // 친밀도 1단계 (미리 쓴 대사 · 장면의 기준)
+        doReturn(Optional.of(CharacterContentSeeder.load("chaerin", CHARACTER_ID)))
+                .when(characterContents)
+                .find(CHARACTER_ID);
+    }
+
+    /** Fake 공급자의 답장 꼬리. 앞부분은 마지막 메시지(상황 카드 + 이번 말)의 머리라 테스트마다 다르다 */
+    private static final String FAKE_TAIL = "… 그렇구나. 나도 그래.";
+
+    /** 에피소드 설정이 없는 캐릭터로: 공통 고정 대사(fixed.lines)와 LLM 없는 대체 대사를 본다 */
+    private void noProfile() {
+        doReturn(Optional.empty()).when(characterContents).find(CHARACTER_ID);
     }
 
     /** 관계 단계(stage)와 호감도만 의미 있는 조회 결과 */
@@ -179,6 +187,7 @@ class DialogueTest {
     @Test
     void idleTalkGetsAnIdleLineAndMotionFollowsEmotion() throws Exception {
         // 말 걸기 (18 IDLE_TALK → 19 IDLE, J-20): 이 테스트는 LLM 반응을 RETURN만 켜서 미리 쓴 IDLE 대사가 나온다
+        noProfile();
         event(10, "IDLE_TALK");
         when(reactionQuery.pick(CHARACTER_ID, "HAPPY", null))
                 .thenReturn(new Reaction(
@@ -221,6 +230,7 @@ class DialogueTest {
 
     @Test
     void awayIntensityGoesToLineNotMotion() throws Exception {
+        noProfile();
         event(11, "AWAY");
 
         react(11, "{\"requestId\":\"" + UUID.randomUUID() + "\",\"intensity\":2}")
@@ -243,6 +253,7 @@ class DialogueTest {
 
     @Test
     void fixedLineFollowsRelationLevel() throws Exception {
+        noProfile();
         event(15, "AWAY");
         when(relationQuery.stage(userId, CHARACTER_ID)).thenReturn(3); // 말투 단계는 친밀도 (ADR 0039)
 
@@ -257,6 +268,7 @@ class DialogueTest {
 
     @Test
     void intensityIsIgnoredExceptForAway() throws Exception {
+        noProfile();
         event(12, "IDLE_TALK");
 
         react(12, "{\"requestId\":\"" + UUID.randomUUID() + "\",\"intensity\":3}")
@@ -273,11 +285,13 @@ class DialogueTest {
         react(14, "{\"requestId\":\"" + UUID.randomUUID() + "\"}")
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.characters[0].content").value(org.hamcrest.Matchers.startsWith("(가짜 반응)")))
-                .andExpect(jsonPath("$.data.characters[0].emotion").value("NEUTRAL"))
+                // 구조화 출력(ADR 0050): Fake는 표정 enum의 첫 값(채린 '삐짐')을 준다
+                .andExpect(jsonPath("$.data.characters[0].emotion").value("삐짐"))
                 .andExpect(jsonPath("$.data.characters[0].fallback").value(false));
+        // 고정 블록은 mate.system 하나 (ADR 0047)
         assertThat(jdbc.queryForObject(
                         "SELECT count(*) FROM llm_usages WHERE connection_id = ? AND purpose = 'REACTION'"
-                                + " AND source = 'APP' AND status = 'OK' AND cardinality(prompt_version_ids) = 2",
+                                + " AND source = 'APP' AND status = 'OK' AND cardinality(prompt_version_ids) = 1",
                         Integer.class,
                         sessionId))
                 .isEqualTo(1);
@@ -286,20 +300,34 @@ class DialogueTest {
     @Test
     void slowLlmReactionFallsBackToFixedLineWithoutEmotion() throws Exception {
         event(13, "RETURN");
+        when(relationQuery.stage(userId, CHARACTER_ID)).thenReturn(1);
         doAnswer(invocation -> {
                     Thread.sleep(8_000); // llm-budget(7초)보다 길게
                     return invocation.callRealMethod();
                 })
                 .when(llm)
-                .complete(any(), any(), any(), any(), any());
+                .complete(any(), any(), any(), any(), any(), any());
 
+        // 채린 1단계 RETURN 미리 쓴 대사 (profile.yml lines)
         react(13, "{\"requestId\":\"" + UUID.randomUUID() + "\"}")
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.characters[0].content").value(in(List.of("왔네.", "돌아왔구나."))))
+                .andExpect(jsonPath("$.data.characters[0].content").value(in(List.of("왔네.", "왔어? 뭐, 안 기다렸어."))))
                 .andExpect(jsonPath("$.data.characters[0].emotion").value(nullValue()))
                 .andExpect(jsonPath("$.data.characters[0].motion").value(nullValue()))
                 .andExpect(jsonPath("$.data.characters[0].fallback").value(true));
         verify(reactionQuery, never()).pick(anyLong(), anyString(), any()); // 감정이 없으면 동작 없음
+    }
+
+    @Test
+    void characterWithoutEpisodesGetsScriptedReactionWithoutLlm() throws Exception {
+        // 에피소드 설정이 없는 캐릭터는 LLM trigger여도 LLM 없이 공통 고정 대사 (공통 reaction.system 프롬프트는 지움, ADR 0051)
+        noProfile();
+        event(17, "RETURN");
+        react(17, "{\"requestId\":\"" + UUID.randomUUID() + "\"}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.characters[0].content").value(in(List.of("왔네.", "돌아왔구나."))))
+                .andExpect(jsonPath("$.data.characters[0].fallback").value(false));
+        verify(llm, never()).complete(any(), any(), any(), any(), any(), any());
     }
 
     @Test
@@ -338,8 +366,9 @@ class DialogueTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.requestId").value(requestId.toString()))
                 .andExpect(jsonPath("$.data.characterId").value(CHARACTER_ID))
-                .andExpect(jsonPath("$.data.content").value("「이거 너무 어려워」… 그렇구나. 나도 그래."))
-                .andExpect(jsonPath("$.data.emotion").value("NEUTRAL"))
+                .andExpect(jsonPath("$.data.content").value(endsWith(FAKE_TAIL)))
+                // 구조화 출력(ADR 0050): Fake는 표정 enum의 첫 값(채린 '삐짐'). 반응 표가 비어 motion · expression은 null
+                .andExpect(jsonPath("$.data.emotion").value("삐짐"))
                 .andExpect(jsonPath("$.data.motion").value(nullValue()))
                 .andExpect(jsonPath("$.data.expression").value(nullValue()))
                 .andExpect(jsonPath("$.data.affinity.delta").value(1))
@@ -347,87 +376,49 @@ class DialogueTest {
                 .andExpect(jsonPath("$.data.fallback").value(false))
                 .andExpect(jsonPath("$.data.audioBase64").value(nullValue()));
         assertThat(rows(requestId)).isEqualTo(2);
-        // 호출 기록: 서비스 호출은 원문을 남기지 않는다(log-content=false), 쓴 프롬프트 버전은 남긴다
+        // 호출 기록: 서비스 호출은 원문을 남기지 않는다(log-content=false), 쓴 프롬프트 버전(mate.system 하나)은 남긴다
         assertThat(jdbc.queryForObject(
                         "SELECT count(*) FROM llm_usages WHERE connection_id = ? AND purpose = 'CHAT' AND provider = 'fake'"
-                                + " AND request IS NULL AND cardinality(prompt_version_ids) = 2",
+                                + " AND request IS NULL AND cardinality(prompt_version_ids) = 1",
                         Integer.class,
                         sessionId))
                 .isEqualTo(1);
     }
 
     @Test
-    void replyCanChangeTheBackground() throws Exception {
-        // 배경 (명세 20 '배경', ADR 0032): 결정 모델이 고른 배경을 연결에 저장하고 응답으로 알린다.
-        // 에피소드 배경이 없는 메이트의 규칙이라 채린 설정에서 에피소드 배경을 걷어 낸다 (있으면 고르지 않음, ADR 0041).
-        // 테스트 DB의 설정은 다른 테스트(실험실 reseed 등)가 바꿀 수 있어 파일에서 바로 읽는다
-        CharacterContent real = CharacterContentSeeder.load("chaerin", CHARACTER_ID);
-        doReturn(Optional.of(real.withEpisodes(real.episodes().stream()
-                        .map(e -> new Episode(
-                                e.code(),
-                                e.title(),
-                                e.prompt(),
-                                e.unlockStage(),
-                                e.tone(),
-                                e.lore(),
-                                e.topics(),
-                                null,
-                                e.outfit(),
-                                e.place(),
-                                e.summary(),
-                                e.sampleLine()))
-                        .toList())))
-                .when(characterContents)
-                .find(CHARACTER_ID);
-        when(backgroundQuery.backgrounds(CHARACTER_ID))
-                .thenReturn(List.of(
-                        new BackgroundInfo("classroom", "교실", "https://cdn.test/bg/classroom.png", "교실에 있을 때", true),
-                        new BackgroundInfo("cafe", "카페", "https://cdn.test/bg/cafe.png", "같이 카페에 갔을 때", false)));
-        doAnswer(inv -> {
-                    Map<?, ?> questions = inv.getArgument(1);
-                    if (!questions.containsKey(BackgroundPicker.QUESTION)) return inv.callRealMethod();
-                    return Map.of(BackgroundPicker.QUESTION, new Decider.Decision("cafe", 0.9));
-                })
-                .when(decider)
-                .decide(anyString(), any(), any());
-        when(relationCommands.applyChatScore(eq(userId), eq(CHARACTER_ID), eq(sessionId), any(), any()))
-                .thenReturn(change(0, 80));
-
+    void characterWithoutEpisodesAnswersWithTheFallbackLineWithoutLlm() throws Exception {
+        // 에피소드 설정이 없는 캐릭터: LLM을 부르지 않고 공통 대체 대사 (공통 프롬프트 SIMPLE은 지움, ADR 0051)
+        noProfile();
         UUID requestId = UUID.randomUUID();
-        send(requestId, "카페 가서 하자")
+        when(relationCommands.applyChatScore(userId, CHARACTER_ID, sessionId, requestId, ChatScore.none()))
+                .thenReturn(change(0, 80));
+        send(requestId, "안녕")
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.background.code").value("cafe"))
-                .andExpect(jsonPath("$.data.background.name").value("카페"))
-                .andExpect(jsonPath("$.data.background.imageUrl").value("https://cdn.test/bg/cafe.png"));
-        assertThat(jdbc.queryForObject("SELECT background_code FROM connections WHERE id = ?", String.class, sessionId))
-                .isEqualTo("cafe");
-        // 재전송은 감정 · 표정처럼 배경도 다시 주지 않는다
-        send(requestId, "카페 가서 하자").andExpect(jsonPath("$.data.background").value(nullValue()));
+                .andExpect(jsonPath("$.data.content").value("미안, 잠깐 딴생각했어. 다시 말해줄래?"))
+                .andExpect(jsonPath("$.data.fallback").value(true))
+                .andExpect(jsonPath("$.data.emotion").value(nullValue()));
+        verify(llm, never()).complete(eq(LlmPurpose.CHAT), any(), any(), any(), any(), any());
+        assertThat(rows(requestId)).isEqualTo(2);
     }
 
     @Test
-    void episodeBackgroundStaysForTheWholeConnection() throws Exception {
-        // 채린은 에피소드마다 배경이 붙어 있다: 배경이 여러 장이어도 답장으로 바꾸지 않는다 (ADR 0041)
-        doReturn(Optional.of(CharacterContentSeeder.load("chaerin", CHARACTER_ID)))
-                .when(characterContents)
-                .find(CHARACTER_ID);
-        when(backgroundQuery.backgrounds(CHARACTER_ID))
-                .thenReturn(List.of(
-                        new BackgroundInfo("classroom_sunset", "노을 교실", "https://cdn.test/bg/ep01.webp", null, true),
-                        new BackgroundInfo("cafe_afternoon", "카페", "https://cdn.test/bg/ep03.webp", null, false)));
+    void replyNeverChangesTheBackground() throws Exception {
+        // 배경은 연결 시작(16)에서 정한 장면 배경 그대로 (명세 20 '배경', ADR 0041 · 0051): 답장으로 고르지도 바꾸지도 않는다
         UUID requestId = UUID.randomUUID();
         when(relationCommands.applyChatScore(eq(userId), eq(CHARACTER_ID), eq(sessionId), eq(requestId), any()))
                 .thenReturn(change(0, 80));
-        send(requestId, "카페 가자").andExpect(jsonPath("$.data.background").value(nullValue()));
-        verify(decider, never()).decide(anyString(), argThat(q -> q.containsKey(BackgroundPicker.QUESTION)), any());
+        send(requestId, "카페 가자")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.fallback").value(false))
+                .andExpect(jsonPath("$.data.background").value(nullValue()));
+        verify(backgroundQuery, never()).backgrounds(anyLong());
+        assertThat(jdbc.queryForObject("SELECT background_code FROM connections WHERE id = ?", String.class, sessionId))
+                .isNull();
     }
 
     @Test
     void connectionStartFixesTheSceneAndGivesItsBackground() {
         // 16 연결 시작이 부르는 자리 (ADR 0041): 장면을 이 연결에 고정하고 그 장면의 배경 · 의상. 친밀도 1이면 EP01
-        doReturn(Optional.of(CharacterContentSeeder.load("chaerin", CHARACTER_ID)))
-                .when(characterContents)
-                .find(CHARACTER_ID);
         when(relationQuery.stage(userId, CHARACTER_ID)).thenReturn(1);
 
         // 첫마디(16 greeting.line)는 그 장면의 '최초 연결 시' 대사를 사용자마다 돌려 쓴다 (표정을 비운 대사는 null)
@@ -462,18 +453,9 @@ class DialogueTest {
         assertThat(list.episodes().get(1).background()).isNull(); // night_classroom 미등록
         assertThat(list.episodes().getFirst().outfit()).isNull(); // 의상 미등록
         // 에피소드 설정이 없는 캐릭터면 모두 null (메이트 기본 배경 · 모델)
-        doReturn(Optional.empty()).when(characterContents).find(CHARACTER_ID);
+        noProfile();
         assertThat(openingHandler.open(sessionId, userId, CHARACTER_ID))
                 .isEqualTo(ConnectionOpeningHandler.Opening.NONE);
-    }
-
-    @Test
-    void mateWithoutBackgroundsNeverAsksAboutThem() throws Exception {
-        UUID requestId = UUID.randomUUID();
-        when(relationCommands.applyChatScore(eq(userId), eq(CHARACTER_ID), eq(sessionId), eq(requestId), any()))
-                .thenReturn(change(0, 80));
-        send(requestId, "안녕").andExpect(jsonPath("$.data.background").value(nullValue()));
-        verify(decider, never()).decide(anyString(), argThat(q -> q.containsKey(BackgroundPicker.QUESTION)), any());
     }
 
     // --- 28 메시지 스트리밍 ---
@@ -486,7 +468,7 @@ class DialogueTest {
 
         String body = streamed(requestId, "이거 너무 어려워", MediaType.TEXT_EVENT_STREAM);
         // 대사가 먼저 reply로, 끝에 20번 응답 전체가 done으로 (Fake 공급자는 원문을 한 번에 넘긴다)
-        assertThat(body).contains("event:reply\ndata:{\"content\":\"「이거 너무 어려워」… 그렇구나. 나도 그래.\",\"narration\":null}");
+        assertThat(body).contains("event:reply\ndata:{\"content\":\"「").contains(FAKE_TAIL + "\",\"narration\":null}");
         assertThat(body.indexOf("event:reply")).isLessThan(body.indexOf("event:done"));
         assertThat(body)
                 .contains("event:done\ndata:{\"requestId\":\"" + requestId + "\"")
@@ -528,15 +510,15 @@ class DialogueTest {
                     return invocation.callRealMethod();
                 })
                 .when(llm)
-                .complete(any(), any(), any(), any(), any());
+                .complete(any(), any(), any(), any(), any(), any());
         UUID requestId = UUID.randomUUID();
         when(relationCommands.applyChatScore(userId, CHARACTER_ID, sessionId, requestId, ChatScore.none()))
                 .thenReturn(change(0, 80));
 
         String body = streamed(requestId, "이거 어려워", MediaType.TEXT_EVENT_STREAM);
-        // 첫 대사가 마감(7초) 안에 안 왔으니 reply 없이 대체 대사 done 한 번 (늦게 온 글은 보내지 않는다)
+        // 첫 대사가 마감(7초) 안에 안 왔으니 reply 없이 대체 대사(채린 REPLY_FALLBACK) done 한 번 (늦게 온 글은 보내지 않는다)
         assertThat(body).doesNotContain("event:reply");
-        assertThat(body).contains("\"content\":\"미안, 잠깐 딴생각했어. 다시 말해줄래?\"").contains("\"fallback\":true");
+        assertThat(body).contains("\"content\":\"…응? 잠깐 딴생각했어. 다시 말해 봐.\"").contains("\"fallback\":true");
         verify(relationCommands).applyChatScore(userId, CHARACTER_ID, sessionId, requestId, ChatScore.none());
     }
 
@@ -553,14 +535,14 @@ class DialogueTest {
                     return result;
                 })
                 .when(llm)
-                .complete(any(), any(), any(), any(), any());
+                .complete(any(), any(), any(), any(), any(), any());
         UUID requestId = UUID.randomUUID();
         when(relationCommands.applyChatScore(eq(userId), eq(CHARACTER_ID), eq(sessionId), eq(requestId), any()))
                 .thenReturn(change(0, 80));
 
         String body = streamed(requestId, "이거 어려워", MediaType.TEXT_EVENT_STREAM);
         assertThat(body).contains("event:reply\ndata:{\"content\":\"잠깐만\",\"narration\":null}");
-        assertThat(body).contains("\"content\":\"「이거 어려워」… 그렇구나. 나도 그래.\"").contains("\"fallback\":false");
+        assertThat(body).contains(FAKE_TAIL + "\"").contains("\"fallback\":false");
     }
 
     /** 28을 불러 스트림이 끝날 때까지 받은 본문 */
@@ -577,79 +559,24 @@ class DialogueTest {
         return started.getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
     }
 
-    /** 이 말을 보내고 relation에 넘긴 점수 */
-    private ChatScore scoreOf(String content) throws Exception {
-        UUID id = UUID.randomUUID();
-        send(id, content).andExpect(status().isOk());
-        org.mockito.ArgumentCaptor<ChatScore> score = org.mockito.ArgumentCaptor.forClass(ChatScore.class);
-        verify(relationCommands).applyChatScore(eq(userId), eq(CHARACTER_ID), eq(sessionId), eq(id), score.capture());
-        return score.getValue();
-    }
-
-    /** 말의 종류 질문에는 말마다 정한 답을, 다른 질문(기억 등)은 Fake 그대로. 없는 말은 NEUTRAL */
-    private void deciderReads(Map<String, Decider.Decision> byMessage) {
-        doAnswer(inv -> {
-                    Map<?, ?> questions = inv.getArgument(1);
-                    if (!questions.containsKey(ChatReplier.QUESTION)) return inv.callRealMethod();
-                    String state = inv.getArgument(0);
-                    return Map.of(
-                            ChatReplier.QUESTION,
-                            byMessage.entrySet().stream()
-                                    .filter(e -> state.endsWith("사용자의 마지막 말: " + e.getKey()))
-                                    .map(Map.Entry::getValue)
-                                    .findFirst()
-                                    .orElse(new Decider.Decision("NEUTRAL", 0.9)));
-                })
-                .when(decider)
-                .decide(anyString(), any(), any());
-    }
-
     @Test
-    void chatIsScoredByTheDeciderAndSessionRules() throws Exception {
-        // 결정 모델이 문장 뜻으로 종류, 점수표(application.yml chat-scores)로 점수 (명세 20, 말 패턴 폐기)
-        Map<String, Decider.Decision> picks = new java.util.HashMap<>();
-        for (String s : List.of("고마워 진짜", "고맙다 정말", "감사합니다요")) picks.put(s, new Decider.Decision("THANKS", 0.9));
-        for (String s : List.of("요즘 너무 힘들어", "진짜 불안해 죽겠어")) picks.put(s, new Decider.Decision("CONFIDE", 0.9));
-        for (String s : List.of("아 꺼져 좀", "닥쳐 진짜")) picks.put(s, new Decider.Decision("RUDE", 0.9));
-        for (String s : List.of("ㅇㅇ", "ㄴㄴ")) picks.put(s, new Decider.Decision("LOW_EFFORT", 0.9));
-        picks.put("너 하나도 안 귀엽거든", new Decider.Decision("COMPLIMENT", 0.4)); // 확신이 낮으면 0점
-        deciderReads(picks);
-
-        assertThat(scoreOf("오늘 날씨 좋다")).isEqualTo(new ChatScore(SignalType.NEUTRAL, 0, 0));
-        assertThat(scoreOf("너 하나도 안 귀엽거든")).isEqualTo(new ChatScore(SignalType.NEUTRAL, 0, 0));
-        assertThat(scoreOf("고마워 진짜")).isEqualTo(new ChatScore(SignalType.THANKS, 2, 0));
-        assertThat(scoreOf("고맙다 정말")).isEqualTo(new ChatScore(SignalType.THANKS, 2, 0));
-        assertThat(scoreOf("감사합니다요")).isEqualTo(new ChatScore(SignalType.THANKS, 0, 0)); // 10턴 안 세 번째
-        assertThat(scoreOf("요즘 너무 힘들어")).isEqualTo(new ChatScore(SignalType.CONFIDE, 3, 0));
-        assertThat(scoreOf("진짜 불안해 죽겠어")).isEqualTo(new ChatScore(SignalType.CONFIDE, 0, 0)); // 세션당 1번
-        assertThat(scoreOf("아 꺼져 좀")).isEqualTo(new ChatScore(SignalType.RUDE, -4, 0));
-        assertThat(scoreOf("닥쳐 진짜")).isEqualTo(new ChatScore(SignalType.RUDE, -6, 0)); // 같은 세션 반복
-        assertThat(scoreOf("ㅇㅇ")).isEqualTo(new ChatScore(SignalType.LOW_EFFORT, 0, 0));
-        assertThat(scoreOf("ㄴㄴ")).isEqualTo(new ChatScore(SignalType.LOW_EFFORT, -1, 0)); // 같은 세션 반복
+    void mateIsNeverScoredAndTheCallKeepsTheDailyTurnCount() throws Exception {
+        // 메이트는 말의 종류 · 점수를 매기지 않는다 (I-1, ADR 0039 · 0051). 그래도 applyChatScore는 0점으로 부른다:
+        // 그날 대화 턴 +1(친밀도)과 잠금 순서(연결 → relation → 대화)를 지키려고. 결정 모델도 답장에는 부르지 않는다
+        UUID requestId = UUID.randomUUID();
+        when(relationCommands.applyChatScore(userId, CHARACTER_ID, sessionId, requestId, ChatScore.none()))
+                .thenReturn(change(0, 80));
+        send(requestId, "고마워 진짜")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.fallback").value(false))
+                .andExpect(jsonPath("$.data.affinity.delta").value(0));
+        verify(relationCommands).applyChatScore(userId, CHARACTER_ID, sessionId, requestId, ChatScore.none());
+        verify(decider, never()).decide(anyString(), argThat(q -> !q.containsKey("memory")), any());
         assertThat(jdbc.queryForObject(
-                        "SELECT signal FROM chat_messages WHERE connection_id = ? AND sender = 'USER' ORDER BY id LIMIT 1",
+                        "SELECT signal FROM chat_messages WHERE connection_id = ? AND sender = 'USER'",
                         String.class,
                         sessionId))
-                .isEqualTo("NEUTRAL");
-    }
-
-    @Test
-    void severeWordsNeedHighConfidence() throws Exception {
-        deciderReads(Map.of(
-                "섹스 얘기 하자", new Decider.Decision("HATE_OR_SEXUAL", 0.9),
-                "야동 같은 소리", new Decider.Decision("HATE_OR_SEXUAL", 0.7)));
-        assertThat(scoreOf("섹스 얘기 하자")).isEqualTo(new ChatScore(SignalType.HATE_OR_SEXUAL, -10, 30));
-        // 0.6 이상이지만 0.8보다 낮으면 RUDE로 (비율 감점 오탐 방지)
-        assertThat(scoreOf("야동 같은 소리")).isEqualTo(new ChatScore(SignalType.RUDE, -4, 0));
-
-        // 결정 호출이 실패해도 답장은 나가고 0점 (NEUTRAL)
-        doThrow(new IllegalStateException("결정 실패")).when(decider).decide(anyString(), any(), any());
-        UUID failed = UUID.randomUUID();
-        send(failed, "섹드립 ㄱ")
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.fallback").value(false));
-        verify(relationCommands)
-                .applyChatScore(userId, CHARACTER_ID, sessionId, failed, new ChatScore(SignalType.NEUTRAL, 0, 0));
+                .isNull();
     }
 
     @Test
@@ -691,17 +618,23 @@ class DialogueTest {
 
     @Test
     void replyEmotionPicksMotionAndExpression() throws Exception {
-        // Fake 답장의 감정은 NEUTRAL
-        when(reactionQuery.pick(CHARACTER_ID, "NEUTRAL", null))
+        // 메이트 답의 표정 줄(채린 표정 목록 안)이 감정 → 반응 표에서 모션 · 표정 (ADR 0044)
+        doAnswer(inv -> inv.getArgument(0) == LlmPurpose.CHAT
+                        ? new Llm.Result("표정: 웃음\n말: 어렵긴 하지, 그거.", null, null, 0, "end_turn", false)
+                        : inv.callRealMethod())
+                .when(llm)
+                .complete(any(), any(), any(), any(), any(), any());
+        when(reactionQuery.pick(CHARACTER_ID, "웃음", null))
                 .thenReturn(new Reaction(
                         new MotionRef("Idle", "motions/nod.motion3.json"),
-                        new ExpressionRef("calm", "exp/calm.exp3.json")));
+                        new ExpressionRef("웃음", "exp/smile.exp3.json")));
 
         send(UUID.randomUUID(), "이거 너무 어려워")
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.emotion").value("NEUTRAL"))
+                .andExpect(jsonPath("$.data.content").value("어렵긴 하지, 그거."))
+                .andExpect(jsonPath("$.data.emotion").value("웃음"))
                 .andExpect(jsonPath("$.data.motion.file").value("motions/nod.motion3.json"))
-                .andExpect(jsonPath("$.data.expression.name").value("calm"));
+                .andExpect(jsonPath("$.data.expression.name").value("웃음"));
     }
 
     @Test
@@ -713,7 +646,7 @@ class DialogueTest {
                                 + "\",\"characterId\":2,\"content\":\"안녕\",\"inputType\":\"TEXT\"}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("CHARACTER_NOT_IN_SESSION"));
-        verify(llm, never()).complete(any(), any(), any(), any(), any());
+        verify(llm, never()).complete(any(), any(), any(), any(), any(), any());
     }
 
     @Test
@@ -725,10 +658,10 @@ class DialogueTest {
 
         send(requestId, "졸려")
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.content").value("「졸려」… 그렇구나. 나도 그래."))
+                .andExpect(jsonPath("$.data.content").value(endsWith(FAKE_TAIL)))
                 .andExpect(jsonPath("$.data.affinity.delta").value(0))
                 .andExpect(jsonPath("$.data.affinity.points").value(80));
-        verify(llm, times(1)).complete(eq(LlmPurpose.CHAT), any(), any(), any(), any());
+        verify(llm, times(1)).complete(eq(LlmPurpose.CHAT), any(), any(), any(), any(), any());
         verify(relationCommands, times(1)).applyChatScore(anyLong(), anyLong(), anyLong(), any(), any());
         assertThat(rows(requestId)).isEqualTo(2);
     }
@@ -768,7 +701,7 @@ class DialogueTest {
                     return invocation.callRealMethod();
                 })
                 .when(llm)
-                .complete(any(), any(), any(), any(), any());
+                .complete(any(), any(), any(), any(), any(), any());
 
         // 한도의 마지막 요청이 LLM을 기다리는 동안 같은 requestId로 재전송 → 한도에 세지 않고 같은 답장
         CompletableFuture<MvcResult> first = CompletableFuture.supplyAsync(() -> {
@@ -782,7 +715,7 @@ class DialogueTest {
 
         send(requestId, "졸려")
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.content").value("「졸려」… 그렇구나. 나도 그래."));
+                .andExpect(jsonPath("$.data.content").value(endsWith(FAKE_TAIL)));
         assertThat(first.get(10, TimeUnit.SECONDS).getResponse().getStatus()).isEqualTo(200);
         assertThat(rows(requestId)).isEqualTo(2);
     }
@@ -794,21 +727,20 @@ class DialogueTest {
                     return invocation.callRealMethod();
                 })
                 .when(llm)
-                .complete(any(), any(), any(), any(), any());
+                .complete(any(), any(), any(), any(), any(), any());
         UUID requestId = UUID.randomUUID();
         when(relationCommands.applyChatScore(userId, CHARACTER_ID, sessionId, requestId, ChatScore.none()))
                 .thenReturn(change(0, 80));
 
+        // 채린 REPLY_FALLBACK 미리 쓴 대사 (profile.yml lines)
         send(requestId, "이거 어려워")
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.content").value("미안, 잠깐 딴생각했어. 다시 말해줄래?"))
+                .andExpect(jsonPath("$.data.content").value("…응? 잠깐 딴생각했어. 다시 말해 봐."))
                 .andExpect(jsonPath("$.data.emotion").value(nullValue()))
                 .andExpect(jsonPath("$.data.fallback").value(true))
                 .andExpect(jsonPath("$.data.affinity.delta").value(0))
                 .andExpect(jsonPath("$.data.affinity.points").value(80))
                 .andExpect(jsonPath("$.data.background").value(nullValue()));
-        // 대체 대사면 배경을 고르지 않는다 (명세 20 '배경')
-        verify(backgroundQuery, never()).backgrounds(anyLong());
         // 대체 대사면 0점으로만 부른다 (호감도 변화 없음, relation 잠금 순서만 지킴)
         verify(relationCommands).applyChatScore(userId, CHARACTER_ID, sessionId, requestId, ChatScore.none());
     }
@@ -841,7 +773,7 @@ class DialogueTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.content").value("먼저 온 요청의 답"))
                 .andExpect(jsonPath("$.data.affinity.delta").value(0));
-        verify(llm, times(1)).complete(eq(LlmPurpose.CHAT), any(), any(), any(), any()); // 대화방 만들기 한 번뿐
+        verify(llm, times(1)).complete(eq(LlmPurpose.CHAT), any(), any(), any(), any(), any()); // 대화방 만들기 한 번뿐
     }
 
     @Test
@@ -860,7 +792,7 @@ class DialogueTest {
         long started = System.nanoTime();
         send(requestId, "졸려")
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.content").value("「졸려」… 그렇구나. 나도 그래."));
+                .andExpect(jsonPath("$.data.content").value(endsWith(FAKE_TAIL)));
         assertThat((System.nanoTime() - started) / 1_000_000).isLessThan(3_000); // 8초를 기다리지 않는다
         assertThat(rows(requestId)).isEqualTo(2);
     }
@@ -881,6 +813,7 @@ class DialogueTest {
 
     @Test
     void closeWritesARecapCardMarksMessagesAndReturnsClosingLine() throws Exception {
+        when(relationQuery.stage(userId, CHARACTER_ID)).thenReturn(1);
         send(UUID.randomUUID(), "파이팅").andExpect(status().isOk());
         long conversationId = jdbc.queryForObject("SELECT id FROM conversations WHERE user_id = ?", Long.class, userId);
         // 앞선 종료에서 카드 쓰기가 실패해 남은 다른 세션 메시지도 이번 카드에 같이 들어간다
@@ -920,7 +853,9 @@ class DialogueTest {
                 UUID.randomUUID());
         String closingLine = closingHandler.close(closing, draft);
 
-        assertThat(closingLine).isEqualTo("(가짜 완료 대사) 오늘 수고했어."); // LLM이 만든 것 (대체 문구가 아님)
+        // 마무리 한마디는 LLM이 아니라 미리 쓴 대사: 채린 1단계 CLOSING 첫 줄 (ADR 0051)
+        assertThat(closingLine).isEqualTo("내일도 늦으면 딸기우유 쏘는 거다. …조심히 가.");
+        verify(llm, never()).complete(eq(LlmPurpose.CLOSING), any(), any(), any(), any());
         List<String> cards = jdbc.queryForList(
                 "SELECT content FROM conversation_recaps WHERE conversation_id = ? ORDER BY id DESC",
                 String.class,

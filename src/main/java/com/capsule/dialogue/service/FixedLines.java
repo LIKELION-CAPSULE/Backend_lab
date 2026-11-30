@@ -69,20 +69,12 @@ public class FixedLines {
         return new ReactionLine(pick(lines), emotion);
     }
 
-    /** LLM 반응 프롬프트에 넣을 상황 설명과 예시 대사 */
+    /** LLM 반응 프롬프트에 넣을 상황 설명 ("5분째 돌아오지 않았다") */
     public String situation(long characterId, String trigger, Integer intensity, Map<String, Long> pinned) {
         Table t = table(characterId, pinned);
         Entry e = entry(t, key(trigger, intensity));
         if (e == null) e = entry(t, trigger);
         return e == null || e.situation() == null ? trigger : e.situation();
-    }
-
-    /** 고정 대사와 같은 묶음 (강도·친밀도 단계 기준). LLM이 이 단계의 말투를 따라 하게 */
-    public List<String> examples(
-            long characterId, String trigger, Integer intensity, int level, Map<String, Long> pinned) {
-        Table t = table(characterId, pinned);
-        List<String> lines = lines(entry(t, key(trigger, intensity)), entry(t, trigger), level);
-        return lines == null ? List.of() : lines;
     }
 
     public String replyFallback(long characterId) {
@@ -91,10 +83,6 @@ public class FixedLines {
 
     public String closingFallback(long characterId) {
         return fallback(characterId, false);
-    }
-
-    public PromptVersion version(long characterId, Map<String, Long> pinned) {
-        return prompts.resolve(PromptKey.FIXED_LINES, characterId, pinned);
     }
 
     private String fallback(long characterId, boolean reply) {
@@ -108,8 +96,8 @@ public class FixedLines {
     }
 
     private Table table(long characterId, Map<String, Long> pinned) {
-        return LlmJson.JSON.convertValue(
-                new Yaml().load(version(characterId, pinned).getBody()), Table.class);
+        PromptVersion version = prompts.resolve(PromptKey.FIXED_LINES, characterId, pinned);
+        return LlmJson.JSON.convertValue(new Yaml().load(version.getBody()), Table.class);
     }
 
     private static List<String> lines(Entry exact, Entry base, int level) {

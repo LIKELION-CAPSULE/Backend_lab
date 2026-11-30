@@ -4,7 +4,6 @@ import static com.capsule.common.settings.RuntimeSettings.require;
 
 import com.capsule.common.settings.RuntimeSettings;
 import com.capsule.dialogue.dto.LlmPurpose;
-import com.capsule.dialogue.service.ChatPipeline;
 import java.time.Duration;
 import java.util.Arrays;
 import java.util.List;
@@ -71,37 +70,21 @@ public class DialogueSettingsConfig {
 
     /** 나누기 · 잘라 내기 · 기다리기가 깨지지 않을 범위만 본다. 값이 좋은지는 실험실에서 */
     public static void checkDialogue(DialogueProperties v) {
-        require(
-                in(Set.of(ChatPipeline.SCENE, ChatPipeline.SIMPLE), v.chatPipeline()),
-                "chatPipeline",
-                "SCENE · SIMPLE");
-        require(v.emotions() != null && !v.emotions().isEmpty(), "emotions", "하나 이상");
         require(v.reactionLlmTriggers() != null, "reactionLlmTriggers", "목록 (비우려면 [])");
-        require(v.chatScores() != null, "chatScores", "표 (비우려면 {})");
         ratio(v.signalMinConfidence(), "signalMinConfidence");
-        ratio(v.severeMinConfidence(), "severeMinConfidence");
-        atLeast(v.chatRepeatWindow(), 1, "chatRepeatWindow");
         atLeast(v.memoryMax(), 1, "memoryMax");
         atLeast(v.recapMax(), 1, "recapMax");
         atLeast(v.messageLimit(), 1, "messageLimit");
         atLeast(v.awayIntensityMax(), 1, "awayIntensityMax");
         atLeast(v.historyLines(), 1, "historyLines");
-        atLeast(v.chatRepeatLimit(), 0, "chatRepeatLimit");
         atLeast(v.reactionContextLines(), 0, "reactionContextLines");
         atLeast(v.signalContextLines(), 0, "signalContextLines");
         positive(v.llmBudget(), "llmBudget");
         positive(v.inFlightWait(), "inFlightWait");
         positive(v.inFlightPoll(), "inFlightPoll");
         positive(v.messageLimitWindow(), "messageLimitWindow");
-        positive(v.factPickWait(), "factPickWait");
-        // 재전송 대기는 답장(llm-budget) + 저장보다 길어야 하고, 사실 고르기는 답장 안에서 끝나야 한다
+        // 재전송 대기는 답장(llm-budget) + 저장보다 길어야 한다
         require(v.inFlightWait().compareTo(v.llmBudget()) > 0, "inFlightWait", "llm-budget보다 길게");
-        require(v.factPickWait().compareTo(v.llmBudget()) < 0, "factPickWait", "llm-budget보다 짧게");
-        require(v.replyMinSentences() >= 1 && v.replyMinSentences() <= 10, "replyMinSentences", "1~10");
-        require(
-                v.replyMaxSentences() >= v.replyMinSentences() && v.replyMaxSentences() <= 10,
-                "replyMaxSentences",
-                "최소 문장 수 이상, 10 이하");
     }
 
     /**

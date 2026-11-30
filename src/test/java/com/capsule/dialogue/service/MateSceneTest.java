@@ -25,7 +25,7 @@ class MateSceneTest {
 
     static ChatInput input(String message, List<ChatLine> history) {
         CharacterInfo info = new CharacterInfo(2, 1, "채린", null, List.of(), "", true, null, null);
-        return new ChatInput(info, "민수", 1, null, List.of(), history, message, Map.of(), NOTES);
+        return new ChatInput(info, "민수", 1, null, history, message, Map.of(), NOTES);
     }
 
     static ChatLine user(String text) {

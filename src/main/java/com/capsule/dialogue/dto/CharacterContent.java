@@ -247,11 +247,6 @@ public record CharacterContent(
         return episodeOf(episodeCode).map(Episode::background).orElse(null);
     }
 
-    /** 에피소드가 배경을 정하는 메이트인지: 그러면 답장으로 배경을 바꾸지 않는다 (ADR 0041) */
-    public boolean episodeBackgrounds() {
-        return episodes.stream().anyMatch(e -> e.background() != null);
-    }
-
     /** 그 에피소드를 지금 장면으로 둔 사본. 코드가 null이거나 없는 값이면 그대로 */
     public CharacterContent at(String episodeCode) {
         List<Episode> order = new java.util.ArrayList<>(episodes);

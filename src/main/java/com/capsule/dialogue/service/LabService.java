@@ -1,7 +1,5 @@
 package com.capsule.dialogue.service;
 
-import static com.capsule.relation.api.RelationTypes.START_POINTS;
-
 import com.capsule.common.error.ApiException;
 import com.capsule.common.error.CommonErrorCode;
 import com.capsule.common.settings.RuntimeSettings;
@@ -37,7 +35,6 @@ import com.capsule.dialogue.dto.UsageView;
 import com.capsule.dialogue.repository.LabSessionRepository;
 import com.capsule.dialogue.repository.LabTurnRepository;
 import com.capsule.dialogue.repository.LlmUsageRepository;
-import com.capsule.relation.api.RelationTypes.ChatScore;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
@@ -52,7 +49,6 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.function.Function;
-import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -91,9 +87,7 @@ public class LabService {
     private final LabSessionRepository sessions;
     private final LabTurnRepository turns;
     private final LlmUsageRepository usages;
-    private final Map<String, ChatPipeline> pipelines;
-    private final ChatReplier replier;
-    private final ChatScorer scorer;
+    private final SceneChatPipeline scene;
     private final ReactionWriter reactionWriter;
     private final ClosingWriter closingWriter;
     private final MemoryKeeper memoryKeeper;
@@ -108,9 +102,7 @@ public class LabService {
             LabSessionRepository sessions,
             LabTurnRepository turns,
             LlmUsageRepository usages,
-            List<ChatPipeline> pipelines,
-            ChatReplier replier,
-            ChatScorer scorer,
+            SceneChatPipeline scene,
             ReactionWriter reactionWriter,
             ClosingWriter closingWriter,
             MemoryKeeper memoryKeeper,
@@ -123,9 +115,7 @@ public class LabService {
         this.sessions = sessions;
         this.turns = turns;
         this.usages = usages;
-        this.pipelines = pipelines.stream().collect(Collectors.toMap(ChatPipeline::name, Function.identity()));
-        this.replier = replier;
-        this.scorer = scorer;
+        this.scene = scene;
         this.reactionWriter = reactionWriter;
         this.closingWriter = closingWriter;
         this.memoryKeeper = memoryKeeper;
@@ -152,8 +142,8 @@ public class LabService {
                         .sorted(Map.Entry.comparingByKey())
                         .map(e -> new LabMeta.Provider(e.getKey(), e.getValue()))
                         .toList(),
-                pipelines.keySet().stream().sorted().toList(),
-                dialogueProps.current().chatPipeline(),
+                List.of(ChatPipeline.SCENE),
+                ChatPipeline.SCENE,
                 routes,
                 Arrays.stream(PromptKey.values())
                         .map(k -> new LabMeta.Key(k.key(), k.format(), k.description()))
@@ -186,9 +176,7 @@ public class LabService {
     public LabSessionView create(LabSessionRequest r) {
         if (r.characterId() == null) throw new ApiException(DialogueErrorCode.CHARACTER_REQUIRED);
         character(r.characterId());
-        String pipeline = pipeline(
-                        r.pipeline() == null ? dialogueProps.current().chatPipeline() : r.pipeline())
-                .name();
+        String pipeline = pipeline(r.pipeline());
         String title = r.title() == null || r.title().isBlank() ? "실험 " + Instant.now(clock) : r.title();
         LabSession s = sessions.save(new LabSession(
                 title,
@@ -238,7 +226,7 @@ public class LabService {
         ChatOutcome out = null;
         String error = null;
         try {
-            out = chatTurn(pipeline(s.getPipeline()), input(character(s.getCharacterId()), config, history, text), ctx);
+            out = chatTurn(input(character(s.getCharacterId()), config, history, text), ctx);
         } catch (RuntimeException e) {
             error = e.toString();
         }
@@ -250,7 +238,7 @@ public class LabService {
                 text,
                 out == null ? null : out.reply(),
                 out == null ? null : out.emotion(),
-                points(out, s.getCharacterId()),
+                null, // affinity: 메이트는 점수를 매기지 않는다 (옛 칸, ADR 0051)
                 error,
                 ms,
                 cost(used),
@@ -276,22 +264,11 @@ public class LabService {
         Map<String, Long> pinned = config.pinnedOrEmpty();
         Function<LlmContext, Map<String, Object>> call = switch (r.kind()) {
             case "chat" -> {
-                ChatPipeline p =
-                        pipeline(r.pipeline() == null ? dialogueProps.current().chatPipeline() : r.pipeline());
+                pipeline(r.pipeline());
                 String message = required(r.message(), "message");
                 yield ctx -> {
-                    ChatOutcome o = chatTurn(p, input(c, config, history, message), ctx);
-                    return map(
-                            "reply",
-                            o.reply(),
-                            "emotion",
-                            o.emotion(),
-                            "signal",
-                            o.signal(),
-                            "affinity",
-                            points(o, c.id()),
-                            "trace",
-                            o.trace());
+                    ChatOutcome o = chatTurn(input(c, config, history, message), ctx);
+                    return map("reply", o.reply(), "emotion", o.emotion(), "trace", o.trace());
                 };
             }
             case "reaction" -> {
@@ -327,16 +304,6 @@ public class LabService {
                                                 .filter(l -> !l.isBlank())
                                                 .toList(),
                                 history,
-                                pinned,
-                                ctx));
-            case "closing" ->
-                ctx -> map(
-                        "closingLine",
-                        closingWriter.closingLine(
-                                c,
-                                nickname,
-                                r.seconds() == null ? 3300 : r.seconds(),
-                                r.endType() == null ? "NORMAL" : r.endType(),
                                 pinned,
                                 ctx));
             // 기억 만들기 미리보기: 실험 조건의 '아는 사실' + 대화 기록 + 사용자 말 → 결정(무시 · 저장 · 고치기 · 지우기)과 쓸 한 줄. 저장하지 않음
@@ -387,7 +354,6 @@ public class LabService {
                 config.nicknameOrDefault(),
                 config.relationLevelOrDefault(),
                 config.summary(),
-                config.factsOrEmpty(),
                 history,
                 text,
                 config.pinnedOrEmpty(),
@@ -410,24 +376,16 @@ public class LabService {
         return json == null ? LabConfig.EMPTY : LlmJson.read(json, LabConfig.class);
     }
 
-    /** 서비스(20)와 같은 한 턴: 답장 + 신호 */
-    public ChatOutcome chatTurn(ChatPipeline pipeline, ChatInput in, LlmContext ctx) {
-        return replier.reply(pipeline, in, ctx);
+    /** 서비스(20)와 같은 한 턴 */
+    public ChatOutcome chatTurn(ChatInput in, LlmContext ctx) {
+        return scene.reply(in, ctx);
     }
 
-    /**
-     * 서비스였다면 이 턴의 호감도 점수 (세션 반복 규칙 · 하루 상한 전, 비율 감점은 50점 기준). 실험실은 호감도를 바꾸지 않는다
-     */
-    public Integer points(ChatOutcome o, long characterId) {
-        if (o == null || o.signal() == null) return null;
-        ChatScore s = scorer.score(characterId, o.signal(), List.of());
-        return s.lossPercent() > 0 ? Math.min(s.points(), -(START_POINTS * s.lossPercent() + 99) / 100) : s.points();
-    }
-
-    public ChatPipeline pipeline(String name) {
-        ChatPipeline p = pipelines.get(name);
-        if (p == null) throw new ApiException(DialogueErrorCode.UNKNOWN_PIPELINE);
-        return p;
+    /** 파이프라인 이름 (실험 대화방 · 평가 실행에 저장). 비우면 SCENE, 다른 이름은 모름 (SIMPLE은 2026-11-30에 지움, ADR 0051) */
+    public String pipeline(String name) {
+        if (name != null && !name.equals(ChatPipeline.SCENE))
+            throw new ApiException(DialogueErrorCode.UNKNOWN_PIPELINE);
+        return ChatPipeline.SCENE;
     }
 
     public CharacterInfo character(long id) {

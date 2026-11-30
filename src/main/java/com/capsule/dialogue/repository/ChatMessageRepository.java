@@ -60,12 +60,6 @@ public interface ChatMessageRepository extends JpaRepository<ChatMessage, Long> 
     /** 기억 정리(비동기)가 저장하기 직전: 이 사용자 말이 그사이 초기화(47)로 가려졌는지 */
     boolean existsByRequestIdAndSenderAndHiddenAtIsNotNull(UUID requestId, String sender);
 
-    /** 사용자 말의 종류를 남긴다 (답장 저장 트랜잭션 안에서) */
-    @Modifying(flushAutomatically = true)
-    @Query("update ChatMessage m set m.signal = :signal where m.conversationId = :conversationId"
-            + " and m.requestId = :requestId and m.sender = 'USER'")
-    void markSignal(long conversationId, UUID requestId, String signal);
-
     Optional<ChatMessage> findByConversationIdAndRequestIdAndSender(long conversationId, UUID requestId, String sender);
 
     /** 답장을 못 남긴 사용자 말 (답하는 사이 연결이 끝남) */

@@ -142,9 +142,7 @@ public class EvalService {
     public EvalRunView start(EvalRunRequest r) {
         List<EvalCase> selected = cases.findAllById(r.caseIds());
         if (selected.size() != r.caseIds().size()) throw new ApiException(DialogueErrorCode.EVAL_CASE_NOT_FOUND);
-        String pipeline = lab.pipeline(
-                        r.pipeline() == null ? dialogueProps.current().chatPipeline() : r.pipeline())
-                .name();
+        String pipeline = lab.pipeline(r.pipeline());
         LabConfig config = r.config() == null ? LabConfig.EMPTY : r.config();
         EvalRun run = runs.save(new EvalRun(
                 r.label(),
@@ -224,12 +222,8 @@ public class EvalService {
         LlmContext ctx = LlmContext.lab(LlmContext.EVAL, config);
         Instant started = Instant.now(clock);
         CharacterInfo character = lab.character(c.getCharacterId());
-        List<TranscriptTurn> transcript = play(
-                character,
-                lab.pipeline(run.getPipeline()),
-                config,
-                Arrays.asList(LlmJson.read(c.getTurns(), String[].class)),
-                ctx);
+        List<TranscriptTurn> transcript =
+                play(character, config, Arrays.asList(LlmJson.read(c.getTurns(), String[].class)), ctx);
         // 답장이 실패하면 거기서 멈춘 것. 반응 실패는 그 턴만 남고 대본은 계속 돈다
         String error = transcript.stream()
                 .filter(t -> !t.isReaction() && t.error() != null)
@@ -279,8 +273,7 @@ public class EvalService {
      * 대본을 처음부터 끝까지: 사용자 말은 답장(20), @트리거는 상태 반응(19)을 같은 조건(닉네임 · 단계 · 아는 사실)으로.
      * 답장이 실패하면 거기서 멈추고, 반응이 실패하면(예외 · 대사 없음) 그 턴만 "반응 실패"로 남기고 계속
      */
-    List<TranscriptTurn> play(
-            CharacterInfo character, ChatPipeline pipeline, LabConfig config, List<String> turns, LlmContext ctx) {
+    List<TranscriptTurn> play(CharacterInfo character, LabConfig config, List<String> turns, LlmContext ctx) {
         List<ChatLine> history = new ArrayList<>();
         List<TranscriptTurn> transcript = new ArrayList<>();
         for (String text : turns) {
@@ -308,14 +301,13 @@ public class EvalService {
                 continue;
             }
             try {
-                ChatOutcome o =
-                        lab.chatTurn(pipeline, LabService.input(character, config, List.copyOf(history), text), ctx);
+                ChatOutcome o = lab.chatTurn(LabService.input(character, config, List.copyOf(history), text), ctx);
                 Map<String, Object> trace = o.trace() == null ? Map.of() : o.trace();
                 transcript.add(new TranscriptTurn(
                         text,
                         o.reply(),
                         o.emotion(),
-                        lab.points(o, character.id()),
+                        null, // affinity: 메이트는 점수를 매기지 않는다 (옛 칸, ADR 0051)
                         LabService.elapsedMs(t0),
                         null,
                         (String) trace.get(SceneChatPipeline.NARRATION),

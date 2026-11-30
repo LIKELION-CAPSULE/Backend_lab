@@ -34,7 +34,7 @@ public class ChatMessage {
     private UUID requestId;
     private String sender;
     private String content;
-    private String signal; // 사용자 말의 종류 (SignalType 이름). 답장을 저장할 때 채운다
+    // 컬럼 signal(사용자 말의 종류)은 2026-11-30부터 쓰지 않는다 (ADR 0051). 컬럼 삭제는 운영 배포 뒤 새 마이그레이션
     private Instant createdAt;
 
     /** 흐름 카드에 넣은 시각. null이면 아직 (2026-11-23: 지우지 않고 대화방 기록으로 남김) */
