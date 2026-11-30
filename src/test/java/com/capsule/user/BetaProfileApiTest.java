@@ -39,28 +39,28 @@ class BetaProfileApiTest extends UserApiTestSupport {
     @Test
     void signupChecksBirthDateAndDevice() throws Exception {
         String under14 = today().minusYears(14).plusDays(1).toString(); // 내일이 만 14세 생일
-        signup(verificationToken(uniqueEmail()), PASSWORD, "어린이", "[1,2,3]", under14)
+        signup(verificationToken(uniqueEmail()), PASSWORD, "어린이", requiredTerms(), under14)
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("UNDER_14"));
         signup(
                         verificationToken(uniqueEmail()),
                         PASSWORD,
                         "미래",
-                        "[1,2,3]",
+                        requiredTerms(),
                         today().plusDays(1).toString())
                 .andExpect(jsonPath("$.code").value("INVALID_BIRTH_DATE"));
-        signup(verificationToken(uniqueEmail()), PASSWORD, "형식", "[1,2,3]", "2001/04/10")
+        signup(verificationToken(uniqueEmail()), PASSWORD, "형식", requiredTerms(), "2001/04/10")
                 .andExpect(jsonPath("$.code").value("INVALID_BIRTH_DATE"));
         postJson("/api/auth/email/signup", """
-                        {"verificationToken":"%s","password":"%s","nickname":"기기없음","agreedTermVersionIds":[1,2,3],
+                        {"verificationToken":"%s","password":"%s","nickname":"기기없음","agreedTermVersionIds":%s,
                          "birthDate":"2001-04-10"}
-                        """.formatted(verificationToken(uniqueEmail()), PASSWORD))
+                        """.formatted(verificationToken(uniqueEmail()), PASSWORD, requiredTerms()))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
 
         // 만 14세 생일 당일은 가입된다
         String exactly14 = today().minusYears(14).toString();
-        MvcResult ok = signup(verificationToken(uniqueEmail()), PASSWORD, "열네살", "[1,2,3]", exactly14)
+        MvcResult ok = signup(verificationToken(uniqueEmail()), PASSWORD, "열네살", requiredTerms(), exactly14)
                 .andExpect(status().isCreated())
                 .andReturn();
         long userId = ((Number) read(ok, "$.data.userId")).longValue();

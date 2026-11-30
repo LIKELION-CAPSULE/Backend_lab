@@ -11,6 +11,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import jakarta.servlet.http.Cookie;
+import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -27,9 +29,8 @@ class AuthApiTest extends UserApiTestSupport {
     void emailSignupLoginRefreshLogout() throws Exception {
         mvc.perform(get("/api/terms"))
                 .andExpect(status().isOk())
-                // 실제 약관 (V20261129_125405, api.md 1): 필수 3종 + 선택 마케팅, 표시 순서대로
-                .andExpect(jsonPath("$.data.terms.length()").value(4))
-                .andExpect(jsonPath("$.data.terms[0].termVersionId").value(1))
+                // 실제 약관 (api.md 1): 필수 3종 + 선택 마케팅, 표시 순서대로. 광고성 정보 수신(ADVERTISING)은
+                // 2026-12-01 시행이라 그 뒤에만 5번째로 보인다 (시행 전후 모두 통과하게 앞 4종만 고정)
                 .andExpect(jsonPath("$.data.terms[0].code").value("SERVICE"))
                 .andExpect(jsonPath("$.data.terms[0].required").value(true))
                 .andExpect(jsonPath("$.data.terms[0].content")
@@ -38,8 +39,9 @@ class AuthApiTest extends UserApiTestSupport {
                 .andExpect(jsonPath("$.data.terms[2].code").value("PRIVACY_COLLECTION"))
                 .andExpect(jsonPath("$.data.terms[2].required").value(true))
                 .andExpect(jsonPath("$.data.terms[3].code").value("MARKETING"))
-                .andExpect(jsonPath("$.data.terms[3].termVersionId").value(4))
-                .andExpect(jsonPath("$.data.terms[3].required").value(false));
+                .andExpect(jsonPath("$.data.terms[3].required").value(false))
+                .andExpect(jsonPath("$.data.terms[?(@.code == 'ADVERTISING')].required")
+                        .value(org.hamcrest.Matchers.everyItem(org.hamcrest.Matchers.is(false))));
 
         String email = uniqueEmail();
         postJson("/api/auth/email/verification", "{\"email\":\"%s\"}".formatted(email.toUpperCase()))
@@ -62,7 +64,7 @@ class AuthApiTest extends UserApiTestSupport {
                 .andExpect(jsonPath("$.data.verificationToken").value(startsWith("vt_")))
                 .andReturn();
 
-        MvcResult signedUp = signup(read(confirmed, "$.data.verificationToken"), PASSWORD, "승희", "[1,2,3]")
+        MvcResult signedUp = signup(read(confirmed, "$.data.verificationToken"), PASSWORD, "승희", requiredTerms())
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.data.accessToken").isString())
                 .andExpect(jsonPath("$.data.userId").isNumber())
@@ -131,21 +133,21 @@ class AuthApiTest extends UserApiTestSupport {
     void signupValidatesTermsNicknamePasswordAndConsumesToken() throws Exception {
         String token = verificationToken(uniqueEmail());
 
-        signup(token, PASSWORD, "승희", "[1,2]")
+        signup(token, PASSWORD, "승희", termIds("SERVICE", "PRIVACY"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("TERMS_REQUIRED"));
-        signup(token, PASSWORD, "   ", "[1,2,3]")
+        signup(token, PASSWORD, "   ", requiredTerms())
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("INVALID_NICKNAME"));
-        signup(token, PASSWORD, "가".repeat(21), "[1,2,3]")
+        signup(token, PASSWORD, "가".repeat(21), requiredTerms())
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("INVALID_NICKNAME"));
-        signup(token, "short", "승희", "[1,2,3]")
+        signup(token, "short", "승희", requiredTerms())
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("INVALID_PASSWORD"));
 
-        signup(token, PASSWORD, " 승희 ", "[1,2,3]").andExpect(status().isCreated());
-        signup(token, PASSWORD, "승희", "[1,2,3]")
+        signup(token, PASSWORD, " 승희 ", requiredTerms()).andExpect(status().isCreated());
+        signup(token, PASSWORD, "승희", requiredTerms())
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("VERIFICATION_EXPIRED"));
     }
@@ -179,7 +181,7 @@ class AuthApiTest extends UserApiTestSupport {
         assertThat(jdbc.queryForObject(
                         "SELECT count(*) FROM user_social_accounts WHERE provider_user_id = ?", Integer.class, kakaoId))
                 .isZero();
-        MvcResult created = kakaoSignup(signupToken, "[1,2,3]")
+        MvcResult created = kakaoSignup(signupToken, requiredTerms())
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.isNewUser").value(true))
                 .andExpect(jsonPath("$.data.onboardingRequired").value(true))
@@ -205,7 +207,7 @@ class AuthApiTest extends UserApiTestSupport {
                 .andExpect(jsonPath("$.code").value("SOCIAL_AUTH_FAILED"));
 
         // 가입 토큰은 1회용
-        kakaoSignup(signupToken, "[1,2,3]")
+        kakaoSignup(signupToken, requiredTerms())
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value("SIGNUP_TOKEN_EXPIRED"));
     }
@@ -219,39 +221,64 @@ class AuthApiTest extends UserApiTestSupport {
                 .andExpect(jsonPath("$.detail.expiresInSeconds").value(600));
 
         // 필수 약관이 빠지면 400, 토큰은 그대로라 고쳐서 다시 보낼 수 있다
-        kakaoSignup(token, "[1,2]")
+        kakaoSignup(token, termIds("SERVICE", "PRIVACY"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("TERMS_REQUIRED"));
-        kakaoSignup(token, "[1,2,3]").andExpect(status().isOk());
+        kakaoSignup(token, requiredTerms()).andExpect(status().isOk());
         assertThat(jdbc.queryForObject(
                         "SELECT count(*) FROM user_social_accounts WHERE provider_user_id = ?", Integer.class, kakaoId))
                 .isEqualTo(1);
 
         // 모양이 아닌 토큰 · 없는 토큰
-        kakaoSignup("forged", "[1,2,3]")
+        kakaoSignup("forged", requiredTerms())
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value("SIGNUP_TOKEN_INVALID"));
-        kakaoSignup("kst_nope", "[1,2,3]")
+        kakaoSignup("kst_nope", requiredTerms())
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value("SIGNUP_TOKEN_EXPIRED"));
     }
 
     @Test
     void optionalMarketingIsRecordedOnlyWhenAgreed() throws Exception {
-        // 필수 3종(1 · 2 · 3) + 선택 마케팅(4). 선택은 동의한 것만 남는다 (api.md 1)
+        // 필수 3종 + 선택 마케팅. 선택은 동의한 것만 남는다 (api.md 1)
+        String agreed = termIds("SERVICE", "PRIVACY", "PRIVACY_COLLECTION", "MARKETING");
         MvcResult withMarketing = kakaoSignup(
-                        kakaoSignupToken("fake-kakao:%s:마케팅".formatted(UUID.randomUUID())), "[1,2,3,4]")
+                        kakaoSignupToken("fake-kakao:%s:마케팅".formatted(UUID.randomUUID())), agreed)
                 .andExpect(status().isOk())
                 .andReturn();
         assertThat(jdbc.queryForList(
-                        "SELECT term_version_id FROM user_terms WHERE user_id = ? ORDER BY term_version_id",
-                        Long.class,
-                        (Integer) read(withMarketing, "$.data.userId")))
-                .containsExactly(1L, 2L, 3L, 4L);
+                                "SELECT term_version_id FROM user_terms WHERE user_id = ? ORDER BY term_version_id",
+                                Long.class,
+                                (Integer) read(withMarketing, "$.data.userId"))
+                        .toString())
+                .isEqualTo(agreed);
         // 필수 하나(수집 · 이용 동의)가 빠지면 가입 안 됨
-        kakaoSignup(kakaoSignupToken("fake-kakao:%s:빠짐".formatted(UUID.randomUUID())), "[1,2,4]")
+        kakaoSignup(
+                        kakaoSignupToken("fake-kakao:%s:빠짐".formatted(UUID.randomUUID())),
+                        termIds("SERVICE", "PRIVACY", "MARKETING"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("TERMS_REQUIRED"));
+    }
+
+    @Test
+    void termsRevisionTakesEffectOnDecemberFirst() {
+        // 노션 개정본 (V20261130_152903, api.md 1): 4종은 새 버전, 광고성 정보 수신은 새 선택 약관. 모두 12-01 00:00 KST 시행
+        List<Map<String, Object>> rows = jdbc.queryForList("""
+                SELECT t.code, t.is_required, v.version, v.effective_at = TIMESTAMPTZ '2026-12-01 00:00:00+09' AS on_dec1,
+                       left(v.content, 40) AS head
+                FROM terms t JOIN term_versions v ON v.term_id = t.id
+                WHERE v.effective_at >= TIMESTAMPTZ '2026-12-01 00:00:00+09'
+                ORDER BY t.sort_order
+                """);
+        assertThat(rows)
+                .extracting(r -> r.get("code"))
+                .containsExactly("SERVICE", "PRIVACY", "PRIVACY_COLLECTION", "MARKETING", "ADVERTISING");
+        assertThat(rows).extracting(r -> r.get("version")).containsExactly(2, 2, 2, 2, 1);
+        assertThat(rows).extracting(r -> r.get("is_required")).containsExactly(true, true, true, false, false);
+        assertThat(rows).allMatch(r -> Boolean.TRUE.equals(r.get("on_dec1")));
+        assertThat(rows)
+                .extracting(r -> (String) r.get("head"))
+                .allMatch(h -> h.startsWith("# ") && !h.contains("내부 검토"));
     }
 
     @Test
@@ -259,8 +286,9 @@ class AuthApiTest extends UserApiTestSupport {
         // 다른 탭에서 6을 두 번 불러 토큰이 두 개여도 계정은 하나 (늦은 쪽은 로그인)
         String code = "fake-kakao:%s:두탭".formatted(UUID.randomUUID());
         String a = kakaoSignupToken(code), b = kakaoSignupToken(code);
-        MvcResult first = kakaoSignup(a, "[1,2,3]").andExpect(status().isOk()).andReturn();
-        kakaoSignup(b, "[1,2,3]")
+        MvcResult first =
+                kakaoSignup(a, requiredTerms()).andExpect(status().isOk()).andReturn();
+        kakaoSignup(b, requiredTerms())
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.isNewUser").value(false))
                 .andExpect(jsonPath("$.data.userId").value((Integer) read(first, "$.data.userId")));

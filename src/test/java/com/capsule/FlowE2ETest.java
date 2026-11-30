@@ -57,8 +57,9 @@ class FlowE2ETest {
 
         // 1~4 약관 → 인증 → 가입
         MvcResult terms = call(get("/api/terms"), null, null, 200);
-        List<Integer> termVersionIds = JsonPath.read(body(terms), "$.data.terms[*].termVersionId");
-        assertThat(termVersionIds).contains(3, 4);
+        // 필수 약관의 지금 시행 버전 (시행일이 지나면 id가 바뀌므로 응답에서 읽는다)
+        List<Integer> termVersionIds = JsonPath.read(body(terms), "$.data.terms[?(@.required == true)].termVersionId");
+        assertThat(termVersionIds).hasSize(3);
 
         call(post("/api/auth/email/verification"), null, "{\"email\":\"" + email + "\"}", 202);
         String code = emails.lastCode(email).orElseThrow();
@@ -73,7 +74,8 @@ class FlowE2ETest {
                 post("/api/auth/email/signup"),
                 null,
                 "{\"verificationToken\":\"" + verificationToken
-                        + "\",\"password\":\"capsule1234\",\"nickname\":\"승희\",\"agreedTermVersionIds\":[1,2,3],"
+                        + "\",\"password\":\"capsule1234\",\"nickname\":\"승희\",\"agreedTermVersionIds\":"
+                        + termVersionIds + ","
                         + "\"birthDate\":\"2001-04-10\",\"deviceHash\":\"e2e-device\"}",
                 201);
         String token = JsonPath.read(body(signup), "$.data.accessToken");
