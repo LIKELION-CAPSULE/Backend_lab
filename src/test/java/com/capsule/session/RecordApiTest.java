@@ -345,6 +345,21 @@ class RecordApiTest {
     }
 
     @Test
+    void zeroSecondConnectionsAreLeftOut() throws Exception {
+        connection(1, "2026-11-04T03:00:00Z", 600, 500); // KST 11/4 12:00
+        connection(1, "2026-11-04T04:00:00Z", 0, 0); // 연결하자마자 끊음
+        connection(1, "2026-11-05T03:00:00Z", 0, 0); // 그날은 0초 연결뿐
+
+        records("range=WEEK&date=2026-11-04")
+                .andExpect(jsonPath("$.data.connectionCount").value(1))
+                .andExpect(jsonPath("$.data.connectedDays").value(1))
+                .andExpect(jsonPath("$.data.buckets[2].connectionCount").value(1))
+                .andExpect(jsonPath("$.data.buckets[3].connectionCount").value(0))
+                .andExpect(jsonPath("$.data.mates[0].connectionCount").value(1))
+                .andExpect(jsonPath("$.data.recent", hasSize(1)));
+    }
+
+    @Test
     void requiresLogin() throws Exception {
         mvc.perform(get("/api/mates/me")).andExpect(status().isUnauthorized());
         mvc.perform(get("/api/records?range=WEEK")).andExpect(status().isUnauthorized());

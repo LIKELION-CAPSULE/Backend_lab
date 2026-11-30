@@ -146,6 +146,7 @@ public class RecordService {
                 .endedStartedBetween(userId, ConnectionDay.startOf(from), ConnectionDay.startOf(to.plusDays(1)))
                 .stream()
                 .filter(s -> mateId == null || s.characterId() == mateId)
+                .filter(s -> s.getConnectedSeconds() > 0) // 0초 연결은 이 화면에서 뺌 (2026-12-01 확정)
                 .toList();
 
         // 빈 칸도 0으로: 기간의 칸을 먼저 다 만든다 (present · connected · count)
