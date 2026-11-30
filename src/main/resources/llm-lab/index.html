@@ -1412,7 +1412,8 @@ function voiceTab() {
   };
   const provider = sel([['elevenlabs', 'ElevenLabs'], ['openai', 'OpenAI'], ['fake', '가짜 (무음)']], 'elevenlabs');
   const mateSel = charSel(META.characters[0]?.id);
-  const model = h('input', {list: 'voiceModels', placeholder: '비우면 운영 설정 기본값', style: 'width:240px'});
+  const model = h('input', {placeholder: '비우면 운영 설정 기본값', style: 'width:240px'});
+  model.setAttribute('list', 'voiceModels'); // input.list는 읽기 전용이라 h()의 속성 대입이 오류를 낸다 (탭 전체가 안 만들어졌음)
   const voice = h('input', {placeholder: '목소리 ID (ElevenLabs) · 이름 (OpenAI coral)', style: 'width:280px'});
   const speed = range(1, 0.7, 1.2, 0.05), stability = range(0.5, 0, 1, 0.05), similarity = range(0.75, 0, 1, 0.05), style = range(0, 0, 1, 0.05);
   const boost = h('input', {type: 'checkbox', checked: true}), lang = h('input', {placeholder: '예: ko (비우면 안 보냄)', style: 'width:140px'});
@@ -1642,7 +1643,13 @@ async function init() {
   if (META.tokenRequired && !TOKEN) askToken();
   await loadSettings().catch(() => {}); // 단계 이름 · 마감 시간 · AI 반응 목록. 못 읽어도 화면은 연다
   const makers = {chat: chatTab, character: characterTab, settings: settingsTab, voice: voiceTab, prompts: promptsTab, usage: usageTab};
-  for (const k in makers) { TABS[k] = makers[k](); $('#tab-' + k).replaceChildren(TABS[k].el); }
+  for (const k in makers) {
+    try { TABS[k] = makers[k](); } catch (e) { // 탭 하나가 깨져도 다른 탭은 연다
+      console.error('탭을 못 만듦: ' + k, e);
+      TABS[k] = {el: h('div', {class: 'card'}, h('h3', null, '이 탭을 열지 못했어요'), h('pre', {class: 'small'}, String(e && e.message || e)))};
+    }
+    $('#tab-' + k).replaceChildren(TABS[k].el);
+  }
   const k = location.hash.slice(1);
   showTab(TABS[k] ? k : 'chat');
 }
