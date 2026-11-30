@@ -307,6 +307,7 @@ flowchart LR
 2. 매 시도 전에 `LlmContext.deadline`(서비스는 지금+`llm-budget`)이 지났으면 새 호출을 시작하지 않는다.
 3. 429·5xx·연결 오류만 같은 공급자로 `max-retries: 1`번, `retry-backoff: 300ms` 쉬고 다시.
 4. 거절(refusal)은 다른 공급자로 넘기지 않고 바로 실패(→ 대체 대사).
+   - 스트리밍(28)은 화면에 대사 · 지문이 한 번이라도 나간 뒤 실패하면 재시도 · 대체 공급자 없이 바로 실패(→ 대체 대사). 같은 글을 처음부터 다시 흘리면 화면이 되감기고 비용이 두 배라서. 숨긴 칸(표정 줄)만 온 때는 3 · 1 순서대로 넘어간다. 화면에 나갔는지는 받는 쪽(`Llm.TextSink.shown`, `DialogueService.streamed`)이 안다 (ADR 0044)
 5. 성공·실패 모두 `llm_usages`에 한 행. 비용은 `capsule.llm.prices` 또는 `Llm.DEFAULT_PRICES`. 원문은 `log-content`가 true이거나 실험실·평가일 때만.
 6. HTTP 한 번의 한도는 `http-timeout: 30s`. 명세의 마감(`llm-budget` 7초)은 서비스(`DialogueService`)가 따로 지킨다.
 
@@ -381,7 +382,7 @@ sequenceDiagram
 4. 이벤트: `reply` `{content}`(지금까지의 대사 전체, 조각이 아님) 여러 번 → `done`(20과 같은 `MessageResponse`) → 음성을 켰으면 그사이 `audio` 조각(문장 단위 mp3, `seq` 순서 = 재생 순서) → `audio_end` → 끝. 스트림 도중 오류는 `error`(`ErrorResponse`).
 5. 사용자가 연결을 끊어도 답장은 끝까지 만들어 저장한다. 같은 `requestId`로 다시 보내면 받는다.
 
-음성(ADR 0034 · 0036): `VoiceStreams`가 설정(빠르기)과 메이트 목소리(`VoiceQuery`: `tts_voice` · `tts_model` · `tts_instructions`, 비면 `capsule.tts.*` 기본값)로 `VoiceStream`을 연다. `TtsSegmenter`가 흘러오는 글을 문장 끝(. ! ? … ~ 줄바꿈)에서 자르고 첫 조각만 쉼표에서도 자른다. `SpeechText`가 지문 · 이모지 · 자모만 있는 말을 뺀다. 조각은 한 줄로 TTS에 넘긴다. `done` 뒤 `wait-after-done`(30초)까지 남은 음성을 기다린다. 19 상태 반응도 `tts`면 대사 전체를 mp3 하나로(`speakOnce`, 20 크레딧).
+음성(ADR 0034 · 0036): `VoiceStreams`가 설정(빠르기)과 메이트 목소리(`VoiceQuery`: `tts_voice` · `tts_model` · `tts_instructions`, 비면 `capsule.tts.*` 기본값)로 `VoiceStream`을 연다. `TtsSegmenter`가 흘러오는 글을 문장 끝(. ! ? … ~ 줄바꿈)에서 자르고 첫 조각만 쉼표에서도 자른다. `SpeechText`가 지문 · 이모지 · 자모만 있는 말을 뺀다. 조각은 한 줄로 TTS에 넘긴다. `done` 뒤 `wait-after-done`(30초)까지 남은 음성을 기다린다. 스트림 도중 실패해 `done`이 대체 대사(`fallback`)면 `VoiceStream.finishInstead`: 아직 안 만든 원래 답 조각은 버리고 대체 대사를 처음부터 읽는다(이미 보낸 조각은 되돌릴 수 없음, ADR 0044). 19 상태 반응도 `tts`면 대사 전체를 mp3 하나로(`speakOnce`, 20 크레딧).
 
 `DialogueService.streamed`의 상태 규칙 (`state`: 0 = 첫 대사 전, 1 = 흘려 보내는 중, 2 = 대체 대사로 넘어감):
 - 공급자가 스트리밍으로 원문을 넘길 때마다 `ReplyStream.partial`로 지금까지의 대사를 꺼낸다(대사 글 그대로, 옛 형식 JSON이면 `"reply"` 값). 표정은 `done`에서(답의 `표정:` 줄). 비었거나 직전과 같으면 보내지 않는다.

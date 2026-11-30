@@ -43,6 +43,9 @@ public class VoiceStream {
     private boolean closed;
     private boolean failed;
     private int seq;
+    /** 몇 번째 글인지 (finishInstead가 올림). 줄 서 있던 조각이 옛 글이면 만들지 않는다. sendLock · this 안에서만 바꾼다 */
+    private volatile int generation;
+
     private CompletableFuture<Void> tail = CompletableFuture.completedFuture(null);
 
     public VoiceStream(
@@ -85,9 +88,12 @@ public class VoiceStream {
 
     /**
      * 흘러온 답이 실패해 대체 대사로 바뀌었을 때: 대체 대사를 처음부터 읽는다. 안 그러면 이미 읽은 글자 수만큼 건너뛰어
-     * "원래 답 앞부분 + 대체 대사 중간 이후"가 됐다. 이미 보낸 음성 조각은 되돌릴 수 없다
+     * "원래 답 앞부분 + 대체 대사 중간 이후"가 됐다. 아직 안 만든(줄 서 있던) 원래 답 조각은 버린다. 이미 보낸 조각은 되돌릴 수 없다
      */
     public synchronized void finishInstead(String fallbackText) {
+        synchronized (sendLock) {
+            generation++;
+        }
         segmenter.restart();
         finish(fallbackText);
     }
@@ -120,12 +126,14 @@ public class VoiceStream {
     }
 
     private void enqueue(String piece) {
-        tail = tail.thenRunAsync(() -> speak(piece), THREADS);
+        int round = generation;
+        tail = tail.thenRunAsync(() -> speak(piece, round), THREADS);
     }
 
-    private void speak(String piece) {
+    private void speak(String piece, int round) {
         synchronized (sendLock) {
             if (closed) return; // 남은 조각은 TTS를 부르지 않는다 (비용)
+            if (round != generation) return; // 대체 대사로 바뀌기 전에 줄 서 있던 원래 답 조각은 버린다
         }
         String spoken = SpeechText.clean(piece); // 지문 · 이모지 · ㅋㅋ 등은 음성에서만 뺀다 (글은 그대로)
         if (spoken == null) return;

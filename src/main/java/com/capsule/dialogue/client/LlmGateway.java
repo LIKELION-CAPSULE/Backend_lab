@@ -79,14 +79,17 @@ public class LlmGateway {
         LlmProperties.Route route = settings.route(purpose);
         String primary = primary(settings, ctx, route);
         LlmCallException last = null;
-        // 글이 한 조각이라도 나간 스트림은 다시 부르지 않는다: 같은 onText로 처음부터 다시 흘리면 화면 글이 되감기고 비용이 두 배다
-        java.util.concurrent.atomic.AtomicBoolean streamed = new java.util.concurrent.atomic.AtomicBoolean();
+        // 화면에 글이 나간 스트림은 다시 부르지 않는다: 같은 onText로 처음부터 다시 흘리면 화면 글이 되감기고 비용이 두 배다.
+        // 받는 쪽이 화면에 나갔는지 알면(TextSink) 그 값으로: 숨긴 칸(표정 줄)만 온 때는 대체 공급자로 넘어가도 된다
+        java.util.concurrent.atomic.AtomicBoolean received = new java.util.concurrent.atomic.AtomicBoolean();
         Consumer<String> sink = onText == null
                 ? null
                 : text -> {
-                    streamed.set(true);
+                    received.set(true);
                     onText.accept(text);
                 };
+        java.util.function.BooleanSupplier streamed =
+                onText instanceof Llm.TextSink shown ? shown::shown : received::get;
         for (String name : order(settings, ctx, route)) {
             LlmProvider provider = provider(name);
             String model = !name.equals(primary)
@@ -118,14 +121,14 @@ public class LlmGateway {
                 } catch (LlmCallException e) {
                     record(ctx, req, name, null, e.getMessage(), t0);
                     last = e;
-                    if (streamed.get()) throw e; // 서비스가 대체 대사로 (재시도 · 대체 공급자 없이)
+                    if (streamed.getAsBoolean()) throw e; // 서비스가 대체 대사로 (재시도 · 대체 공급자 없이)
                     if (!e.retryable() || attempt >= settings.maxRetries()) break;
                     pause();
                     continue;
                 } catch (RuntimeException e) {
                     record(ctx, req, name, null, e.toString(), t0);
                     last = LlmCallException.unexpected(name, e);
-                    if (streamed.get()) throw last;
+                    if (streamed.getAsBoolean()) throw last;
                     break;
                 }
                 if (LlmCallException.REFUSAL.equals(r.stopReason())) {

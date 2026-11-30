@@ -179,6 +179,39 @@ class LlmGatewayTest {
         assertThat(shown).containsExactly("표정: 웃음\n말: 그러");
     }
 
+    /** B9: 숨긴 칸(표정 줄)만 왔고 화면엔 아무것도 안 나갔으면 대체 공급자로 넘어간다 */
+    @Test
+    void hiddenOnlyStreamStillFallsBack() {
+        Scripted openai = new Scripted("openai", OK);
+        LlmProvider hiddenOnly = new Scripted("anthropic") {
+            @Override
+            public Llm.Result complete(ProviderRequest request, Consumer<String> onText) {
+                requests.add(request);
+                onText.accept("표정: 웃음\n");
+                throw LlmCallException.http("anthropic", 529, "overloaded");
+            }
+        };
+        Llm.TextSink nothingShown = new Llm.TextSink() {
+            @Override
+            public void accept(String text) {}
+
+            @Override
+            public boolean shown() {
+                return false;
+            }
+        };
+
+        Llm.Result r = gateway("openai", false, hiddenOnly, openai)
+                .complete(
+                        LlmPurpose.CHAT,
+                        List.of(new Llm.SystemBlock("s", true)),
+                        List.of(new Llm.ChatTurn("user", "u")),
+                        LlmContext.app(1, 2, null),
+                        nothingShown);
+        assertThat(r.text()).isEqualTo("답");
+        assertThat(openai.requests).hasSize(1);
+    }
+
     @Test
     void fallsBackToOtherProviderWithItsOwnModel() {
         Scripted anthropic = new Scripted("anthropic", LlmCallException.http("anthropic", 401, "bad key"));

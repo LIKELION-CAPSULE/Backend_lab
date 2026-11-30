@@ -17,6 +17,7 @@ import com.capsule.credit.api.CreditCommands;
 import com.capsule.credit.api.CreditQuery;
 import com.capsule.credit.api.CreditTypes.Credits;
 import com.capsule.credit.api.CreditTypes.SpendResult;
+import com.capsule.dialogue.client.Llm;
 import com.capsule.dialogue.config.DialogueProperties;
 import com.capsule.dialogue.domain.ChatMessage;
 import com.capsule.dialogue.domain.Conversation;
@@ -252,7 +253,7 @@ public class DialogueService {
         }
         // 명세 19: 모션·표정은 대사의 감정으로 고른다 (trigger 기준 '알아채는' 동작은 18이 줌)
         // TODO(judgment): J-04 ④ 강도를 동작에도 쓸지. 지금은 대사(고정 대사 칸 · LLM 입력)에만
-        // 감정 후보는 캐릭터 표정 목록(character_profiles.expressions, 결정 모델이 고름, ADR 0028).
+        // 감정 후보는 캐릭터 표정 목록(character_profiles.expressions): 답의 표정 줄, 없거나 목록 밖이면 null (ADR 0044).
         // 설정이 없는 캐릭터만 공통 후보(capsule.dialogue.emotions)
         Reaction reaction = emotionReaction(characterId, line.emotion());
         ReactionVoice voice = reactionVoice(userId, characterId, requestId, line.content(), tts);
@@ -609,9 +610,9 @@ public class DialogueService {
                 PromptVars.tail(history, props.current().signalContextLines()),
                 LlmContext.app(userId, sessionId, null));
         if (!props.current().memoryEnabled() || violation.isPresent()) return response; // 위반한 말은 기억하지 않는다
-        // "ㅇㅇ" · "ㅋㅋ"에는 기억할 게 없고, 대체 대사 턴은 LLM이 이미 실패한 때라 기억 정리(LLM 1~3번)를 또 부르지 않는다.
-        // 심심하다는 말은 건너뛰지 않는다: "요즘 심심해서 기타 배워"처럼 사실이 담길 수 있다
-        if (response.fallback() || MateScene.reactionOnly(request.content())) return response;
+        // "ㅇㅇ" · "ㅋㅋ"처럼 자음 · 말줄임뿐인 말에는 기억할 게 없어 기억 정리(LLM 1~3번)를 부르지 않는다.
+        // 대체 대사 턴은 돌린다: 사용자 말의 사실은 답장 LLM이 실패한 것과 상관없다. 심심하다는 말도 돌린다("심심해서 기타 배워")
+        if (MateScene.reactionOnly(request.content())) return response;
         if (props.current().memoryAsync()) LLM_THREADS.execute(remember);
         else remember.run();
         return response;
@@ -651,18 +652,27 @@ public class DialogueService {
         // 0 = 첫 대사 전, 1 = 흘려 보내는 중, 2 = 대체 대사로 넘어감 (넘어간 뒤 온 글은 보내지 않는다)
         AtomicInteger state = new AtomicInteger();
         Partial[] last = {null};
-        Consumer<String> onText = raw -> {
-            String content = ReplyStream.partial(raw);
-            Partial part = new Partial(content == null ? "" : content, MateScene.narration(raw));
-            if ((part.content().isBlank() && part.narration() == null) || part.equals(last[0])) return;
-            if (state.compareAndSet(0, 1) || state.get() == 1) {
-                last[0] = part;
-                try {
-                    onReply.accept(part);
-                } catch (RuntimeException e) {
-                    // 화면 쓰기 실패를 LLM 실패로 바꾸지 않는다 (게이트웨이가 다른 공급자로 다시 부르면 비용 두 번)
-                    log.debug("스트림 대사 보내기 실패: {}", e.toString());
+        // 화면에 나간 게 있는지(대사 · 지문)를 게이트웨이에 알린다: 나간 뒤 실패하면 다시 부르지 않고, 숨긴 칸만 온 때는 대체 공급자로
+        Llm.TextSink onText = new Llm.TextSink() {
+            @Override
+            public void accept(String raw) {
+                String content = ReplyStream.partial(raw);
+                Partial part = new Partial(content == null ? "" : content, MateScene.narration(raw));
+                if ((part.content().isBlank() && part.narration() == null) || part.equals(last[0])) return;
+                if (state.compareAndSet(0, 1) || state.get() == 1) {
+                    last[0] = part;
+                    try {
+                        onReply.accept(part);
+                    } catch (RuntimeException e) {
+                        // 화면 쓰기 실패를 LLM 실패로 바꾸지 않는다 (게이트웨이가 다른 공급자로 다시 부르면 비용 두 번)
+                        log.debug("스트림 대사 보내기 실패: {}", e.toString());
+                    }
                 }
+            }
+
+            @Override
+            public boolean shown() {
+                return last[0] != null;
             }
         };
         CompletableFuture<ChatOutcome> call =
