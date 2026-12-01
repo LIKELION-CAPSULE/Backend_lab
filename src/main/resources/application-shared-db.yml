@@ -9,7 +9,9 @@ spring:
     username: ${CAPSULE_DEV_DB_USERNAME} # postgres.<개발 project-ref>
     password: ${CAPSULE_DEV_DB_PASSWORD}
     hikari:
-      maximum-pool-size: 2 # 둘 + 개발 서버가 pooler 연결 수 한도를 나눠 쓴다
+      # 둘(로컬) + 개발 서버가 pooler 연결 수 한도를 나눠 쓴다. 로컬은 2, 개발 서버는 Railway CAPSULE_DB_POOL_SIZE로 늘린다
+      # (2026-12-01 ADR 0056: 사용자가 있는 개발 서버가 연결 2개로 줄을 섰다. DB max_connections 60 중 18 사용)
+      maximum-pool-size: ${CAPSULE_DB_POOL_SIZE:2}
   flyway:
     # 앱은 공용 DB에 마이그레이션하지 않는다. 머지 전 마이그레이션이 들어가면 상대 앱이 시작할 때 실패하기 때문
     # 마이그레이션 · 예시 시드는 develop에 머지될 때 GitHub Actions(dev-db-migrate)만 넣는다

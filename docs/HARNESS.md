@@ -128,6 +128,7 @@
 | relation | 승희 | user_character_relations, relation_daily(친밀도), relation_logs, relation_settlements, user_unlocked_contents, relation_settings | (16 · 21 · 22에서 호출됨) |
 | dialogue | 승희 | conversations, conversation_recaps, character_memories, chat_messages, chat_reports, safety_strikes, character_profiles, character_lines, character_scores, character_habits, llm_usages, prompt_versions, dialogue_settings, llm_lab_*, llm_eval_* | 19, 20, 28, 32, 40, 41, 47 |
 | credit | 성욱 | credit_grants, credit_ledger | 33, 34 |
+| ops | 승희 | ops_outbox (보낼 표) | 없음. 다른 모듈 이벤트 → Mixpanel · Slack (ADR 0056) |
 
 나눈 이유: 처음엔 DB 최종본의 섹션 구분을 따랐다(skeleton-plan.md 1장). 성욱 쪽은 대부분 단순 구현(인증, 콘텐츠, 연결 기록, 크레딧)이고, 승희 쪽은 기획 판단이 몰린 친밀도와 LLM 대화 · 안전. 2026-11-23 베타 전환 때 룸 테이블을 지우고 공부 세션 테이블을 연결(`connections` · `connection_events`)로 이름을 바꿨으며, 크레딧 모듈을 더했다(ADR 0031).
 

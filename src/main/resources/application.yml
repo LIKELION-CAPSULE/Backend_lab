@@ -116,3 +116,14 @@ capsule:
     auto-close-interval: PT10M # 자동 종료 배치를 도는 간격
   beta:
     max-users: ${CAPSULE_BETA_MAX_USERS:100} # 12/1 베타 정원 (명세 4 · 6): 탈퇴하지 않은 가입자가 이 수 이상이면 가입 403 BETA_FULL
+  # 운영 신호 (ops 모듈, ADR 0056): 서버 이벤트 → Mixpanel, 알림 → Slack. 값이 비면 그쪽은 꺼진다 (보낼 표에도 쌓지 않음)
+  ops:
+    mixpanel:
+      token: ${CAPSULE_MIXPANEL_TOKEN:} # Mixpanel 프로젝트 토큰 (Project Settings > Access Keys)
+      host: ${CAPSULE_MIXPANEL_HOST:https://api.mixpanel.com} # 데이터 거주지가 EU면 https://api-eu.mixpanel.com
+    slack: # 채널마다 Incoming Webhook 주소 하나
+      alerts: ${CAPSULE_SLACK_ALERTS_WEBHOOK:} # #장애: 5xx 급증 · LLM 대체 대사 급증 · 음성 실패 · 기억 정리 밀림 · 배포
+      safety: ${CAPSULE_SLACK_SAFETY_WEBHOOK:} # #안전: 안전 위반 턴 (대화 원문 없이 종류 · 연결 id)
+      voices: ${CAPSULE_SLACK_VOICES_WEBHOOK:} # #사용자-목소리: 답장 신고 · 베타 피드백
+      daily: ${CAPSULE_SLACK_DAILY_WEBHOOK:} # #운영-매일: 어제 사용량 · LLM 비용 요약 (오전 9시), 비용 한도 넘김
+    daily-cost-alert-usd: ${CAPSULE_DAILY_COST_ALERT_USD:30} # 오늘 LLM 비용이 이 값을 넘으면 #운영-매일에 한 번 알림
