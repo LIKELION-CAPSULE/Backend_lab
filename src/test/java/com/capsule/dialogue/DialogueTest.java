@@ -126,6 +126,9 @@ class DialogueTest {
     Decider decider;
 
     @MockitoSpyBean
+    com.capsule.common.ratelimit.RateLimiter rateLimiter;
+
+    @MockitoSpyBean
     CharacterContents characterContents;
 
     @Autowired
@@ -805,6 +808,17 @@ class DialogueTest {
     /** send(requestId, "파이팅")과 같은 요청 (서비스를 바로 부를 때) */
     private MessageRequest quick(UUID requestId) {
         return new MessageRequest(requestId, CHARACTER_ID, "파이팅", InputType.QUICK, null, null);
+    }
+
+    @Test
+    void aFailedLimitCheckLeavesNoUnansweredMessage() throws Exception {
+        // 한도 검사가 실패(Redis 오류)해도 저장한 사용자 말을 지운다: 남으면 같은 requestId 재전송이 35초를 기다린다
+        org.mockito.Mockito.doThrow(new org.springframework.data.redis.RedisConnectionFailureException("down"))
+                .when(rateLimiter)
+                .tryAcquire(argThat(k -> k.startsWith("rate:chat:")), org.mockito.ArgumentMatchers.anyInt(), any());
+        UUID failed = UUID.randomUUID();
+        send(failed, "파이팅").andExpect(status().isInternalServerError());
+        assertThat(rows(failed)).isZero();
     }
 
     @Test

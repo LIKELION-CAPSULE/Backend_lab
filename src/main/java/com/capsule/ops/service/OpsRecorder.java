@@ -155,6 +155,11 @@ public class OpsRecorder {
     }
 
     @EventListener
+    public void on(com.capsule.dialogue.api.DialogueEvents.ReplyFailed e) {
+        signals.count("server-error"); // 스트림 도중 · 환불 실패는 200 뒤라 ServerErrorFilter가 못 센다
+    }
+
+    @EventListener
     public void on(VoiceFailed e) {
         signals.addToday("voice_failed", 1);
         signals.count("voice-failed");

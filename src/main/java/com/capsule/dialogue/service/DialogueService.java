@@ -395,7 +395,14 @@ public class DialogueService {
         if (!voices.enabled(userId)) return a;
         int cost = VOICE_COST + (a.request().modeOrBasic() == ChatMode.ADVANCED ? ADVANCED_COST : 0);
         // 고급 모드는 accept가 방금 읽은 잔액을 다시 쓴다 (같은 요청 안에서 두 번 읽지 않는다)
-        Credits credits = a.credits() != null ? a.credits() : tx.execute(s -> creditQuery.current(userId));
+        Credits credits;
+        try {
+            credits = a.credits() != null ? a.credits() : tx.execute(s -> creditQuery.current(userId));
+        } catch (RuntimeException e) {
+            // 잔액을 못 읽으면 이번 턴은 글만 (안 깎음). 받아 둔 사용자 말이 답 없이 남지 않게 예외를 올리지 않는다
+            log.warn("보이스 잔액 조회 실패, 이번 턴은 글만: {}", e.toString());
+            return a;
+        }
         if (credits.todayRemaining() < cost) return a;
         return new Accepted(a.session(), a.conversation(), a.request(), null, null, true, credits);
     }
@@ -465,18 +472,29 @@ public class DialogueService {
             ChatMessage other = question(conversation, request).orElseThrow(() -> e);
             return new Accepted(session, conversation, request, null, other.getCreatedAt());
         }
+        try {
+            limits(userId, request);
+        } catch (RuntimeException e) {
+            // 한도에 걸렸거나 한도 검사가 실패(Redis 오류)하면 저장한 사용자 말을 지운다: 남으면 같은 requestId 재전송이
+            // 처리 중으로 보여 35초를 기다리고, 새 요청에는 답 없는 말로 남는다
+            messages.deleteQuestion(conversation.getId(), request.requestId());
+            throw e;
+        }
+        return new Accepted(session, conversation, request, null, null, false, credits);
+    }
+
+    /** 1분 횟수 제한과 기본 모드 하루 상한 (명세 20). 넘으면 ApiException */
+    private void limits(long userId, MessageRequest request) {
         if (!rateLimiter.tryAcquire(
                 "rate:chat:" + userId,
                 props.current().messageLimit(),
                 props.current().messageLimitWindow())) {
-            messages.deleteQuestion(conversation.getId(), request.requestId());
             throw new ApiException(CommonErrorCode.TOO_MANY_REQUESTS);
         }
         // 기본 모드 하루 상한 (명세 20 '하루 상한', ADR 0056): 크레딧 0인 대화로 비용이 끝없이 나가지 않게. 고급 모드는 크레딧이 막는다
         if (basicDailyLimit > 0 && request.modeOrBasic() == ChatMode.BASIC) {
             java.time.LocalDate today = java.time.LocalDate.now(clock.withZone(ClockConfig.KST));
             if (!rateLimiter.tryAcquire("rate:chat-day:" + userId + ":" + today, basicDailyLimit, Duration.ofDays(1))) {
-                messages.deleteQuestion(conversation.getId(), request.requestId());
                 publisher.publishEvent(new ChatLimitReached(userId, basicDailyLimit, Instant.now(clock)));
                 throw new ApiException(
                         DialogueErrorCode.DAILY_CHAT_LIMIT,
@@ -485,7 +503,6 @@ public class DialogueService {
                                 today.plusDays(1).atStartOfDay(ClockConfig.KST).toInstant()));
             }
         }
-        return new Accepted(session, conversation, request, null, null, false, credits);
     }
 
     /**
@@ -497,7 +514,16 @@ public class DialogueService {
         if (a.answered() != null) return a.answered();
         if (a.inFlightSince() != null)
             return awaitAnswer(a.session(), a.conversation(), a.request(), a.inFlightSince());
-        return answer(a.session(), a.conversation(), a.request(), onReply, a.voice());
+        try {
+            return answer(a.session(), a.conversation(), a.request(), onReply, a.voice());
+        } catch (ApiException e) {
+            throw e; // 끝난 연결 · 크레딧 부족: answer가 이미 정리했다
+        } catch (RuntimeException e) {
+            // 예상 못 한 실패(DB · 저장 오류): 답장이 저장되지 않았으면 사용자 말도 지운다. 같은 requestId로 다시 보내면 새로 답한다
+            if (answered(a.conversation(), a.session(), a.request()).isEmpty())
+                messages.deleteQuestion(a.conversation().getId(), a.request().requestId());
+            throw e;
+        }
     }
 
     /**
@@ -755,7 +781,8 @@ public class DialogueService {
                         onReply.accept(part);
                     } catch (RuntimeException e) {
                         // 화면 쓰기 실패를 LLM 실패로 바꾸지 않는다 (게이트웨이가 다른 공급자로 다시 부르면 비용 두 번)
-                        log.debug("스트림 대사 보내기 실패: {}", e.toString());
+                        // 화면 쓰기는 예외를 던지지 않으니 여기 걸리는 건 음성 자르기 쪽 버그다: 조각이 빠질 수 있어 남긴다
+                        log.warn("스트림 대사 · 음성 넘기기 실패: {}", e.toString());
                     }
                 }
             }
@@ -1050,13 +1077,13 @@ public class DialogueService {
         return await(start(call));
     }
 
-    /** 크레딧 내역 문구 (명세 33 · 34): "고급 모드 · 채린" · "보이스 대화 · 채린" · "고급 모드 · 보이스 대화 · 채린" */
     /**
-     * 명세 28 '음성': 음성이 끝까지 못 나간 턴(audio_end complete false)이면 깎은 보이스 몫을 돌려준다.
+     * 명세 28 '음성': 음성이 끝까지 못 나간 턴(audio_end complete false 또는 조각 0개)이면 깎은 보이스 몫을 돌려준다.
      * 깎았는지는 답장 행의 voice_charged로 본다. 같은 requestId는 한 번만(credit이 source로 막음)
      */
     public void refundVoiceIfCut(Accepted a, VoiceStream.AudioEnd end) {
-        if (end == null || end.complete()) return;
+        // 끝까지 나갔어도 조각이 0개면(읽을 말이 없는 답 · 공급자가 빈 소리) 들은 게 없다: 돌려준다 (명세 28)
+        if (end == null || (end.complete() && end.chunks() > 0)) return;
         long userId = a.session().userId();
         messages.findByConversationIdAndRequestIdAndSender(
                         a.conversation().getId(), a.request().requestId(), CHARACTER)
@@ -1073,6 +1100,7 @@ public class DialogueService {
                 });
     }
 
+    /** 크레딧 내역 문구 (명세 33 · 34): "고급 모드 · 채린" · "보이스 대화 · 채린" · "고급 모드 · 보이스 대화 · 채린" */
     static String spendTitle(boolean advanced, boolean voice, String mate) {
         // 화면(SCR-30) 문구와 같게 '고급 모드' (2026-11-24, 명세 33)
         String what = advanced && voice ? "고급 모드 · 보이스 대화" : advanced ? "고급 모드" : "보이스 대화";
