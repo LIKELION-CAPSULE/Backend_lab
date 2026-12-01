@@ -582,6 +582,7 @@
 | onboardingRequired | Boolean | 아바타 **또는** 생년월일이 없으면 true (닉네임은 가입 때 받음. 카카오 가입자와 베타 전 가입자는 온보딩에서 생년월일을 받음) |
 | activeConnection | Object | 진행 중 연결 `connectionId`, `mateId`, `mateName`, `startedAt`. 없으면 null |
 | profileImage | String | 프로필 이미지 = 아바타 썸네일. 아바타 설정 전이면 null |
+| avatarId | Long | 고른 아바타 id (9 아바타 목록의 `id`, 10에서 보낸 값). 아바타 설정 전이면 null (2026-12-02) |
 | birthDate | String | `YYYY-MM-DD`. 없으면 null |
 | isMinor | Boolean | 만 19세 미만이면 true (한국 날짜 기준). 생년월일이 없으면 false |
 | honorific | String | 호칭 (메이트가 나를 부르는 이름). 없으면 null → 메이트는 닉네임으로 부름 |
@@ -597,6 +598,8 @@
 >
 > 2026-11-29: 이 조회에서는 출석분을 주지 않는다. 출석은 53 버튼으로 (33 '크레딧 규칙')
 
+> 2026-12-02 (프론트 정합): `avatarId` 추가. 프론트가 이 값을 읽는데 없어서, 이 브라우저가 고른 값이나 썸네일 주소로 추측했다 (새 브라우저에서 현재 아바타가 틀리게 보임)
+
 > 2026-11-23 (12/1 베타 3단계): `activeSession` → `activeConnection` (`roomId` · `roomName` 삭제, `characterName` → `mateName`, `mateId` 추가)
 
 ```json
@@ -607,6 +610,7 @@
   "onboardingRequired": false,
   "activeConnection": { "connectionId": 512, "mateId": 1, "mateName": "채린", "startedAt": "2026-11-07T05:00:02Z" },
   "profileImage" : "profile_image_url.com",
+  "avatarId": 3,
   "birthDate": "2001-04-10",
   "isMinor": false,
   "honorific": "승희야",
