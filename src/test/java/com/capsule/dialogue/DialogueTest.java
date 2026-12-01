@@ -918,6 +918,35 @@ class DialogueTest {
                 .isEqualTo(4);
     }
 
+    @Test
+    void silentConnectionWritesNoCardButMarksItsLines() {
+        // 사용자가 한 마디도 안 한 연결: 첫마디 · 반응 대사만 남는다. 카드는 안 쓰고, 그 줄은 다음 연결 카드에 섞이지 않게 표시만
+        when(relationQuery.stage(userId, CHARACTER_ID)).thenReturn(1);
+        long conversationId = jdbc.queryForObject(
+                "INSERT INTO conversations (user_id, character_id) VALUES (?, 1) RETURNING id", Long.class, userId);
+        jdbc.update(
+                "INSERT INTO chat_messages (conversation_id, connection_id, request_id, sender, content, reaction)"
+                        + " VALUES (?, ?, ?, 'CHARACTER', '…왔냐.', 'GREETING')",
+                conversationId,
+                sessionId,
+                UUID.randomUUID());
+
+        SessionClosing closing = new SessionClosing(sessionId, userId, CHARACTER_ID, "채린", "NORMAL", 600);
+        closingHandler.close(closing, closingHandler.draft(closing));
+
+        verify(llm, never()).complete(eq(LlmPurpose.SUMMARY), any(), any(), any(), any());
+        assertThat(jdbc.queryForObject(
+                        "SELECT count(*) FROM conversation_recaps WHERE conversation_id = ?",
+                        Integer.class,
+                        conversationId))
+                .isZero();
+        assertThat(jdbc.queryForObject(
+                        "SELECT count(*) FROM chat_messages WHERE conversation_id = ? AND recapped_at IS NULL",
+                        Integer.class,
+                        conversationId))
+                .isZero();
+    }
+
     private void event(long eventId, String type) {
         when(sessionQuery.findEvent(sessionId, eventId))
                 .thenReturn(Optional.of(new SessionEventInfo(eventId, sessionId, type, Instant.now())));

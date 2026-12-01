@@ -784,8 +784,11 @@ public class DialogueService {
 
     // --- 22 연결 끊기 ---
 
-    /** 연결 끊기 초안. pendingIds = 카드에 넣은 메시지 (저장할 때 recapped_at 표시) */
-    public record ClosingDraft(List<Long> pendingIds, Optional<String> card, String line)
+    /**
+     * 연결 끊기 초안. pendingIds = 카드에 넣은 메시지 (저장할 때 recapped_at 표시).
+     * silent = 사용자가 한 마디도 안 한 연결이라 카드를 일부러 안 쓴 것 (카드 없이도 표시한다)
+     */
+    public record ClosingDraft(List<Long> pendingIds, Optional<String> card, String line, boolean silent)
             implements SessionClosingHandler.Draft {}
 
     /**
@@ -830,7 +833,7 @@ public class DialogueService {
                 .orElseGet(() -> fixedLines.closingFallback(closing.characterId()));
 
         Optional<String> card = recap == null ? Optional.empty() : await(recap);
-        return new ClosingDraft(pending.stream().map(ChatMessage::getId).toList(), card, text);
+        return new ClosingDraft(pending.stream().map(ChatMessage::getId).toList(), card, text, !spoke);
     }
 
     /** 연결 끊기 2단계: 연결 끊기 트랜잭션 안에서 초안을 저장하고 완료 대사를 돌려준다. draft가 null이면 여기서 만든다 (자동 마감 배치) */
@@ -845,8 +848,11 @@ public class DialogueService {
             List<ConversationRecap> all = recapRepository.findByConversationIdOrderByIdDesc(conversation.getId());
             int keep = props.current().recapMax(); // 한 번만 읽기: 사이에 커지면 subList가 범위를 넘는다
             if (all.size() > keep) recapRepository.deleteAll(all.subList(keep, all.size()));
-            // 지우지 않는다: 32 대화방 기록으로 남김 (2026-11-23). 다음 카드에 또 들어가지 않게 표시만
-            if (!d.pendingIds().isEmpty()) messages.markRecapped(d.pendingIds(), Instant.now(clock));
+        }
+        // 지우지 않는다: 32 대화방 기록으로 남김 (2026-11-23). 다음 카드에 또 들어가지 않게 표시만.
+        // 말 없는 연결(첫마디 · 반응 대사뿐)도 표시한다: 안 하면 그 줄이 다음 연결 카드에 섞여 "인사를 두 번 했다"가 된다 (2026-12-01)
+        if ((d.card().isPresent() || d.silent()) && !d.pendingIds().isEmpty()) {
+            messages.markRecapped(d.pendingIds(), Instant.now(clock));
         }
         // 카드 쓰기에 실패하면 메시지를 남긴다: 다음 종료 때 그 세션 카드에 같이 들어간다
         return d.line();
