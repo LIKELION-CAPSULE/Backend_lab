@@ -408,6 +408,7 @@ class SessionApiTest {
         given(relationQuery.stage(userId, 1L)).willReturn(1);
         given(relationQuery.previewStage(eq(userId), eq(1L), any(), anyInt())).willReturn(1);
         heartbeat(id, 600, 500, 600, 0).andExpect(jsonPath("$.data.stageUp").value(nullValue()));
+        verify(relationQuery).previewStage(eq(userId), eq(1L), any(), eq(600)); // 연결 시간으로 미리 봄 (2026-12-01)
 
         given(relationQuery.previewStage(eq(userId), eq(1L), any(), anyInt())).willReturn(2);
         given(unlockQuery.between(1L, 1, 2)).willReturn(List.of(SHY));

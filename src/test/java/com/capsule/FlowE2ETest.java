@@ -187,7 +187,7 @@ class FlowE2ETest {
         assertThat((Integer) JsonPath.read(body(end), "$.data.returnCount")).isEqualTo(1);
         assertThat((Integer) JsonPath.read(body(end), "$.data.connectedSeconds"))
                 .isEqualTo(60);
-        // 친밀도 (2026-11-23): 대화가 한 턴 있어서 함께한 1분이 그대로 인정, 1단계 그대로 (2단계는 1시간)
+        // 친밀도 (2026-11-23): 대화가 한 턴 있어서 연결 1분이 그대로 인정, 1단계 그대로 (2단계는 1시간)
         assertThat((Integer) JsonPath.read(body(end), "$.data.relation.stageBefore"))
                 .isEqualTo(1);
         assertThat((Integer) JsonPath.read(body(end), "$.data.relation.stageAfter"))

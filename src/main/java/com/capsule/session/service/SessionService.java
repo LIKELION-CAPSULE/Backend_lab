@@ -262,7 +262,7 @@ public class SessionService {
         long mateId = s.characterId();
         int start = relationQuery.stage(s.getUserId(), mateId);
         if (start >= MAX_STAGE) return null;
-        int preview = relationQuery.previewStage(s.getUserId(), mateId, now, t.present());
+        int preview = relationQuery.previewStage(s.getUserId(), mateId, now, t.connected());
         if (preview <= start || sessions.raiseNotifiedStage(s.getId(), start, preview) == 0) return null;
         int before = s.getNotifiedStage() == null ? start : Math.max(start, s.getNotifiedStage());
         MateInfo mate = mates.find(mateId).orElse(null);

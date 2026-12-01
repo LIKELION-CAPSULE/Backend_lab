@@ -145,20 +145,21 @@ class RelationServiceTest {
     // ---- 친밀도 (2026-11-23 5단계): 하루 2시간, 대화 없으면 절반, 단계 0 · 1 · 5 · 15 · 40시간
 
     @Test
-    void intimacyCreditsPresentTimeWithDailyCap() {
+    void intimacyCreditsConnectedTimeWithDailyCap() {
         assertThat(query.intimacyNow(userId, CHARACTER)).isEqualTo(new IntimacyNow(1, 0, 3600, 0)); // 안 만났으면 1단계
         Instant now = Instant.now(clock);
         long first = newSession();
         chat(first, PLUS_ONE); // 그날 대화 있음 → 절반 아님
         IntimacySettlement s1 = commands.settleIntimacy(userId, CHARACTER, first, now, 4000, 5000);
-        assertThat(s1).isEqualTo(new IntimacySettlement(1, 2, 4000, 4000, 14000, 2)); // 1시간 넘어 2단계, 2단계(1~5시간) 안 2%
+        // 연결 시간 5000초가 인정 (함께한 4000초가 아님, 2026-12-01). 1시간 넘어 2단계, 2단계(1~5시간) 안 9%
+        assertThat(s1).isEqualTo(new IntimacySettlement(1, 2, 5000, 5000, 13000, 9));
         assertThat(s1.stageUp()).isTrue();
         assertThat(commands.settleIntimacy(userId, CHARACTER, first, now, 4000, 5000))
                 .isEqualTo(s1); // 같은 연결은 한 번만
 
         long second = newSession();
         IntimacySettlement s2 = commands.settleIntimacy(userId, CHARACTER, second, now, 5000, 5000);
-        assertThat(s2.creditedSeconds()).isEqualTo(3200); // 하루 한도 7200 − 4000
+        assertThat(s2.creditedSeconds()).isEqualTo(2200); // 하루 한도 7200 − 5000
         assertThat(s2.stageUp()).isFalse();
         assertThat(query.intimacyOf(userId, CHARACTER, first)).isEqualTo(s1); // 뒤 연결이 쌓여도 처음 정산 그대로
         assertThat(query.intimacyOf(userId, CHARACTER, second)).isEqualTo(s2);
@@ -199,7 +200,8 @@ class RelationServiceTest {
 
     @Test
     void intimacyIsHalfWithoutChatThatDay() {
-        IntimacySettlement s = commands.settleIntimacy(userId, CHARACTER, newSession(), Instant.now(clock), 3000, 3000);
+        // 카메라를 꺼서 함께한 시간이 0이어도 연결 시간 3000초로 오름 (2026-12-01)
+        IntimacySettlement s = commands.settleIntimacy(userId, CHARACTER, newSession(), Instant.now(clock), 0, 3000);
         assertThat(s).isEqualTo(new IntimacySettlement(1, 1, 1500, 1500, 2100, 41));
         assertThat(query.intimacyOf(userId, CHARACTER, 999_999).creditedSeconds())
                 .isZero(); // 정산 없는 연결
