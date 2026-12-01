@@ -67,4 +67,11 @@ public final class DialogueEvents {
 
     /** 기본 모드 하루 상한에 닿음 (20 '하루 상한') */
     public record ChatLimitReached(long userId, int limit, Instant at) {}
+
+    /**
+     * 응답 상태(200)를 이미 보낸 뒤 서버에서 실패: 28 스트림 도중 오류 · 보이스 환불 실패. 5xx로 세지 않는 서버 오류라 따로 알린다
+     *
+     * @param where "stream" · "refund"
+     */
+    public record ReplyFailed(String where) {}
 }

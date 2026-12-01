@@ -129,8 +129,10 @@ public class VoiceStream {
             picked = tags.pick(voiceLine);
             tagsPicked = true;
         }
-        this.lines = lines;
-        onText(lines.isEmpty() ? soFar : spokenText(lines));
+        // 최종 문장(done.lines)과 같은 정리(*지문* 떼기)를 거친 글로 자른다: 글자 자리가 달라지면 finish가 이미 넘긴 자리를
+        // 최종 글에 그대로 대어 끝 문장이 소리 없이 빠졌다
+        this.lines = MateScene.spokenLines(lines);
+        onText(lines.isEmpty() ? soFar : spokenText(this.lines));
     }
 
     /**

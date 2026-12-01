@@ -9,6 +9,7 @@ import com.capsule.dialogue.dto.CharacterContent;
 import com.capsule.dialogue.dto.ChatInput;
 import com.capsule.dialogue.dto.ChatInput.Note;
 import com.capsule.dialogue.dto.ChatLine;
+import com.capsule.dialogue.dto.ChatOutcome;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
@@ -244,6 +245,37 @@ class MateSceneTest {
         assertThat(turns.get(1).text()).isEqualTo("표정: 웃음\n말: 응");
         assertThat(turns.get(3).text()).isEqualTo("지문: 하품한다.\n말: 왜");
         assertThat(turns.getLast().text()).isEqualTo("지문: 하품한다.\n말: 왜");
+    }
+
+    @Test
+    void aReplyCutAtTheTokenLimitKeepsItsFinishedSentences() {
+        // 긴 설명이 토큰 한도에서 잘림 (개발 서버 12/1): 다 쓴 문장은 살리고, 쓰다 만 마지막 문장은 버린다
+        String cut =
+                "{\"voice\":\"[playfully]\",\"sound\":\"[pauses]\",\"lines\":[{\"expression\":\"집중\",\"line\":\"알았어, 핵심만 말할게.\"},"
+                        + "{\"expression\":\"집중\",\"line\":\"지평선 안쪽은 r < 2M이야.\"},{\"expression\":\"집중\",\"line\":\"그러면 양변에";
+        MateScene.Reply r =
+                MateScene.reply(new com.capsule.dialogue.client.Llm.Result(cut, null, null, 0, "max_tokens", false));
+        assertThat(r.sentences())
+                .extracting(ChatOutcome.Line::content)
+                .containsExactly("알았어, 핵심만 말할게.", "지평선 안쪽은 r < 2M이야.");
+        assertThat(r.voice()).isEqualTo("[pauses], [playfully]");
+        assertThat(r.aside()).isEqualTo("표정: 집중\n목소리: [pauses], [playfully]");
+        // 지문 칸에서 잘렸으면 문장은 다 왔다
+        assertThat(MateScene.cut("{\"lines\":[{\"expression\":\"웃음\",\"line\":\"응.\"}],\"narration\":\"빨대를")
+                        .line())
+                .isEqualTo("응.");
+        // 첫 문장도 못 끝냈거나 한도가 아닌 이유로 깨진 답은 그대로 대체 대사로
+        org.assertj.core.api.Assertions.assertThatThrownBy(
+                        () -> MateScene.reply(new com.capsule.dialogue.client.Llm.Result(
+                                "{\"lines\":[{\"expression\":\"집중\",\"line\":\"그러면",
+                                null,
+                                null,
+                                0,
+                                "max_tokens",
+                                false)))
+                .isInstanceOf(IllegalStateException.class);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> MateScene.reply(result(cut)))
+                .isInstanceOf(IllegalStateException.class);
     }
 
     static com.capsule.dialogue.client.Llm.Result result(String text) {

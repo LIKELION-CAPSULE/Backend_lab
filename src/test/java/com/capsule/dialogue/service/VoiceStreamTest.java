@@ -165,6 +165,20 @@ class VoiceStreamTest {
         assertThat(sent).extracting(VoiceStream.AudioChunk::seq).containsExactly(0, 1); // 건너뛴 조각은 seq를 쓰지 않음
     }
 
+    @Test
+    void aStageDirectionInALineDoesNotDropTheLastSentence() {
+        // 문장에 *지문*이 섞이면 최종 문장(done.lines)은 지문을 뗀다. 흘려 받는 글도 같게 잘라야 마지막 문장이 빠지지 않는다
+        EchoTts tts = new EchoTts();
+        VoiceStream v = new VoiceStream(tts, "coral", 1.0, null, 6, sent::add);
+        ChatOutcome.Line first = new ChatOutcome.Line("웃음", "*끄덕이며* 응, 알았어.");
+        v.onText("", null, List.of(first, new ChatOutcome.Line("웃음", "내일")));
+        v.finish(
+                "응, 알았어. 내일 보자!", List.of(new ChatOutcome.Line("웃음", "응, 알았어."), new ChatOutcome.Line("웃음", "내일 보자!")));
+
+        assertThat(v.await(Duration.ofSeconds(5)).complete()).isTrue();
+        assertThat(tts.asked).extracting(TtsClient.Speech::text).containsExactly("응, 알았어.", "내일 보자!");
+    }
+
     static void sleep(long ms) {
         try {
             Thread.sleep(ms);

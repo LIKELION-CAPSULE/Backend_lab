@@ -162,9 +162,32 @@ public final class MateScene {
      */
     public static Reply reply(Llm.Result r) {
         JsonNode json = r.text() == null ? null : LlmJson.objectIn(r.text());
-        if (json == null || !isReply(json))
-            throw new IllegalStateException("메이트 답이 JSON이 아님 (stop_reason=" + r.stopReason() + "): " + r.text());
-        return fromJson(json);
+        if (json != null && isReply(json)) return fromJson(json);
+        // 토큰 한도에서 잘린 긴 답: 끝까지 온 문장만 살린다. 대체 대사로 바꾸면 이미 화면에 흘러간 답이 엉뚱한 말로 바뀐다
+        Reply cut = "max_tokens".equals(r.stopReason()) ? cut(r.text()) : null;
+        if (cut != null) return cut;
+        throw new IllegalStateException("메이트 답이 JSON이 아님 (stop_reason=" + r.stopReason() + "): " + r.text());
+    }
+
+    /** 잘린 JSON에서 다 쓴 문장들. 문장 칸이 닫히기 전에 잘렸으면 마지막 문장은 버린다. 하나도 없으면 null */
+    static Reply cut(String raw) {
+        List<ChatOutcome.Line> lines = ReplyStream.lines(raw);
+        if (lines == null) return null;
+        boolean closed = ReplyStream.field(raw, "narration") != null; // 지문 칸에서 잘림 = 문장은 다 왔다
+        List<ChatOutcome.Line> whole = closed ? lines : lines.subList(0, lines.size() - 1);
+        if (whole.isEmpty()) return null;
+        String emotion = whole.get(0).emotion();
+        String voice = voiceLine(raw);
+        List<String> aside = new ArrayList<>();
+        if (emotion != null) aside.add("표정: " + emotion);
+        if (voice != null) aside.add("목소리: " + voice);
+        return new Reply(
+                ChatOutcome.joined(whole),
+                null,
+                aside.isEmpty() ? null : String.join("\n", aside),
+                emotion,
+                voice,
+                whole);
     }
 
     /** 실험실에 붙여 넣은 답: 구조화 출력 원문이면 그 칸, 아니면 글 전체가 대사 */
