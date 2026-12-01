@@ -41,6 +41,7 @@ import com.capsule.dialogue.config.DialogueProperties;
 import com.capsule.dialogue.dto.EpisodesResponse;
 import com.capsule.dialogue.dto.LlmPurpose;
 import com.capsule.dialogue.service.CharacterContents;
+import com.capsule.dialogue.service.DialogueService;
 import com.capsule.relation.api.RelationCommands;
 import com.capsule.relation.api.RelationQuery;
 import com.capsule.relation.api.RelationTypes.AffinityChange;
@@ -940,6 +941,38 @@ class DialogueTest {
                         Integer.class,
                         conversationId))
                 .isZero();
+        assertThat(jdbc.queryForObject(
+                        "SELECT count(*) FROM chat_messages WHERE conversation_id = ? AND recapped_at IS NULL",
+                        Integer.class,
+                        conversationId))
+                .isZero();
+    }
+
+    @Test
+    void earlierSilentConnectionStaysOutOfTheNextCard() throws Exception {
+        // 취소(22 CANCELLED)처럼 종료 단계를 안 거친 앞 연결의 첫마디는 다음 연결 카드에 넣지 않고 표시만 한다
+        when(relationQuery.stage(userId, CHARACTER_ID)).thenReturn(1);
+        send(UUID.randomUUID(), "파이팅").andExpect(status().isOk());
+        long conversationId = jdbc.queryForObject("SELECT id FROM conversations WHERE user_id = ?", Long.class, userId);
+        long cancelled = jdbc.queryForObject(
+                "INSERT INTO connections (user_id, character_id, ended_at, end_type)"
+                        + " VALUES (?, 1, now(), 'CANCELLED') RETURNING id",
+                Long.class,
+                userId);
+        long greeting = jdbc.queryForObject(
+                "INSERT INTO chat_messages (conversation_id, connection_id, request_id, sender, content, reaction)"
+                        + " VALUES (?, ?, ?, 'CHARACTER', '…왔냐.', 'GREETING') RETURNING id",
+                Long.class,
+                conversationId,
+                cancelled,
+                UUID.randomUUID());
+
+        SessionClosing closing = new SessionClosing(sessionId, userId, CHARACTER_ID, "채린", "NORMAL", 600);
+        DialogueService.ClosingDraft draft = (DialogueService.ClosingDraft) closingHandler.draft(closing);
+        assertThat(draft.silentIds()).containsExactly(greeting);
+        assertThat(draft.pendingIds()).doesNotContain(greeting).isNotEmpty();
+        closingHandler.close(closing, draft);
+
         assertThat(jdbc.queryForObject(
                         "SELECT count(*) FROM chat_messages WHERE conversation_id = ? AND recapped_at IS NULL",
                         Integer.class,
