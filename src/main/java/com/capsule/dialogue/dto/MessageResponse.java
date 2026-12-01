@@ -24,6 +24,10 @@ import java.util.UUID;
 public record MessageResponse(
         UUID requestId,
         long characterId,
+        /** 이번 사용자 말의 chat_messages.id (32 messageId, 55로 지울 때 씀, 2026-12-01). 재전송이어도 같은 값 */
+        Long userMessageId,
+        /** 이번 메이트 답장의 chat_messages.id (대체 대사 · 안전 경고 답장도 저장되므로 있음, 2026-12-01) */
+        Long replyMessageId,
         String content,
         String narration,
         String emotion,
