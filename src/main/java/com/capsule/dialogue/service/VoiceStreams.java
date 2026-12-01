@@ -19,6 +19,8 @@ import org.springframework.stereotype.Component;
 @RequiredArgsConstructor
 public class VoiceStreams {
 
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(VoiceStreams.class);
+
     private final TtsClient tts;
     private final TtsProperties props;
     private final UserSettingsQuery settings;
@@ -64,6 +66,8 @@ public class VoiceStreams {
         // 모델로 공급자를 골랐는데 목소리가 비었으면 null: 그 공급자의 기본 목소리 (기본 공급자 목소리를 다른 공급자에 보내지 않게)
         String voice = !blank(mate.voice()) ? mate.voice() : model == null ? props.voiceFor(mateId) : null;
         String base = blank(mate.instructions()) ? props.instructions() : mate.instructions();
+        // 어느 목소리로 읽었는지 (목소리를 바꾼 뒤 확인용). 비었으면 그 공급자의 기본 목소리
+        log.info("음성: 메이트 {} 목소리 {} 모델 {}", mateId, voice == null ? "(기본)" : voice, model == null ? "(기본)" : model);
         return new Speech(text, voice, speed(speed), instructions(base, speed), model, tags);
     }
 
