@@ -167,6 +167,9 @@
 -- 2026-11-30 변경 (옛 대화 경로 삭제, ADR 0051. 주석만, 구조 변경 없음)
 --   - chat_messages.signal, character_scores, character_habits, character_profiles.study_style · break_style: 읽고 쓰는 코드 없음
 --     (컬럼 · 테이블 지우기는 운영 배포 뒤 새 마이그레이션). prompt_versions의 옛 키 행(chat.system · chat.context · reaction.system · closing.system)도 읽지 않음
+--
+-- 2026-12-01 변경 (쓰다듬기 횟수, api.md 21 · 22 · 23)
+--   - connections.tap_count 추가 (이번 연결에서 쓰다듬은 횟수, heartbeat · 끊기로 받은 누적값 중 가장 큰 값)
 -- =====================================================================
 
 BEGIN;
@@ -597,6 +600,7 @@ CREATE TABLE connections (
     pip_seconds       int         NOT NULL DEFAULT 0 CHECK (pip_seconds >= 0),        -- PIP 시간 (지표)
     message_count     int         NOT NULL DEFAULT 0 CHECK (message_count >= 0),      -- 답장까지 받은 대화 턴 수 (답장 저장 때 +1)
     return_count      int         NOT NULL DEFAULT 0,
+    tap_count         int         NOT NULL DEFAULT 0 CHECK (tap_count >= 0),          -- 쓰다듬은 횟수 (heartbeat · 끊기 누적값 중 최대, 2026-12-01)
     mood              text,                               -- 그날의 분위기 (연결마다 새로, 확정 필요)
     closing_line      text,                               -- 완료 대사 (종료 때 저장, 연결 기록 공용)
     background_code   text,                               -- 지금 배경 character_backgrounds.code (NULL이면 메이트 기본 배경, 2026-11-23)
