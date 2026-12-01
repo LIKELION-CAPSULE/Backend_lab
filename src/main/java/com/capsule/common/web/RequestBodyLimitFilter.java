@@ -18,6 +18,7 @@ import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
+import org.springframework.web.util.UrlPathHelper;
 
 /**
  * 공개 API(/api/**) 요청 본문 상한 64KB (api.md 공통 규칙 413 PAYLOAD_TOO_LARGE, 2026-12-01 보안 리뷰).
@@ -31,9 +32,13 @@ public class RequestBodyLimitFilter extends OncePerRequestFilter {
 
     public static final long MAX_BYTES = 64 * 1024;
 
+    /**
+     * 디코딩한 경로로 본다: 날 것의 URI로 보면 /%61pi/auth/email/login처럼 한 글자만 인코딩해도 라우팅은 /api/...로 가면서 상한은
+     * 빠졌다 (12/2 운영에서 100KB 본문이 그대로 읽힘). 그래서 거꾸로 /internal/**만 빼고 전부 센다
+     */
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
-        return !request.getRequestURI().startsWith("/api/");
+        return UrlPathHelper.defaultInstance.getPathWithinApplication(request).startsWith("/internal/");
     }
 
     @Override

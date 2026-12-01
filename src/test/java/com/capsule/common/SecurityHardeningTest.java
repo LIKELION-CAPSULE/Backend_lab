@@ -45,6 +45,36 @@ class SecurityHardeningTest {
     }
 
     @Test
+    void anEncodedPathStillGetsTheBodyLimit() throws Exception {
+        // /%61pi/... 는 라우팅이 /api/...로 가는데 날 것의 URI로 보면 상한이 빠졌다 (12/2 운영에서 100KB 본문이 읽힘)
+        for (String uri : List.of("/%61pi/auth/email/login", "/api/auth/email/login")) {
+            MockHttpServletRequest request = new MockHttpServletRequest("POST", uri);
+            request.setContent(new byte[(int) RequestBodyLimitFilter.MAX_BYTES + 1]);
+            MockHttpServletResponse response = new MockHttpServletResponse();
+            new RequestBodyLimitFilter().doFilter(request, response, (req, res) -> {});
+            assertThat(response.getStatus()).as(uri).isEqualTo(413);
+        }
+        MockHttpServletRequest internal = new MockHttpServletRequest("POST", "/internal/llm-lab/api/characters");
+        internal.setContent(new byte[(int) RequestBodyLimitFilter.MAX_BYTES + 1]);
+        MockHttpServletResponse ok = new MockHttpServletResponse();
+        new RequestBodyLimitFilter().doFilter(internal, ok, (req, res) -> {});
+        assertThat(ok.getStatus()).isEqualTo(200); // 실험실 · 관리용은 큰 본문(캐릭터 설정)을 받는다
+    }
+
+    @Test
+    void aForwardedHeaderCannotChangeTheClientAddress() throws Exception {
+        // Railway는 X-Forwarded-For를 덮어쓰지만 Forwarded는 보낸 쪽 값을 넘긴다: 그걸 믿으면 주소당 요청 제한을 넘었다 (12/2)
+        MockHttpServletRequest request = new MockHttpServletRequest("POST", "/api/auth/email/login");
+        request.setRemoteAddr("10.0.0.1");
+        request.addHeader("X-Forwarded-For", "198.51.100.7");
+        request.addHeader("Forwarded", "for=203.0.113.9");
+        String[] seen = {null};
+        new com.capsule.common.web.TrustedForwardedHeaders.WithoutForwarded()
+                .doFilter(request, new MockHttpServletResponse(), (req, res) -> seen[0] = req.getRemoteAddr());
+        assertThat(seen[0]).isEqualTo("198.51.100.7");
+    }
+
+    @Test
     void bodyUnderLimitIsUntouched() throws Exception {
         mvc.perform(post("/api/auth/email/login")
                         .contentType(MediaType.APPLICATION_JSON)
