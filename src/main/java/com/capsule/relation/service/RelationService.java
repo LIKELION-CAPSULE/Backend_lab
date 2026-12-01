@@ -131,7 +131,7 @@ public class RelationService implements RelationQuery, RelationCommands {
             LocalDate day = IntimacyPolicy.dayOf(endedAt);
             int creditedToday = relations.creditedOn(rel.getId(), day).orElse(0);
             boolean chatted = relations.chatTurnsOn(rel.getId(), day).orElse(0) > 0;
-            int credited = IntimacyPolicy.credit(presentSeconds, creditedToday, chatted);
+            int credited = IntimacyPolicy.credit(connectedSeconds, creditedToday, chatted);
             int stageBefore = rel.getStage();
             int stageAfter = Math.max(stageBefore, IntimacyPolicy.stageOf(rel.getCreditedSeconds() + credited));
             // 레벨 · 함께한 시간 누적은 호감도 화면(대화 · 실험실)이 아직 써서 같이 갱신한다. 연결 시간 누적은 addIntimacy
@@ -195,15 +195,15 @@ public class RelationService implements RelationQuery, RelationCommands {
 
     @Override
     @Transactional(readOnly = true)
-    public int previewStage(long userId, long characterId, Instant at, int presentSeconds) {
+    public int previewStage(long userId, long characterId, Instant at, int connectedSeconds) {
         Optional<Relation> found = relations.findByUserIdAndCharacterId(userId, characterId);
-        if (found.isEmpty()) return IntimacyPolicy.stageOf(IntimacyPolicy.credit(presentSeconds, 0, false));
+        if (found.isEmpty()) return IntimacyPolicy.stageOf(IntimacyPolicy.credit(connectedSeconds, 0, false));
         Relation rel = found.get();
         // settleIntimacy와 같은 계산 (잠그지 않고 읽기만: 미리보기라 그사이 바뀌어도 22에서 다시 정산)
         LocalDate day = IntimacyPolicy.dayOf(at);
         int creditedToday = relations.creditedOn(rel.getId(), day).orElse(0);
         boolean chatted = relations.chatTurnsOn(rel.getId(), day).orElse(0) > 0;
-        int credited = IntimacyPolicy.credit(presentSeconds, creditedToday, chatted);
+        int credited = IntimacyPolicy.credit(connectedSeconds, creditedToday, chatted);
         return Math.max(rel.getStage(), IntimacyPolicy.stageOf(rel.getCreditedSeconds() + credited));
     }
 

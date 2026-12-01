@@ -48,9 +48,9 @@ public final class IntimacyPolicy {
         return (int) Math.min(100, Math.max(0, (long) (creditedSeconds - from) * 100 / (to - from)));
     }
 
-    /** 이번 인정 시간: 그날 남은 한도까지, 그날 대화가 없으면 절반 */
-    public static int credit(int presentSeconds, int creditedToday, boolean chattedToday) {
-        int capped = Math.max(0, Math.min(presentSeconds, DAILY_CAP_SECONDS - creditedToday));
+    /** 이번 인정 시간: 연결 시간(카메라와 상관없음, 2026-12-01)을 그날 남은 한도까지, 그날 대화가 없으면 절반 */
+    public static int credit(int connectedSeconds, int creditedToday, boolean chattedToday) {
+        int capped = Math.max(0, Math.min(connectedSeconds, DAILY_CAP_SECONDS - creditedToday));
         return chattedToday ? capped : capped / 2;
     }
 }

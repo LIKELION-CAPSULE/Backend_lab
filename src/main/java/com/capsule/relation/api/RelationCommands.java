@@ -20,7 +20,7 @@ public interface RelationCommands {
     AffinityChange applyChatScore(long userId, long characterId, long sessionId, UUID requestId, ChatScore score);
 
     /**
-     * 연결 끊기 친밀도 정산 (api.md 22 '친밀도 규칙'). 인정 = min(present, 그날 남은 2시간), 그날 대화가 없으면 절반.
+     * 연결 끊기 친밀도 정산 (api.md 22 '친밀도 규칙'). 인정 = min(connected, 그날 남은 2시간). 카메라와 상관없음 (2026-12-01), 그날 대화가 없으면 절반.
      * 그날 = 연결이 끝난 시각의 0시 기준 날짜. 대화 턴은 {@link #applyChatScore}가 relation_daily에 센다.
      * 누적 인정 시간으로 단계를 다시 매기고(내려가지 않음), 함께한 · 연결 시간 누적과 레벨도 같이 갱신한다. 같은 연결은 한 번만
      */
