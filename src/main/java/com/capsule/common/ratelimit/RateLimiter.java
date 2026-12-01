@@ -18,10 +18,14 @@ public class RateLimiter {
      */
     public boolean tryAcquire(String key, int max, Duration window) {
         Long count = redis.opsForValue().increment(key);
-        if (count != null && count == 1) {
+        if (count == null) return false;
+        if (count == 1) {
+            redis.expire(key, window);
+        } else if (count > max && redis.getExpire(key) == -1) {
+            // 첫 EXPIRE가 실패(Redis 타임아웃 등)해 유효 시간 없이 남은 키: 다시 건다. 안 그러면 그 키는 영원히 막힌다
             redis.expire(key, window);
         }
-        return count != null && count <= max;
+        return count <= max;
     }
 
     public void reset(String key) {

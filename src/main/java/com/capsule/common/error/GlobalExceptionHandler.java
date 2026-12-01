@@ -52,10 +52,21 @@ public class GlobalExceptionHandler {
      */
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ErrorResponse> unexpected(Exception e) {
+        // 사용자가 창을 닫아 응답을 못 씀: 서버 오류가 아니다 (쓸 곳도 없다)
+        if (org.springframework.web.util.DisconnectedClientHelper.isClientDisconnectedException(e)) {
+            log.debug("클라이언트 연결 끊김: {}", e.toString());
+            return null;
+        }
         if (e instanceof org.springframework.web.ErrorResponse known) {
             HttpStatus status = HttpStatus.valueOf(known.getStatusCode().value());
-            String code = status == HttpStatus.BAD_REQUEST ? CommonErrorCode.INVALID_REQUEST.code() : status.name();
-            return ResponseEntity.status(status).body(ErrorResponse.of(code));
+            // 공통 코드가 있는 상태는 그 코드로 (명세 공통 규칙). 스프링이 정한 5xx(비동기 시간 초과 등)도 로그를 남긴다
+            if (status == HttpStatus.BAD_REQUEST) return error(CommonErrorCode.INVALID_REQUEST);
+            if (status == HttpStatus.CONTENT_TOO_LARGE) return error(CommonErrorCode.PAYLOAD_TOO_LARGE);
+            if (status.is5xxServerError()) {
+                log.error("처리하지 못한 예외 ({})", status.value(), e);
+                return error(CommonErrorCode.INTERNAL_ERROR);
+            }
+            return ResponseEntity.status(status).body(ErrorResponse.of(status.name()));
         }
         log.error("처리하지 못한 예외", e);
         return error(CommonErrorCode.INTERNAL_ERROR);
