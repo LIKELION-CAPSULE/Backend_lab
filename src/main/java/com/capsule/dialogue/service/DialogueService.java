@@ -60,6 +60,7 @@ import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
@@ -71,6 +72,7 @@ import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -785,10 +787,10 @@ public class DialogueService {
     // --- 22 연결 끊기 ---
 
     /**
-     * 연결 끊기 초안. pendingIds = 카드에 넣은 메시지 (저장할 때 recapped_at 표시).
-     * silent = 사용자가 한 마디도 안 한 연결이라 카드를 일부러 안 쓴 것 (카드 없이도 표시한다)
+     * 연결 끊기 초안. pendingIds = 카드에 넣은 메시지 (카드를 저장할 때 recapped_at 표시).
+     * silentIds = 사용자가 한 마디도 안 한 연결의 줄 (첫마디 · 반응 대사뿐, 카드에 안 넣고 카드가 없어도 표시한다)
      */
-    public record ClosingDraft(List<Long> pendingIds, Optional<String> card, String line, boolean silent)
+    public record ClosingDraft(List<Long> pendingIds, Optional<String> card, String line, List<Long> silentIds)
             implements SessionClosingHandler.Draft {}
 
     /**
@@ -798,10 +800,24 @@ public class DialogueService {
      * 카드 LLM이 실패하거나 마감을 넘겨도 연결 끊기는 성공해야 하므로 카드 없이 끝낸다 (llm-budget 안).
      */
     public ClosingDraft draft(SessionClosing closing) {
-        List<ChatMessage> pending = conversations
+        List<ChatMessage> unrecapped = conversations
                 .findByUserIdAndCharacterId(closing.userId(), closing.characterId())
                 .map(c -> messages.findByConversationIdAndRecappedAtIsNullOrderById(c.getId()))
                 .orElse(List.of());
+        // 사용자가 한 마디도 안 한 연결(첫마디 · 말 걸기만 받고 끝, 취소한 연결 포함)의 줄은 카드에 넣지 않는다: 반응 대사 · 첫마디도
+        // 대화에 남아서(ADR 0047 · 0053) 조용한 연결마다 카드가 생기거나 다음 연결 카드에 "인사"가 섞인다. 연결 단위로 가른다
+        // (취소(22 CANCELLED)는 이 단계를 안 거쳐 그 줄이 남으므로, 다음 종료 때 여기서 같이 걸러진다)
+        Set<Long> spokeIn = unrecapped.stream()
+                .filter(m -> USER.equals(m.getSender()))
+                .map(ChatMessage::getSessionId)
+                .collect(Collectors.toSet());
+        List<ChatMessage> pending = unrecapped.stream()
+                .filter(m -> spokeIn.contains(m.getSessionId()))
+                .toList();
+        List<Long> silentIds = unrecapped.stream()
+                .filter(m -> !spokeIn.contains(m.getSessionId()))
+                .map(ChatMessage::getId)
+                .toList();
         CharacterInfo character = character(closing.characterId());
         String nickname = nickname(closing.userId());
         LlmContext ctx = LlmContext.app(closing.userId(), closing.sessionId(), deadline());
@@ -810,9 +826,7 @@ public class DialogueService {
 
         // 가린 답장 · 안전 위반 턴은 카드에도 넣지 않는다 (2026-11-23). 카드에 넣었다는 표시(pendingIds)는 같이 한다
         List<ChatLine> cardLines = promptLines(closing.userId(), pending);
-        // 사용자가 한 마디도 안 한 연결(말 걸기만 받고 끝)은 카드를 쓰지 않는다: 반응 대사도 대화에 남아서(ADR 0047) 조용한 연결마다
-        // 카드가 생기면 진짜 대화 카드가 recap-max 2장에서 밀려난다. 그 줄들은 카드에 넣은 것으로 표시만 한다
-        boolean spoke = cardLines.stream().anyMatch(l -> USER.equals(l.sender()));
+        boolean spoke = cardLines.stream().anyMatch(l -> USER.equals(l.sender())); // 가린 말뿐이면 카드 없음
         CompletableFuture<String> recap = cardLines.isEmpty() || !spoke
                 ? null
                 : start(() -> closingWriter.recap(
@@ -833,7 +847,7 @@ public class DialogueService {
                 .orElseGet(() -> fixedLines.closingFallback(closing.characterId()));
 
         Optional<String> card = recap == null ? Optional.empty() : await(recap);
-        return new ClosingDraft(pending.stream().map(ChatMessage::getId).toList(), card, text, !spoke);
+        return new ClosingDraft(pending.stream().map(ChatMessage::getId).toList(), card, text, silentIds);
     }
 
     /** 연결 끊기 2단계: 연결 끊기 트랜잭션 안에서 초안을 저장하고 완료 대사를 돌려준다. draft가 null이면 여기서 만든다 (자동 마감 배치) */
@@ -850,10 +864,10 @@ public class DialogueService {
             if (all.size() > keep) recapRepository.deleteAll(all.subList(keep, all.size()));
         }
         // 지우지 않는다: 32 대화방 기록으로 남김 (2026-11-23). 다음 카드에 또 들어가지 않게 표시만.
-        // 말 없는 연결(첫마디 · 반응 대사뿐)도 표시한다: 안 하면 그 줄이 다음 연결 카드에 섞여 "인사를 두 번 했다"가 된다 (2026-12-01)
-        if ((d.card().isPresent() || d.silent()) && !d.pendingIds().isEmpty()) {
-            messages.markRecapped(d.pendingIds(), Instant.now(clock));
-        }
+        // 말 없는 연결의 줄은 카드가 없어도 표시한다: 안 하면 다음 연결 카드에 섞여 "인사를 두 번 했다"가 된다 (2026-12-01)
+        List<Long> done = new ArrayList<>(d.silentIds());
+        if (d.card().isPresent()) done.addAll(d.pendingIds());
+        if (!done.isEmpty()) messages.markRecapped(done, Instant.now(clock));
         // 카드 쓰기에 실패하면 메시지를 남긴다: 다음 종료 때 그 세션 카드에 같이 들어간다
         return d.line();
     }
