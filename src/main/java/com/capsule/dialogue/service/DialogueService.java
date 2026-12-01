@@ -236,7 +236,7 @@ public class DialogueService {
         // 재전송 (명세 19): 처음 저장한 줄을 그대로. LLM · 음성을 다시 부르지 않는다 (같은 requestId로 돌리면 음성을 공짜로 계속 받았다)
         Optional<ChatMessage> said =
                 messages.findByConversationIdAndRequestIdAndSender(conv.getId(), requestId, CHARACTER);
-        if (said.isPresent()) return resentReaction(userId, characterId, requestId, said.get());
+        if (said.isPresent()) return resentReaction(userId, characterId, requestId, said.get(), tts);
         // 1분 횟수 제한 (명세 19): 반응은 매번 LLM이라 20의 횟수 제한 밖에서 비용이 끝없이 나가지 않게. 재전송은 위에서 세지 않고 돌려줌
         if (!rateLimiter.tryAcquire("rate:reaction:" + userId, REACTIONS_PER_MINUTE, Duration.ofMinutes(1))) {
             throw new ApiException(CommonErrorCode.TOO_MANY_REQUESTS);
@@ -281,13 +281,20 @@ public class DialogueService {
         if (!sessions.find(sessionId).map(SessionInfo::inProgress).orElse(false)) {
             throw new ApiException(DialogueErrorCode.CONNECTION_ENDED);
         }
-        saveReaction(
+        boolean first = saveReaction(
                 conv.getId(),
                 sessionId,
                 requestId,
                 FixedLines.key(trigger, intensity),
                 fixedLines.situation(characterId, trigger, intensity, Map.of()),
                 line);
+        // 같은 requestId가 동시에 와서 다른 요청이 먼저 저장했다: 그쪽 줄로 재전송처럼 답한다 (음성을 두 번 만들지 않게.
+        // 크레딧은 requestId당 한 번이라 두 번째 음성은 공짜였다)
+        if (!first) {
+            return messages.findByConversationIdAndRequestIdAndSender(conv.getId(), requestId, CHARACTER)
+                    .map(m -> resentReaction(userId, characterId, requestId, m, tts))
+                    .orElseThrow();
+        }
         // 대화 상태 (v10): 먼저 건 말이 질문이면 답 기다림, 말 걸기에 꺼낸 소재는 쓴 것으로
         try {
             policy.commitReaction(
@@ -335,8 +342,10 @@ public class DialogueService {
      * 19 반응 대사를 대화에 남긴다 (ADR 0047): 다음 답장 · 반응 · 흐름 카드가 메이트가 방금 한 말을 안다 (32 목록에는 안 나감).
      * 숨긴 칸은 그때 일어난 일(상황 줄, 프롬프트에서 사용자 차례가 됨) + 답장과 같은 모양(표정 · 지문 줄).
      * 같은 requestId가 다시 오면(재전송) 처음 것을 둔다
+     *
+     * @return 이 요청이 처음 저장했으면 true. false면 같은 requestId가 동시에 와서 다른 요청이 먼저 저장했다
      */
-    private void saveReaction(
+    private boolean saveReaction(
             long conversationId, long sessionId, UUID requestId, String reaction, String situation, ReactionLine line) {
         List<String> aside = new ArrayList<>();
         aside.add(MateScene.SITUATION + situation.replace("\n", " "));
@@ -351,16 +360,22 @@ public class DialogueService {
                     line.content(),
                     String.join("\n", aside),
                     Instant.now(clock))));
+            return true;
         } catch (DataIntegrityViolationException e) {
             log.debug("반응 대사 재전송(requestId {}): 처음 저장한 것을 둠", requestId);
+            return false;
         }
     }
 
     /** 19 요청 제한: 상태 이벤트(18)마다 한 번이라 평소엔 1분에 몇 번 */
     private static final int REACTIONS_PER_MINUTE = 10;
 
-    /** 19 재전송: 20 재전송처럼 대사 · 지문만 (감정 · 동작 · 표정 · 음성은 다시 주지 않음), charged는 처음 깎은 값 */
-    private ReactionResponse resentReaction(long userId, long characterId, UUID requestId, ChatMessage said) {
+    /**
+     * 19 재전송: 20 재전송처럼 대사 · 지문만 (감정 · 동작 · 표정 · 음성은 다시 주지 않음), charged는 처음 깎은 값.
+     * credits는 처음 응답처럼 tts를 보냈을 때만 (명세 19 응답 표)
+     */
+    private ReactionResponse resentReaction(
+            long userId, long characterId, UUID requestId, ChatMessage said, Boolean tts) {
         int charged = creditQuery.spentFor(userId, requestId);
         return new ReactionResponse(
                 requestId,
@@ -374,7 +389,7 @@ public class DialogueService {
                         false,
                         null)),
                 charged,
-                charged > 0 ? tx.execute(s -> creditQuery.current(userId)) : null);
+                Boolean.TRUE.equals(tts) ? tx.execute(s -> creditQuery.current(userId)) : null);
     }
 
     private record ReactionVoice(String audio, int charged, Credits credits) {}
@@ -1095,12 +1110,16 @@ public class DialogueService {
     private void reflectAfterCommit(SessionClosing closing) {
         Instant since = Instant.now(clock).minusSeconds(Math.max(0, closing.connectedSeconds()));
         Runnable run = () -> start(() -> {
-            memoryKeeper.reflect(
-                    character(closing.characterId()),
-                    closing.userId(),
-                    nickname(closing.userId()),
-                    since,
-                    LlmContext.app(closing.userId(), closing.sessionId(), deadline()));
+            try { // 아무도 이 future를 기다리지 않아서, 여기서 안 잡으면 로그 없이 사라진다
+                memoryKeeper.reflect(
+                        character(closing.characterId()),
+                        closing.userId(),
+                        nickname(closing.userId()),
+                        since,
+                        LlmContext.app(closing.userId(), closing.sessionId(), deadline()));
+            } catch (RuntimeException e) {
+                log.warn("연결 {} 회고 시작 실패", closing.sessionId(), e);
+            }
             return "";
         });
         if (!TransactionSynchronizationManager.isSynchronizationActive()) {

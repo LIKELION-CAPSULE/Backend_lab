@@ -377,6 +377,25 @@ class DialogueTest {
     }
 
     @Test
+    void aReactionForAConnectionThatEndedMeanwhileIsNotSaved() throws Exception {
+        // 대사를 만드는 사이 연결이 끝남: 끝난 연결에 반응 줄 · 대화 상태를 남기지 않고 409
+        noProfile();
+        event(18, "RETURN");
+        SessionInfo open = new SessionInfo(sessionId, userId, 1, CHARACTER_ID, Instant.now(), null);
+        SessionInfo ended = new SessionInfo(sessionId, userId, 1, CHARACTER_ID, Instant.now(), Instant.now());
+        when(sessionQuery.find(sessionId)).thenReturn(Optional.of(open), Optional.of(ended));
+
+        react(18, "{\"requestId\":\"" + UUID.randomUUID() + "\"}")
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("CONNECTION_ENDED"));
+        assertThat(jdbc.queryForObject(
+                        "SELECT count(*) FROM chat_messages WHERE connection_id = ? AND reaction IS NOT NULL",
+                        Integer.class,
+                        sessionId))
+                .isZero();
+    }
+
+    @Test
     void reactionErrors() throws Exception {
         String body = "{\"requestId\":\"" + UUID.randomUUID() + "\"}";
         react(99, body)

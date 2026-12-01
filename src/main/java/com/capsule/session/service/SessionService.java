@@ -318,11 +318,19 @@ public class SessionService {
     /** 18 요청 제한 (api.md 18): 이벤트마다 이 연결의 이벤트 전부를 다시 읽어서, 끝없이 보내면 DB가 느려진다 */
     private static final int EVENTS_PER_MINUTE = 60;
 
+    /** Redis가 안 되면 통과: 이벤트를 잃으면 자리 비움 · 복귀 시간이 틀어진다 (18은 원래 Redis 없이 됐다) */
+    private boolean eventsWithinLimit(long userId) {
+        try {
+            return rateLimiter.tryAcquire("rate:event:" + userId, EVENTS_PER_MINUTE, Duration.ofMinutes(1));
+        } catch (RuntimeException e) {
+            log.warn("상태 기록 횟수를 셀 수 없어 통과 ({})", e.toString());
+            return true;
+        }
+    }
+
     @Transactional
     public EventResponse recordEvent(long userId, long sessionId, EventRequest req) {
-        if (!rateLimiter.tryAcquire("rate:event:" + userId, EVENTS_PER_MINUTE, Duration.ofMinutes(1))) {
-            throw new ApiException(CommonErrorCode.TOO_MANY_REQUESTS);
-        }
+        if (!eventsWithinLimit(userId)) throw new ApiException(CommonErrorCode.TOO_MANY_REQUESTS);
         MateConnection s = inProgress(userId, sessionId);
         String type = req.type();
         if (type == null || !SessionEvent.TYPES.contains(type) || req.occurredAt() == null) {
