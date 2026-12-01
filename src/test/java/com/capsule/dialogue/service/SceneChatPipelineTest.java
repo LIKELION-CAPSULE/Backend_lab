@@ -24,9 +24,13 @@ class SceneChatPipelineTest {
     @Test
     void reactionCardIsFactsOnly() {
         // 말투 예시 · 관계 설명 · 피할 말버릇은 없다 (ADR 0047): 관계는 답장과 같은 고정 블록(mate.system)에, 앞 반응 대사는 대화에
-        String card = ReactionWriter.card("민수", null, null);
-        // '이번 말' 줄은 한 줄: 길이 · 태도 지시(한두 문장 · 다그치지 않는다)는 뺐다 (ADR 0053)
-        assertThat(card).contains("상대: 민수").contains("이번 말: 방금 일어난 일에 한마디\n").contains("화면 너머로 본 일");
+        String card = ReactionWriter.card("민수", null, List.of("지금 너는 창틀에 축구공이 또 맞았다"));
+        // 지시 줄("이번 말: …")은 없다 (v10, ADR 0056): 정책이 준 사실 줄만
+        assertThat(card)
+                .contains("상대: 민수")
+                .contains("지금 너는 창틀에 축구공이 또 맞았다\n")
+                .contains("화면 너머로 본 일")
+                .doesNotContain("이번 말");
         assertThat(card)
                 .doesNotContain("<지난 만남")
                 .doesNotContain("오늘:")
@@ -34,10 +38,10 @@ class SceneChatPipelineTest {
                 .doesNotContain("피할 것")
                 .doesNotContain("한두 문장")
                 .doesNotContain("다그치");
-        assertThat(ReactionWriter.card("민수", "지난번엔 과제 얘기", null)).contains("<지난 만남들>\n지난번엔 과제 얘기");
-        // 말 걸기는 '이번 말' 줄 대신 꺼낼 얘기
-        assertThat(ReactionWriter.card("민수", null, "이번 말: 꺼낼 얘기"))
-                .contains("이번 말: 꺼낼 얘기")
+        assertThat(ReactionWriter.card("민수", "지난번엔 과제 얘기", List.of())).contains("<지난 만남들>\n지난번엔 과제 얘기");
+        // 말 걸기는 정책의 사실 줄(먼저 행동 · 넘겨진 질문)만, 지시 줄은 없다 (v10)
+        assertThat(ReactionWriter.card("민수", null, List.of("네가 물은 '뭐 해?'에 상대는 아직 아무 말이 없다.", "지금 너는 의자를 올린다")))
+                .contains("네가 물은 '뭐 해?'에 상대는 아직 아무 말이 없다.\n지금 너는 의자를 올린다\n")
                 .doesNotContain("방금 일어난 일에 한마디");
     }
 

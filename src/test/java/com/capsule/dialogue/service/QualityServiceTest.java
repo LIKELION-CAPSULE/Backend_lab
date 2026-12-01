@@ -173,7 +173,7 @@ class QualityServiceTest {
                 "<네가 아는 이 사람>\n- 고양이를 키움",
                 "<방금 나온 얘기에 대해>\n- 딸기우유: 매점에서 늘 사는 것\n- 야자실: 3층 끝",
                 "<지난 만남들>\n11/28 30분: 시험 얘기",
-                MateScene.TOPIC + "축구부 공이 또 창틀에 맞았다",
+                MateScene.HAPPENED + "축구부 공이 또 창틀에 맞았다",
                 "</상황>");
         assertThat(MateScene.materials(card))
                 .containsExactly("아는 사람", "설정: 딸기우유", "설정: 야자실", "지난 만남", "소재: 축구부 공이 또 창틀에 맞았다");

@@ -49,6 +49,7 @@ public class EpisodeService {
     private final EpisodeChoiceRepository choices;
     private final ConversationRepository conversations;
     private final ChatMessageRepository messages;
+    private final PolicyService policy;
     private final FixedLines fixedLines;
     private final Clock clock;
 
@@ -127,6 +128,7 @@ public class EpisodeService {
         return contents.next(characterId, "GREETING", null, lineStage, "user-" + userId, nickname(userId))
                 .map(l -> {
                     saveGreeting(connectionId, userId, characterId, l);
+                    policy.onGreeting(connectionId, l.content()); // v10: 첫마디가 질문이면 답 기다림 (ADR 0056)
                     return scene.withGreeting(l.content(), l.emotion());
                 })
                 .orElse(scene);

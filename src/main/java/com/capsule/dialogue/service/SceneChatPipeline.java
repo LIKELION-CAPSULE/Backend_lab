@@ -84,6 +84,27 @@ public class SceneChatPipeline {
         MateScene.Reply parsed = MateScene.reply(r); // JSON이 아니면(잘림 · 공급자 오류) 예외 → 대체 대사
         // 대사가 없는 답(표정 · 지문만)은 실패로: 서비스가 대체 대사로 넘긴다 (칸 이름이 화면 · 음성으로 나가지 않게)
         if (parsed.line().isBlank()) throw new IllegalStateException("메이트 답에 대사가 없음: " + r.text());
+        // 후보 검사 (v10, ADR 0056): 되묻기 · 큰 겹침 · 존댓말이면 탈락. 스트리밍은 이미 화면에 나갔으니 기록만 하고(trace),
+        // 스트리밍이 아닐 때(20)는 한 번 더 받아 벌점이 낮은 쪽을 쓴다 (후보 둘 + 조기 확정은 다음 단계)
+        DialoguePolicy.Check check = check(in, parsed.line());
+        if (check.drop() && onText == null && now.replyRetry()) {
+            Llm.Result again = llm.complete(
+                    LlmPurpose.CHAT,
+                    blocks,
+                    messages,
+                    ctx.withPrompts(List.of(system.getId())),
+                    null,
+                    MateScene.schema(c, MateScene.narrate(in.history())));
+            MateScene.Reply second = MateScene.reply(again);
+            if (!second.line().isBlank()) {
+                DialoguePolicy.Check c2 = check(in, second.line());
+                if (DialoguePolicy.pick(check, c2) == 1) {
+                    parsed = second;
+                    r = again;
+                    check = c2;
+                }
+            }
+        }
         // 문장마다 표정 (명세 20 lines): 말에 섞인 *…* 지문은 문장마다 떼고, 표정이 목록 밖이면 null
         List<ChatOutcome.Line> lines = MateScene.spokenLines(parsed.sentences()).stream()
                 .map(l -> new ChatOutcome.Line(MateScene.expression(c, l.emotion()), l.content()))
@@ -98,7 +119,17 @@ public class SceneChatPipeline {
         trace.put("stage", in.stage());
         trace.put(SCENE_CARD, card);
         trace.put("raw", r.text());
+        trace.put("check", check);
+        trace.put("move", in.policy().move());
         return ChatOutcome.of(lines, trace);
+    }
+
+    /** 후보 검사: 최근 메이트 답과 정책 상태로 (정책이 없는 실험실 · 테스트는 상태 없이 겹침 · 말끝만) */
+    static DialoguePolicy.Check check(ChatInput in, String line) {
+        ChatInput.Policy p = in.policy();
+        com.capsule.dialogue.dto.PolicyState st = p.present() ? p.state() : new com.capsule.dialogue.dto.PolicyState();
+        return DialoguePolicy.check(
+                line, DialoguePolicy.recentMate(in.history()), st, p.move(), p.userWords(), p.banmal(), p.userAsked());
     }
 
     public static int userTurns(List<ChatLine> history) {

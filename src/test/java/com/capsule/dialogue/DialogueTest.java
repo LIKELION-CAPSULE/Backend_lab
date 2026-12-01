@@ -631,7 +631,9 @@ class DialogueTest {
                 .andExpect(jsonPath("$.data.fallback").value(false))
                 .andExpect(jsonPath("$.data.affinity.delta").value(0));
         verify(relationCommands).applyChatScore(userId, CHARACTER_ID, sessionId, requestId, ChatScore.none());
-        verify(decider, never()).decide(anyString(), argThat(q -> !q.containsKey("memory")), any());
+        // 결정 모델은 기억 정리와 정책 읽기(v10: move · topic_status …)에만. 옛 신호 → 호감도 질문은 없다
+        verify(decider, never())
+                .decide(anyString(), argThat(q -> !q.containsKey("memory") && !q.containsKey("move")), any());
         assertThat(jdbc.queryForObject(
                         "SELECT signal FROM chat_messages WHERE connection_id = ? AND sender = 'USER'",
                         String.class,
