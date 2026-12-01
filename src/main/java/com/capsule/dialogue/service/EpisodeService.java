@@ -118,8 +118,7 @@ public class EpisodeService {
         int stage = relations.stage(userId, characterId);
         String code = forConnection(connectionId, userId, characterId, stage);
         Optional<CharacterContent.Episode> episode = contents.find(characterId).flatMap(c -> c.episodeOf(code));
-        Opening scene = episode.map(e -> new Opening(e.code(), e.background(), e.outfit()))
-                .orElse(Opening.NONE);
+        Opening scene = episode.map(EpisodeService::scene).orElse(Opening.NONE);
         // 첫마디 (16 greeting.line): 그 장면의 '최초 연결 시' 대사 = 장면이 열리는 단계 묶음 (다 열린 뒤 EP01을 골라도 EP01 인사).
         // 에피소드가 없으면 친밀도 단계 묶음. 사용자마다 돌려 쓴다 (마무리 대사와 같은 단위)
         // ponytail: 이어하기(17)도 open을 불러 순번이 하나 넘어간다. 17은 첫마디를 안 쓰므로 거슬리면 시작에서만 고른다
@@ -130,6 +129,18 @@ public class EpisodeService {
                     return scene.withGreeting(l.content(), l.emotion());
                 })
                 .orElse(scene);
+    }
+
+    /** 연결 기록(22 · 23): 이 연결에 고정한 장면의 배경 · 의상 code. 읽기만 하고, 고정한 장면이 없으면 NONE */
+    public Opening fixed(long connectionId, long characterId) {
+        return choices.ofConnection(connectionId)
+                .flatMap(code -> contents.find(characterId).flatMap(c -> c.episodeOf(code)))
+                .map(EpisodeService::scene)
+                .orElse(Opening.NONE);
+    }
+
+    private static Opening scene(CharacterContent.Episode e) {
+        return new Opening(e.code(), e.background(), e.outfit());
     }
 
     /**

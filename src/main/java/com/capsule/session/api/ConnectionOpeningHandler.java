@@ -13,6 +13,12 @@ public interface ConnectionOpeningHandler {
     Opening open(long connectionId, long userId, long mateId);
 
     /**
+     * 연결 기록(22 · 23): 이 연결에 고정한 장면과 그 배경 · 의상 code. 읽기만 한다(장면을 새로 정하거나 첫마디를 남기지 않음).
+     * 고정한 장면이 없으면(에피소드 없는 메이트, 장면 고정 전에 시작한 연결) {@link Opening#NONE} (2026-12-01)
+     */
+    Opening fixed(long connectionId, long mateId);
+
+    /**
      * @param episode 장면 코드. 에피소드가 없는 메이트면 null
      * @param background 장면의 배경 code (content). 없으면 null = 메이트 기본 배경
      * @param outfit 장면의 의상 code (content). 없으면 null = 메이트 기본 모델

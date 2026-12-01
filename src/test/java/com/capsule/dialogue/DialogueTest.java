@@ -441,6 +441,8 @@ class DialogueTest {
     void connectionStartFixesTheSceneAndGivesItsBackground() throws Exception {
         // 16 연결 시작이 부르는 자리 (ADR 0041): 장면을 이 연결에 고정하고 그 장면의 배경 · 의상. 친밀도 1이면 EP01
         when(relationQuery.stage(userId, CHARACTER_ID)).thenReturn(1);
+        // 연결 기록(22 · 23)은 읽기만: 장면을 고정하기 전이면 NONE이고, 행을 만들지 않는다
+        assertThat(openingHandler.fixed(sessionId, CHARACTER_ID)).isEqualTo(ConnectionOpeningHandler.Opening.NONE);
 
         // 첫마디(16 greeting.line)는 그 장면의 '최초 연결 시' 대사를 사용자마다 돌려 쓴다 (표정을 비운 대사는 null)
         assertThat(openingHandler.open(sessionId, userId, CHARACTER_ID))
@@ -451,6 +453,9 @@ class DialogueTest {
                         String.class,
                         sessionId))
                 .isEqualTo("EP01");
+        // 고정한 뒤의 기록은 같은 장면 · 의상 (첫마디는 없다)
+        assertThat(openingHandler.fixed(sessionId, CHARACTER_ID))
+                .isEqualTo(new ConnectionOpeningHandler.Opening("EP01", "classroom_sunset", "school_uniform"));
         // 첫마디는 대화에 남는다 (19 반응과 같은 꼴, ADR 0053): 안 남기면 첫 사용자 말에 다시 인사했다. 32 기록에는 안 나간다
         assertThat(jdbc.queryForList(
                         "SELECT content, aside FROM chat_messages WHERE connection_id = ? AND reaction = 'GREETING'",
