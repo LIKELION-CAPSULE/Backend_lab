@@ -130,9 +130,9 @@ public class MemoryKeeper {
                 memories.save(new CharacterMemory(userId, character.id(), w.content(), null, now)
                         .tagged(CharacterMemory.PROFILE, REFLECTION, 3));
             }
-            log.info("회고 저장: {}", w.content());
+            log.debug("회고 저장: {}", w.content()); // 사용자에 대한 요약이라 운영 로그에 남기지 않는다 (log-content false와 같게)
         } catch (RuntimeException e) {
-            log.warn("회고 실패 (연결 끊기는 그대로): {}", e.toString());
+            log.warn("회고 실패 (연결 끊기는 그대로)", e);
         }
     }
 
@@ -264,8 +264,10 @@ public class MemoryKeeper {
         if (line.length() > MAX_LENGTH) line = line.substring(0, MAX_LENGTH);
         if (json == null) return new Written(CharacterMemory.PROFILE, line, "", 2);
         String kind = LlmJson.str(json.path("kind"));
-        if (!List.of(CharacterMemory.PROFILE, CharacterMemory.EVENT, CharacterMemory.THREAD)
-                .contains(kind)) kind = CharacterMemory.PROFILE;
+        // kind 칸이 없는 답(회고는 content만 받는다)도 PROFILE로. List.of(..).contains(null)은 NPE라 회고가 매번 실패했다 (12/1)
+        if (kind == null
+                || !List.of(CharacterMemory.PROFILE, CharacterMemory.EVENT, CharacterMemory.THREAD)
+                        .contains(kind)) kind = CharacterMemory.PROFILE;
         List<String> keys = new java.util.ArrayList<>();
         json.path("keywords").forEach(k -> {
             String s = k.asString("").strip();

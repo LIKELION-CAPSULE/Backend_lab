@@ -658,6 +658,33 @@ class SessionApiTest {
     // ---- 22 연결 끊기 · 23 연결 기록
 
     @Test
+    void eventsOverTheLimitInAMinuteAreRejected() throws Exception {
+        // 이벤트마다 이 연결의 이벤트를 다 다시 읽는다: 끝없이 보내면 느려져서 한 사용자 1분 60번 (명세 18, 12/2)
+        long id = start(userId);
+        Instant t0 = startedAt(id);
+        for (int i = 0; i < 60; i++)
+            postEvent(userId, id, "PRESENT", t0.plusMillis(i)).andExpect(status().isCreated());
+        expectError(postEvent(userId, id, "PRESENT", t0.plusSeconds(1)), 429, "TOO_MANY_REQUESTS");
+    }
+
+    @Test
+    void aHeartbeatWhileEndIsDraftingDoesNotKeepTheConnectionOpen() throws Exception {
+        // 끊기는 마무리 초안(LLM)을 트랜잭션 밖에서 몇 초 쓴다. 그사이 heartbeat가 더 큰 연결 시간을 남기면 끊기 본문이 '줄어든 값'이 돼
+        // 400으로 실패했고 연결이 안 닫혀 다시 연결하면 409였다 (12/2) → 그 heartbeat 값으로 끊는다
+        long id = start(userId);
+        backdate(id, 60);
+        given(closingHandler.draft(any())).willAnswer(inv -> {
+            heartbeat(id, 3100, 3000, 3100, 0).andExpect(status().isOk());
+            return DRAFT;
+        });
+
+        end(id, 3000, 2900, 3000, 0, null)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.connectedSeconds").value(3100));
+        startRequest(userId, 1).andExpect(status().isCreated());
+    }
+
+    @Test
     void endStoresTimesOnceAndReportRepeatsIt() throws Exception {
         long id = start(userId);
         Instant t0 = startedAt(id);
