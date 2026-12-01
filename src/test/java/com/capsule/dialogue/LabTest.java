@@ -172,6 +172,7 @@ class LabTest {
                                 org.hamcrest.Matchers.containsString("이름은 강채린"),
                                 org.hamcrest.Matchers.containsString("# 지금 장면"),
                                 org.hamcrest.Matchers.containsString("아직 어색한 단계"),
+                                org.hamcrest.Matchers.containsString("# 말하는 예\nA: "), // 대화 예시 한 벌 (ADR 0055)
                                 org.hamcrest.Matchers.containsString("# 답하는 형식"),
                                 org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("말도 없이 가네")))));
 

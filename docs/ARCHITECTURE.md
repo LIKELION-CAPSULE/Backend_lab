@@ -269,14 +269,14 @@ flowchart LR
 
 | 파일 | 프롬프트 키 | 쓰는 곳 |
 |---|---|---|
-| `prompts/mate.system.md` | `MATE_SYSTEM` | 메이트 답장 · 상태 반응(19)의 고정 블록 틀(정체성 · 지금 장면 · 장면 말투 · 규칙 · 답 형식). 둘이 같은 블록이라 캐시를 같이 쓴다 (ADR 0047) |
+| `prompts/mate.system.md` | `MATE_SYSTEM` | 메이트 답장 · 상태 반응(19)의 고정 블록 틀(정체성 · 지금 장면 · 장면 말투 · 말하는 예 · 규칙 · 답 형식). 둘이 같은 블록이라 캐시를 같이 쓴다 (ADR 0047) |
 | `prompts/summary.system.md` | `SUMMARY_SYSTEM` | 끊기 때 연결 흐름 카드 |
 | `prompts/eval.judge.md` | `EVAL_JUDGE` | 실험실 평가 심사관 |
 | `prompts/fixed.lines.yml` | `FIXED_LINES` | 공통 고정 대사(`reactions`), 대체 대사(`fallbacks.reply`, `fallbacks.closing`) |
 
 옛 프롬프트 `chat.system` · `chat.context`(설정 없는 캐릭터의 답장), `reaction.system`(설정 없는 캐릭터의 반응), `closing.system`(LLM 완료 대사)은 2026-11-30에 지웠다 (ADR 0051). DB `prompt_versions`에 남은 그 키의 행은 읽지 않는다.
 
-`characters/<code>/profile.yml`(채린 · 서도현)의 키: `version`, `characterName`, `speaker`, `safety`, `expressions`, `expressionGuide`(표정마다 언제 쓰는지), `bible`, `episodes`(에피소드마다 `code` · `title` · `unlockStage` · `prompt` · `tone` · `lore` · `topics`(할 말 없을 때 꺼내는 소재, ADR 0042) · `background` · `outfit`(장면의 배경 · 의상 code, ADR 0041) · `place` · `summary` · `sampleLine`(50 화면 문구)), `quality`(품질 테스트 대본. `turns`의 `@IDLE` · `@AWAY` · `@RETURN`은 19 반응 턴), `rules`(늘 켜 두는 것 + 그 상황에서 하는 식: AI 질문 · 만남 · 고백 · 알려 달라는 말), `stageTones`(서도현만), `lore`(설정 카드만), `lines`(단계마다 첫마디 · 마무리 3줄). 말투 · 대화 예시 · 말버릇(`habits`) 칸은 없다(ADR 0042 · 0047). 칸 설명은 `characters/chaerin/profile.yml` 머리 주석.
+`characters/<code>/profile.yml`(채린 · 서도현)의 키: `version`, `characterName`, `speaker`, `safety`, `expressions`, `expressionGuide`(표정마다 언제 쓰는지), `bible`, `episodes`(에피소드마다 `code` · `title` · `unlockStage` · `prompt` · `tone` · `lore` · `topics`(할 말 없을 때 꺼내는 소재, ADR 0042) · `background` · `outfit`(장면의 배경 · 의상 code, ADR 0041) · `place` · `summary` · `sampleLine`(50 화면 문구)), `quality`(품질 테스트 대본. `turns`의 `@IDLE` · `@AWAY` · `@RETURN`은 19 반응 턴), `rules`(늘 켜 두는 것 + 그 상황에서 하는 식: AI 질문 · 만남 · 고백 · 알려 달라는 말), `examples`(대화 예시 메이트당 한 벌 6쌍: 상대 얘기를 받는 법만, 장면 소품 없음. 고정 블록 `# 말하는 예`, DB `character_profiles.samples`, ADR 0055), `lore`(설정 카드만), `lines`(단계마다 첫마디 · 마무리 3줄, 말 걸기 · 자리 비움 · 복귀 · 대체 대사). 장면마다 · 턴마다 섞는 예시와 말버릇(`habits`) 칸은 없다(ADR 0042 · 0047). 칸 설명은 `characters/chaerin/profile.yml` 머리 주석.
 문구를 git에서 고치면 앱 시작 때 파일 본문 해시(`content_hash`)가 달라 다시 들어간다(`version`은 내력 메모, ADR 0047). 실험실 저장은 해시를 비우고 `lab_edited_at`을 찍는다: 실험실이 켜진 서버에서만 파일로 안 덮는다. 말투는 에피소드의 `tone`뿐이다(친밀도 단계별 `stageTones`는 지움, ADR 0054). `scores` 칸은 두 메이트 파일 모두 없고 점수를 매기는 코드도 없다(ADR 0051).
 
 ---
@@ -344,8 +344,8 @@ sequenceDiagram
 3. `SceneChatPipeline.reply`를 `llm-budget`(7초) 안에서 부른다. 이때 DB 트랜잭션은 열지 않는다. 고급 모드면 `withChatModel(advanced-model)`. 말의 종류 · 점수는 매기지 않는다(I-1, ADR 0039. 그 코드는 2026-11-30에 지움, ADR 0051).
 4. `SceneChatPipeline.reply` (에피소드가 있는 캐릭터 설정이 없으면 예외 → 5의 대체 대사. 2026-11-29 옛 장면 구조, 2026-11-30 공통 프롬프트 `SimpleChatPipeline` 삭제):
    - 프롬프트 `MATE_SYSTEM`을 `PromptService.resolve`로 고른다. 답장 전에 도는 LLM은 없다: 기억 · 로어북은 코드가 키워드로 고른다(`MateScene`).
-   - 시스템 블록 1 (캐시 O): `mate.system`에 `MateScene.systemVars` — 정체성(`bible`), 지금 장면(`episodes[].prompt`), 장면 말투(`tone`), '대화' 한 문단(사용자가 꺼낸 얘기를 잇는다, ADR 0042), 규칙(안전 · 사실만), 답 형식(`MateScene.format`: 칸마다 무엇을 쓰는지 · 고를 값과 언제). 답은 구조화 출력(`MateScene.schema`, ADR 0050): `{expression, voice, sound, line, narration}`, 표정 · 말투 · 소리는 그 메이트 목록 안(enum, 공급자가 막음), 말이 지문보다 먼저 만들어진다. Anthropic `output_config.format`, OpenAI `response_format`(strict).
-   - 상황 카드 (`MateScene.card`, 이번 사용자 말 앞에 붙임): 지시 없이 사실만 — 상대 이름 · 오늘 기분 / 아는 사람 · 하다 만 이야기 · 떠오른 기억(날짜엔 오늘과의 거리 "11/30(오늘)") / 로어북(상대 말에 키워드가 걸린 설정 카드 최대 3장. 한 글자 키는 낱말로 홀로 있거나 조사가 붙었을 때만) / 지난 만남 / 할 말이 없을 때만 장면 소재 하나(`MateScene.quiet`: 자음만 · 심심하다는 말). 말투 · 대화 예시는 없다(ADR 0042). 시스템 블록에 두면 매 턴 바뀌어 그 뒤 대화가 캐시되지 않아 사용자 말 앞으로 옮겼다(ADR 0047).
+   - 시스템 블록 1 (캐시 O): `mate.system`에 `MateScene.systemVars` — 정체성(`bible`), 지금 장면(`episodes[].prompt`), 장면 말투(`tone`), '대화' 한 문단(사용자가 꺼낸 얘기를 잇는다, ADR 0042), 대화 예시 한 벌(`# 말하는 예`, 메이트당 6쌍, 장면 소품 없음, ADR 0055), 규칙(안전 · 사실만), 답 형식(`MateScene.format`: 칸마다 무엇을 쓰는지 · 고를 값과 언제). 답은 구조화 출력(`MateScene.schema`, ADR 0050): `{expression, voice, sound, line, narration}`, 표정 · 말투 · 소리는 그 메이트 목록 안(enum, 공급자가 막음), 말이 지문보다 먼저 만들어진다. Anthropic `output_config.format`, OpenAI `response_format`(strict).
+   - 상황 카드 (`MateScene.card`, 이번 사용자 말 앞에 붙임): 지시 없이 사실만 — 상대 이름 · 오늘 기분 / 아는 사람 · 하다 만 이야기 · 떠오른 기억(날짜엔 오늘과의 거리 "11/30(오늘)") / 로어북(상대 말에 키워드가 걸린 설정 카드 최대 3장. 한 글자 키는 낱말로 홀로 있거나 조사가 붙었을 때만) / 지난 만남 / 할 말이 없을 때만 장면 소재 하나(`MateScene.quiet`: 자음만 · 심심하다는 말). 카드에는 대화 예시가 없다(고정 블록의 한 벌뿐, ADR 0042 · 0055). 시스템 블록에 두면 매 턴 바뀌어 그 뒤 대화가 캐시되지 않아 사용자 말 앞으로 옮겼다(ADR 0047).
    - 이번 연결 대화(`PromptVars.turns`, 최근 30줄): 19 반응 대사도 CHARACTER 줄로 들어간다(메이트가 건 말을 안다). 메이트 말이 첫 줄이면 "(연결됨)" 사용자 차례를 앞에. 끝에서 두 번째 메이트 턴에 캐시 지점(`cacheHistory`): 그 앞은 다음 턴에도 같아서 고정 블록 + 지난 대화를 캐시에서 읽는다(마지막 메이트 턴만 지문이 들어가 다음 턴에 달라짐).
    - 메시지: 이번 연결 최근 `max(MateScene.HISTORY 30, history-lines)`개(앞 답장은 표정 · 말, 바로 앞 답만 지문까지, `chat_messages.aside`) + 이번 말. `LlmPurpose.CHAT`.
    - 결과 해석(`MateScene.parse`): `말`은 대사(`content`), `지문`은 말풍선 위(`narration`, 칸 이름 없이 `*…*`로 섞어 써도 옮긴다), `표정`은 목록 안이면 그대로 · 없거나 밖이면 null(얼굴 그대로, `MateScene.expression`, 반응과 같음, ADR 0044). 대사가 없으면 예외 → 대체 대사. 스트리밍(28)은 `reply {content, narration}`.
@@ -402,7 +402,7 @@ sequenceDiagram
 - trigger: `IDLE_TALK` → `IDLE`, 나머지(`PRESENT` · `AWAY` · `RETURN`)는 그대로(`DialogueService.triggerOf`). 서비스 19에서 `GREETING`은 나오지 않는다(16 응답의 인사 표정과 실험실만 씀). `intensity`는 `AWAY`에만(없으면 1, 1~`away-intensity-max` 3, 넘으면 400). 강도 2·3은 상황 칸 `AWAY_2`·`AWAY_3`.
 - 친밀도 단계(`RelationQuery.stage`, 1~5)를 읽어 말투를 고른다.
 - AI 대사: `reaction-llm-triggers` = `GREETING`, `AWAY`, `RETURN`, `IDLE`이고 메이트 설정이 있는 캐릭터만(`ReactionWriter.usesLlm`). `ReactionWriter.generate`를 마감(7초) 안에(`LlmPurpose.REACTION`).
-  - 답장과 같은 고정 블록(`mate.system` + `MateScene.systemVars`, 캐시를 같이 씀) + 최근 `reaction-context-lines`(6)줄(앞 반응 대사 포함) + 사용자 차례 [반응 카드(`ReactionWriter.card`: 상대 이름, 지난 만남, IDLE이면 장면 소재 하나(`MateScene.idleTalk`), "한두 문장") + `(방금 일어난 일: …)`]. 말투 예시 · 말버릇은 없다(ADR 0047). 표정 · 지문 · 말 세 줄로 쓰고, 표정은 답장과 같은 규칙(`MateScene.expression`: 없거나 목록 밖이면 null).
+  - 답장과 같은 고정 블록(`mate.system` + `MateScene.systemVars`, 캐시를 같이 씀) + 최근 `reaction-context-lines`(6)줄(앞 반응 대사 포함) + 사용자 차례 [반응 카드(`ReactionWriter.card`: 상대 이름, 지난 만남, IDLE이면 장면 소재 하나(`MateScene.idleTalk`), "한두 문장") + `(방금 일어난 일: …)`]. 대화 예시는 고정 블록의 한 벌뿐(ADR 0055), 반응 카드의 말투 예시 · 말버릇은 없다(ADR 0047). 표정 · 지문 · 말 세 줄로 쓰고, 표정은 답장과 같은 규칙(`MateScene.expression`: 없거나 목록 밖이면 null).
   - 반응 대사(LLM이든 미리 쓴 대사든)는 `chat_messages`에 `reaction` = trigger로 남긴다(`DialogueService.saveReaction`): 다음 답장 · 반응 · 흐름 카드가 메이트가 방금 한 말을 안다. 32 대화방 기록에는 안 나간다(ADR 0047).
 - 미리 쓴 대사: 에피소드 설정이 없는 캐릭터(`fallback: false`), LLM이 마감을 넘기거나 실패한 경우(`fallback: true`). `CharacterContents.next`(그 상황·단계 대사를 연결 단위로 순서대로) → 없으면 `FixedLines.reaction`(공통 `fixed.lines.yml`). 이때 감정은 비우고(`fallback: true`) 동작도 없다(TODO J-12).
 - 음성: 요청 `tts` + 설정 `voiceEnabled` + 20 크레딧이면 대사 mp3를 같이 준다(ADR 0034, 2026-11-25).

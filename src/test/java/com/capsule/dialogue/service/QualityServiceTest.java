@@ -142,6 +142,29 @@ class QualityServiceTest {
     }
 
     @Test
+    void countsRepliesThatCopyTheExamples() {
+        // 공백 · 문장부호를 뺀 10글자가 예시의 메이트 말과 그대로 이어지면 베낌 (ADR 0055). 짧게 겹치는 건 안 센다
+        List<String> examples = List.of("한 글자도? 그 정도면 거의 용기다.", "짧은 말");
+        assertThat(QualityService.copied(
+                        List.of("글자도? 그 정도면, 거의 용기지!", "그 정도면 거의 용기다.", "짧은 말이네", "한글자도그정도면"), examples))
+                .containsExactly("글자도? 그 정도면, 거의 용기지!"); // 둘째는 9글자만 겹침
+        QualityService.Row row = QualityService.row(
+                "x",
+                List.of("한 글자도? 그 정도면 거의 용기다.", "응."),
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(),
+                0,
+                Map.of(),
+                null,
+                null,
+                examples);
+        assertThat(row.copied()).containsExactly("한 글자도? 그 정도면 거의 용기다.");
+        assertThat(row.fails()).isEmpty(); // 재기만 하고 막지 않는다
+    }
+
+    @Test
     void readsBackWhatTheSceneCardCarried() {
         String card = String.join(
                 "\n",

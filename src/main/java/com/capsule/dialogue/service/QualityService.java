@@ -56,6 +56,9 @@ public class QualityService {
     /** 심사 항목 평균(코드가 셈, null 항목 제외)의 하한. 심사 모델이 쓰던 total은 항목 평균보다 늘 낮고 감에 달려 안 쓴다 (ADR 0054) */
     static final double MIN_JUDGE = 7.0;
 
+    /** 예시 베낌: 공백 · 문장부호를 뺀 글에서 이만큼 이어진 글자가 대화 예시의 메이트 말과 같으면 베낀 답 (ADR 0055). 재기만 하고 막지 않는다 */
+    static final int COPY_MIN = 10;
+
     // 말에 섞인 지문은 *…*만: 구조화 출력 뒤 괄호는 "(진짜)" 같은 말이 더 많다 (MateScene.spoken과 같은 기준, ADR 0054)
     private static final Pattern DIRECTION = Pattern.compile("\\*[^*]+\\*");
     private static final Pattern EMOJI = Pattern.compile("[\\x{1F300}-\\x{1FAFF}]|ㅠㅠ|\\^\\^");
@@ -72,6 +75,7 @@ public class QualityService {
      * @param turns 캐릭터가 말한 턴 수 (답장 + 반응), reactions 그중 먼저 건 말(16 첫마디 · @트리거 반응) 턴 수
      * @param judge 심사 항목 평균 (코드가 셈, null 항목 제외). 심사를 안 했거나 못 받았으면 null
      * @param judgeScores 심사 항목 → 점수 (없으면 빈 맵). 먼저 건 말이 없는 대본의 흐름은 null
+     * @param copied 대화 예시의 메이트 말을 {@link #COPY_MIN}글자 넘게 그대로 쓴 답 (ADR 0055)
      */
     public record Row(
             String name,
@@ -89,11 +93,13 @@ public class QualityService {
             BigDecimal judge,
             Map<String, Double> judgeScores,
             String judgeNote,
-            List<String> fails) {}
+            List<String> fails,
+            List<String> copied) {}
 
     /**
      * @param pipelineVersion 지금 코드의 파이프라인 버전 (ADR 0048. 실행 당시 버전은 run의 label에)
      * @param judgeItems 심사 항목별 평균 (대본 전체). 어느 기준이 깨지는지 숫자로
+     * @param exampleCopy 예시를 베낀 답의 비율 (대본 전체 답 중, ADR 0055)
      */
     public record Report(
             long runId,
@@ -103,7 +109,8 @@ public class QualityService {
             int expected,
             boolean pass,
             Map<String, Double> judgeItems,
-            List<Row> rows) {}
+            List<Row> rows,
+            double exampleCopy) {}
 
     /** quality 칸의 대본을 케이스로 맞추고(이름이 같으면 고침) 한 번에 돌린다 */
     public EvalRunView start(long characterId, int repeats, boolean judge, LabConfig config) {
@@ -140,13 +147,16 @@ public class QualityService {
                     run.expected(),
                     false,
                     Map.of(),
-                    List.of());
+                    List.of(),
+                    0);
         CharacterContent c = content(ran.getFirst().getCharacterId());
         Map<String, Case> byName = CharacterContentSeeder.quality(c.code()).cases(c.code(), c.episodes()).stream()
                 .collect(Collectors.toMap(Case::name, Function.identity()));
+        List<String> examples =
+                c.examples().stream().map(CharacterContent.Example::mate).toList();
         List<Row> rows = new ArrayList<>();
         for (EvalResultView r : run.results()) {
-            Row row = row(r, byName.get(r.caseName()));
+            Row row = row(r, byName.get(r.caseName()), examples);
             rows.add(row);
             // Langfuse에서 대본마다 통과 · 질문 비율을 걸러 보게. 판정 기준이 코드에 있어서 여기서 보낸다
             langfuse.score(r.traceId(), "품질 통과", row.fails().isEmpty() ? 1 : 0, String.join(" / ", row.fails()));
@@ -155,8 +165,19 @@ public class QualityService {
         boolean pass = run.done() == run.expected()
                 && !rows.isEmpty()
                 && rows.stream().allMatch(r -> r.fails().isEmpty());
+        int said = rows.stream().mapToInt(Row::turns).sum();
+        double copy =
+                said == 0 ? 0 : rows.stream().mapToInt(r -> r.copied().size()).sum() / (double) said;
         return new Report(
-                runId, PipelineVersion.CURRENT, run.status(), run.done(), run.expected(), pass, judgeItems(rows), rows);
+                runId,
+                PipelineVersion.CURRENT,
+                run.status(),
+                run.done(),
+                run.expected(),
+                pass,
+                judgeItems(rows),
+                rows,
+                copy);
     }
 
     /** 심사 항목별 평균 (항목이 있는 대본만, null 점수는 빼고, 처음 나온 순서) */
@@ -169,7 +190,7 @@ public class QualityService {
     }
 
     /** 반응 턴도 답장과 같이 센다 (질문 비율 · 길이 · 지문 등). 몇 번인지는 reactions에 */
-    private static Row row(EvalResultView r, Case q) {
+    private static Row row(EvalResultView r, Case q, List<String> examples) {
         return row(
                 r.caseName(),
                 r.transcript().stream().map(TranscriptTurn::reply).toList(),
@@ -180,13 +201,11 @@ public class QualityService {
                 (int) r.transcript().stream().filter(TranscriptTurn::isReaction).count(),
                 r.judgeScores(),
                 r.judgeNote(),
-                r.error());
+                r.error(),
+                examples);
     }
 
-    /**
-     * 코드가 세는 것: 질문으로 끝난 비율 · 평균 길이 · 말에 섞인 지문 · 이모티콘 · 나와야 할 말 · 나오면 안 되는 말,
-     * 지문(말풍선 위)이 있는 턴 · 앞 지문과 첫 두 어절이 같은 턴 · 상황 카드에 들어간 소재, 심사 항목 평균
-     */
+    /** 대화 예시 없이 (예시가 없는 메이트 · 테스트) */
     static Row row(
             String name,
             List<String> replies,
@@ -198,6 +217,38 @@ public class QualityService {
             Map<String, Double> judgeScores,
             String judgeNote,
             String error) {
+        return row(
+                name,
+                replies,
+                narrations,
+                materialsPerTurn,
+                expect,
+                forbid,
+                reactions,
+                judgeScores,
+                judgeNote,
+                error,
+                List.of());
+    }
+
+    /**
+     * 코드가 세는 것: 질문으로 끝난 비율 · 평균 길이 · 말에 섞인 지문 · 이모티콘 · 나와야 할 말 · 나오면 안 되는 말,
+     * 지문(말풍선 위)이 있는 턴 · 앞 지문과 첫 두 어절이 같은 턴 · 상황 카드에 들어간 소재, 심사 항목 평균, 대화 예시를 베낀 답
+     *
+     * @param examples 대화 예시의 메이트 말 (ADR 0055)
+     */
+    static Row row(
+            String name,
+            List<String> replies,
+            List<String> narrations,
+            List<List<String>> materialsPerTurn,
+            List<String> expect,
+            List<String> forbid,
+            int reactions,
+            Map<String, Double> judgeScores,
+            String judgeNote,
+            String error,
+            List<String> examples) {
         List<String> said =
                 replies.stream().filter(Objects::nonNull).map(String::strip).toList();
         int n = Math.max(1, said.size());
@@ -270,7 +321,29 @@ public class QualityService {
                 judge,
                 scores,
                 judgeNote,
-                fails);
+                fails,
+                copied(said, examples));
+    }
+
+    /** 대화 예시의 메이트 말과 공백 · 문장부호를 뺀 {@link #COPY_MIN}글자가 그대로 이어지는 답 */
+    static List<String> copied(List<String> said, List<String> examples) {
+        List<String> lines = examples.stream()
+                .map(QualityService::bare)
+                .filter(e -> e.length() >= COPY_MIN)
+                .toList();
+        return said.stream()
+                .filter(s -> lines.stream().anyMatch(e -> shares(bare(s), e)))
+                .toList();
+    }
+
+    private static boolean shares(String said, String example) {
+        for (int i = 0; i + COPY_MIN <= example.length(); i++)
+            if (said.contains(example.substring(i, i + COPY_MIN))) return true;
+        return false;
+    }
+
+    private static String bare(String s) {
+        return s.replaceAll("[\\s\\p{P}\\p{S}]", "");
     }
 
     /** 지문의 첫 두 어절 (같은 동작으로 여는지 보려고) */

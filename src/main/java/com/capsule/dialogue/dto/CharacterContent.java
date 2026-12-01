@@ -17,6 +17,7 @@ import java.util.Map;
  * @param lore 로어북: 대화에 키워드가 나올 때만 답장에 넣는 카드 (설정 · 그 상황에서 하는 식). 실험실이 빼고 저장하면 빈 목록
  * @param episodes 에피소드(장면). 있으면 답장이 메이트 구조로 돈다 (ADR 0037)
  * @param voice 목소리 태그 (ADR 0045). 비어 있으면 답 형식에 '목소리:' 줄이 없다
+ * @param examples 대화 예시 한 벌 (ADR 0055): 상대가 꺼낸 얘기를 이 메이트가 받는 법만, 장면과 상관없다. 고정 블록 '# 말하는 예'
  */
 public record CharacterContent(
         long characterId,
@@ -33,13 +34,63 @@ public record CharacterContent(
         Map<String, String> habits,
         List<Lore> lore,
         List<Episode> episodes,
-        Voice voice) {
+        Voice voice,
+        List<Example> examples) {
 
     public CharacterContent {
         lore = lore == null ? List.of() : List.copyOf(lore);
         episodes = episodes == null ? List.of() : List.copyOf(episodes);
         expressionGuide = expressionGuide == null ? Map.of() : expressionGuide;
         voice = voice == null ? Voice.NONE : voice;
+        // 빈 줄은 버린다: character_profiles.samples 칸의 옛 모양({minStage, user, reply}, ADR 0042 전)이 남은 행도 깨지지 않게
+        examples = examples == null
+                ? List.of()
+                : examples.stream()
+                        .filter(e -> e != null && !blank(e.user()) && !blank(e.mate()))
+                        .toList();
+    }
+
+    private static boolean blank(String s) {
+        return s == null || s.isBlank();
+    }
+
+    /** 대화 예시 한 쌍: 상대의 말과 메이트의 받는 말 */
+    public record Example(String user, String mate) {}
+
+    /** 대화 예시 없는 설정 */
+    public CharacterContent(
+            long characterId,
+            String code,
+            int version,
+            String speaker,
+            String bible,
+            String rules,
+            String safety,
+            List<String> expressions,
+            Map<String, String> expressionGuide,
+            List<Line> lines,
+            Map<SignalType, ScoreRule> scores,
+            Map<String, String> habits,
+            List<Lore> lore,
+            List<Episode> episodes,
+            Voice voice) {
+        this(
+                characterId,
+                code,
+                version,
+                speaker,
+                bible,
+                rules,
+                safety,
+                expressions,
+                expressionGuide,
+                lines,
+                scores,
+                habits,
+                lore,
+                episodes,
+                voice,
+                List.of());
     }
 
     /** 목소리 태그 없는 설정 */
@@ -278,7 +329,8 @@ public record CharacterContent(
                 habits,
                 lore,
                 order,
-                voice);
+                voice,
+                examples);
     }
 
     /** @param minStage 이 관계 단계부터 쓰는 대사 */

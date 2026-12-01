@@ -20,9 +20,10 @@ import tools.jackson.databind.JsonNode;
 /**
  * 메이트 대화 구조 (ADR 0037): 에피소드가 있는 캐릭터의 답장 프롬프트 조립. LLM을 부르지 않는 순수 함수만 둔다.
  * 답장 전에 도는 LLM은 없다(옛 구조는 FactPicker가 최대 1.5초): 기억은 로어북처럼 키워드로 코드가 고른다.
- * 고정 블록(mate.system: 정체성 · 장면 · 대하는 법 · 답 형식, 캐시) + 상황 카드(이번 턴의 사실, 매번 바뀜).
+ * 고정 블록(mate.system: 정체성 · 장면 · 대하는 법 · 대화 예시 · 답 형식, 캐시) + 상황 카드(이번 턴의 사실, 매번 바뀜).
  * 카드는 지시가 아니라 내용이다 (ADR 0040): 기억 · 로어북, 할 말이 없을 때만 메이트가 꺼낼 소재 하나.
- * 대화는 사용자가 이끈다 (ADR 0042): 말투 · 대화 예시(few-shot)는 넣지 않는다. 예시 문장 · 소품을 되풀이했다
+ * 대화는 사용자가 이끈다 (ADR 0042). 대화 예시는 메이트당 한 벌만 고정 블록에 (ADR 0055): 상대 얘기를 받는 법만, 장면 소품 없이.
+ * 장면마다 · 턴마다 섞던 예시(0040)는 문장 · 소품을 되풀이했다. 베낌은 QualityService가 잰다
  */
 public final class MateScene {
 
@@ -38,7 +39,7 @@ public final class MateScene {
     /** 턴마다 넣는 로어북 카드 수 (캐릭터 + 지금 장면) */
     public static final int LORE = 3;
 
-    /** 고정 블록 변수: 바이블 · 규칙 · 이름 · 지금 장면 · 장면 말투 · 답 형식(답의 '표정' 줄) */
+    /** 고정 블록 변수: 바이블 · 규칙 · 이름 · 지금 장면 · 장면 말투 · 대화 예시 · 답 형식(답의 '표정' 줄) */
     public static Map<String, String> systemVars(CharacterContent c, int stage) {
         Map<String, String> vars = new java.util.LinkedHashMap<>();
         vars.put("bible", c.bible());
@@ -46,8 +47,21 @@ public final class MateScene {
         vars.put("speaker", c.speaker());
         vars.put("relation", PromptVars.orNone(c.tone(), "보통"));
         vars.put("episode", c.episode().prompt().strip());
+        vars.put("examples", examples(c));
         vars.put("format", format(c));
         return vars;
+    }
+
+    /**
+     * 대화 예시 (ADR 0055): "A: …" / "채린: …" 두 줄씩, 쌍 사이는 빈 줄. 연결마다 같은 글이라 캐시가 안 깨진다.
+     * 예시 쪽 화자를 '상대'라고 쓰지 않는다: 카드의 "상대: 민준"과 같은 이름이라 예시 속 말("저녁 시리얼로 때움")을 이 사람이 한 말로
+     * 받아 지어냈다 (v6 1차 실제 키, 서도현 기본 대화 세 대본)
+     */
+    static String examples(CharacterContent c) {
+        return c.examples().stream()
+                .map(e -> "A: " + e.user().strip() + "\n" + c.speaker() + ": "
+                        + e.mate().strip())
+                .collect(Collectors.joining("\n\n"));
     }
 
     // --- 답 형식: 표정 · 지문 · 말 (2026-11-29). 지문은 대사 위에 보이고(제타처럼), 표정은 화면의 표정 키 ---
@@ -64,10 +78,10 @@ public final class MateScene {
         // 구조화 출력 (ADR 0050): 칸 · 고를 값은 스키마가 막는다. 여기는 칸마다 무엇을 쓰는지만.
         // 지문은 코드가 정한 턴에만 (schema(c, withNarration), ADR 0053): 다른 턴은 스키마가 지문 칸을 빈 값으로 막는다.
         // 지문 정의는 한 줄 (독립 심사 2026-12-01): "소설처럼" · "왜 이렇게 말하는지"는 방금 한 말을 설명하는 메타 지문을 만들었고,
-        // "앞 지문을 다시 쓰지 않는다"는 코드가 간격을 둬서 필요 없고, 영상통화 전제는 mate.system 첫 줄과 겹쳤다
+        // "앞 지문을 다시 쓰지 않는다"는 코드가 간격을 둬서 필요 없고, 영상통화 전제는 mate.system 첫 줄과 겹쳤다.
+        // "칸이 정해진 형식으로 답한다"는 구조화 출력이 강제하니 뺐다 (ADR 0055 제약 점검)
         return """
                 # 답하는 형식
-                칸이 정해진 형식으로 답한다.
                 expression: 지금 네 표정. 아래 중 하나
                 %s%s
                 line: 입으로 하는 말. 메신저처럼 짧게 (따옴표 없이)
