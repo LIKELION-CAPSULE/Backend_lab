@@ -59,6 +59,44 @@ class MemoryKeeperTest {
     }
 
     @Test
+    void reflectionSavesOneProfileLineFromTheNewMemories() {
+        // 운영에서 회고가 매번 NullPointerException으로 실패했다 (12/1 로그 2번, 성공 0번)
+        CharacterMemoryRepository repo = mock(CharacterMemoryRepository.class);
+        when(repo.findByUserIdAndCharacterIdOrderById(1, 2))
+                .thenReturn(List.of(
+                        memory(CharacterMemory.EVENT, "사용자는 떡볶이 먹음", NOW),
+                        memory(CharacterMemory.THREAD, "사용자는 다음 주 면접", NOW)));
+        com.capsule.dialogue.client.LlmGateway llm = mock(com.capsule.dialogue.client.LlmGateway.class);
+        when(llm.complete(
+                        org.mockito.ArgumentMatchers.any(),
+                        org.mockito.ArgumentMatchers.anyList(),
+                        org.mockito.ArgumentMatchers.anyList(),
+                        org.mockito.ArgumentMatchers.any(),
+                        org.mockito.ArgumentMatchers.isNull()))
+                .thenReturn(new com.capsule.dialogue.client.Llm.Result(
+                        "{\"content\":\"사용자는 면접을 앞두고도 잘 먹는 사람\"}",
+                        com.capsule.dialogue.client.Llm.Usage.ZERO,
+                        null,
+                        0,
+                        "end_turn",
+                        false));
+        MemoryKeeper keeper = new MemoryKeeper(
+                null, llm, repo, null, RuntimeSettings.fixed(YmlDefaults.DIALOGUE), Clock.fixed(NOW, ZoneOffset.UTC));
+
+        keeper.reflect(
+                new com.capsule.content.api.ContentTypes.CharacterInfo(
+                        2, 1, "채린", null, List.of(), "", true, null, null),
+                1,
+                "민수",
+                NOW.minus(Duration.ofHours(1)),
+                com.capsule.dialogue.dto.LlmContext.app(1, 3, null));
+
+        org.mockito.Mockito.verify(repo)
+                .save(org.mockito.ArgumentMatchers.argThat(m -> m.getContent().equals("사용자는 면접을 앞두고도 잘 먹는 사람")
+                        && m.getKind().equals(CharacterMemory.PROFILE)));
+    }
+
+    @Test
     void overflowDropsTheLeastWorthNonProfileMemory() {
         // 결정 모델이 못 고르면 PROFILE(이름 · 하는 일)은 두고 importance 최저 · 오래된 것 (전엔 가장 오래된 것 = 첫날 PROFILE)
         CharacterMemory profile = memory(CharacterMemory.PROFILE, "사용자는 디자이너", NOW);

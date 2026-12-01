@@ -86,6 +86,8 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
@@ -231,6 +233,14 @@ public class DialogueService {
         PolicyService.ReactionPlan reactionPlan = null;
         // 반응 대사는 대화에 남긴다 (ADR 0047): 대화방이 없으면 만든다 (첫 접속의 말 걸기)
         Conversation conv = conversation(userId, characterId);
+        // 재전송 (명세 19): 처음 저장한 줄을 그대로. LLM · 음성을 다시 부르지 않는다 (같은 requestId로 돌리면 음성을 공짜로 계속 받았다)
+        Optional<ChatMessage> said =
+                messages.findByConversationIdAndRequestIdAndSender(conv.getId(), requestId, CHARACTER);
+        if (said.isPresent()) return resentReaction(userId, characterId, requestId, said.get());
+        // 1분 횟수 제한 (명세 19): 반응은 매번 LLM이라 20의 횟수 제한 밖에서 비용이 끝없이 나가지 않게. 재전송은 위에서 세지 않고 돌려줌
+        if (!rateLimiter.tryAcquire("rate:reaction:" + userId, REACTIONS_PER_MINUTE, Duration.ofMinutes(1))) {
+            throw new ApiException(CommonErrorCode.TOO_MANY_REQUESTS);
+        }
         if (reactionWriter.usesLlm(characterId, trigger)) {
             // 상태 변화는 LLM: 관계 단계 + 지난 세션 흐름 + 이번 세션 최근 대화(앞 반응 대사 포함)를 같이 넣는다
             CharacterInfo character = character(characterId);
@@ -266,6 +276,10 @@ public class DialogueService {
                     .orElseGet(() -> fixedLines.reaction(characterId, trigger, intensity, stage, Map.of()));
             // TODO(judgment): J-12 ② LLM이 실패한 대체 대사의 감정. 지금은 없음(동작 없음), 추천은 그 대사 칸의 표정
             if (fallback) line = new ReactionLine(line.content(), null);
+        }
+        // LLM을 기다리는 사이 연결이 끝났으면 남기지 않는다: 끝난 연결에 반응 줄 · 대화 상태가 다시 생겼다
+        if (!sessions.find(sessionId).map(SessionInfo::inProgress).orElse(false)) {
+            throw new ApiException(DialogueErrorCode.CONNECTION_ENDED);
         }
         saveReaction(
                 conv.getId(),
@@ -340,6 +354,27 @@ public class DialogueService {
         } catch (DataIntegrityViolationException e) {
             log.debug("반응 대사 재전송(requestId {}): 처음 저장한 것을 둠", requestId);
         }
+    }
+
+    /** 19 요청 제한: 상태 이벤트(18)마다 한 번이라 평소엔 1분에 몇 번 */
+    private static final int REACTIONS_PER_MINUTE = 10;
+
+    /** 19 재전송: 20 재전송처럼 대사 · 지문만 (감정 · 동작 · 표정 · 음성은 다시 주지 않음), charged는 처음 깎은 값 */
+    private ReactionResponse resentReaction(long userId, long characterId, UUID requestId, ChatMessage said) {
+        int charged = creditQuery.spentFor(userId, requestId);
+        return new ReactionResponse(
+                requestId,
+                List.of(new ReactionCharacter(
+                        characterId,
+                        said.getContent(),
+                        MateScene.narration(said.getAside()),
+                        null,
+                        null,
+                        null,
+                        false,
+                        null)),
+                charged,
+                charged > 0 ? tx.execute(s -> creditQuery.current(userId)) : null);
     }
 
     private record ReactionVoice(String audio, int charged, Credits credits) {}
@@ -952,7 +987,9 @@ public class DialogueService {
      * 연결 끊기 초안. pendingIds = 카드에 넣은 메시지 (카드를 저장할 때 recapped_at 표시).
      * silentIds = 사용자가 한 마디도 안 한 연결의 줄 (첫마디 · 반응 대사뿐, 카드에 안 넣고 카드가 없어도 표시한다)
      */
-    public record ClosingDraft(List<Long> pendingIds, Optional<String> card, String line, List<Long> silentIds)
+    /** @param reflect 끊기가 커밋된 뒤 회고를 돌릴지 (이번 연결에 사용자가 말했고 기억이 켜져 있음) */
+    public record ClosingDraft(
+            List<Long> pendingIds, Optional<String> card, String line, List<Long> silentIds, boolean reflect)
             implements SessionClosingHandler.Draft {}
 
     /**
@@ -962,6 +999,18 @@ public class DialogueService {
      * 카드 LLM이 실패하거나 마감을 넘겨도 연결 끊기는 성공해야 하므로 카드 없이 끝낸다 (llm-budget 안).
      */
     public ClosingDraft draft(SessionClosing closing) {
+        try {
+            return draftOrFail(closing);
+        } catch (RuntimeException e) {
+            // 초안의 DB 읽기가 실패해도 연결 끊기는 성공해야 한다: 500이면 연결이 안 닫혀 다시 연결이 409였다.
+            // null을 돌려주면 close가 잠근 트랜잭션 안에서 LLM을 다시 부르므로, 카드 없는 초안으로
+            log.warn("연결 {} 마무리 초안 실패, 카드 없이 끊는다", closing.sessionId(), e);
+            return new ClosingDraft(
+                    List.of(), Optional.empty(), fixedLines.closingFallback(closing.characterId()), List.of(), false);
+        }
+    }
+
+    private ClosingDraft draftOrFail(SessionClosing closing) {
         List<ChatMessage> unrecapped = conversations
                 .findByUserIdAndCharacterId(closing.userId(), closing.characterId())
                 .map(c -> messages.findByConversationIdAndRecappedAtIsNullOrderById(c.getId()))
@@ -1002,14 +1051,9 @@ public class DialogueService {
                         Map.of(),
                         ctx));
         // 회고 (v10, ADR 0057 · Generative Agents의 reflection): 이번 연결에 새 기억이 2개 이상이면 '이 사람이 어떤 사람인지' 한 줄을
-        // PROFILE 기억으로 (사용자 · 메이트당 한 행, 갈아쓴다). 카드와 같이 트랜잭션 밖에서, 실패해도 연결 끊기는 그대로
-        if (spoke && props.current().memoryEnabled()) {
-            Instant since = Instant.now(clock).minusSeconds(Math.max(0, closing.connectedSeconds()));
-            start(() -> {
-                memoryKeeper.reflect(character, closing.userId(), nickname, since, ctx);
-                return "";
-            });
-        }
+        // PROFILE 기억으로 (사용자 · 메이트당 한 행, 갈아쓴다). 여기서 정하고 끊기가 커밋된 뒤에 돈다(close): 초안에서 바로 돌리면
+        // 끊기가 실패(롤백)해도 기억이 남았고, 두 번 누른 끊기 · 자동 마감이 겹치면 회고가 두 행 생겼다 (12/2). 실패해도 끊기는 그대로
+        boolean reflect = spoke && props.current().memoryEnabled();
         // 마무리 한마디는 미리 쓴 대사 (지금 친밀도 단계의 CLOSING 줄, 없으면 공통 대체 문구). LLM 완료 대사는 지웠다 (ADR 0051)
         int stage = relationQuery.stage(closing.userId(), closing.characterId()); // 친밀도 단계 (I-1)
         // 세션마다 한 번 나오는 대사라 순번을 세션이 아니라 사용자 단위로 잇는다: 세션 단위면 늘 그 단계의 첫 줄만 나온다
@@ -1020,7 +1064,7 @@ public class DialogueService {
                 .orElseGet(() -> fixedLines.closingFallback(closing.characterId()));
 
         Optional<String> card = recap == null ? Optional.empty() : await(recap);
-        return new ClosingDraft(pending.stream().map(ChatMessage::getId).toList(), card, text, silentIds);
+        return new ClosingDraft(pending.stream().map(ChatMessage::getId).toList(), card, text, silentIds, reflect);
     }
 
     /** 연결 끊기 2단계: 연결 끊기 트랜잭션 안에서 초안을 저장하고 완료 대사를 돌려준다. draft가 null이면 여기서 만든다 (자동 마감 배치) */
@@ -1043,7 +1087,32 @@ public class DialogueService {
         if (d.card().isPresent()) done.addAll(d.pendingIds());
         if (!done.isEmpty()) messages.markRecapped(done, Instant.now(clock));
         // 카드 쓰기에 실패하면 메시지를 남긴다: 다음 종료 때 그 세션 카드에 같이 들어간다
+        if (d.reflect()) reflectAfterCommit(closing);
         return d.line();
+    }
+
+    /** 회고 (draft 주석): 이 끊기가 커밋된 뒤에만, 다른 스레드에서 (커밋 직후 그 자리에서 쓰면 끝난 트랜잭션 자원에 묶인다) */
+    private void reflectAfterCommit(SessionClosing closing) {
+        Instant since = Instant.now(clock).minusSeconds(Math.max(0, closing.connectedSeconds()));
+        Runnable run = () -> start(() -> {
+            memoryKeeper.reflect(
+                    character(closing.characterId()),
+                    closing.userId(),
+                    nickname(closing.userId()),
+                    since,
+                    LlmContext.app(closing.userId(), closing.sessionId(), deadline()));
+            return "";
+        });
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            run.run();
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                run.run();
+            }
+        });
     }
 
     // --- 공통 ---

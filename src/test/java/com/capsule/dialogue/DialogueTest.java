@@ -348,6 +348,35 @@ class DialogueTest {
     }
 
     @Test
+    void aResentReactionReturnsTheSavedLineWithoutCallingTheLlmAgain() throws Exception {
+        // 같은 requestId로 다시 부르면 LLM · 음성을 다시 돌리지 않는다: 돌리면 반응 음성을 크레딧 한 번으로 계속 받았다 (12/2 보안 점검)
+        event(15, "RETURN");
+        String body = "{\"requestId\":\"" + UUID.randomUUID() + "\"}";
+        String first = react(15, body)
+                .andExpect(status().isOk())
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+        react(15, body)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.characters[0].content")
+                        .value(com.jayway.jsonpath.JsonPath.<String>read(first, "$.data.characters[0].content")))
+                .andExpect(jsonPath("$.data.characters[0].emotion").value(nullValue()));
+        verify(llm, times(1)).complete(eq(LlmPurpose.REACTION), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void reactionsOverTheLimitInAMinuteAreRejected() throws Exception {
+        noProfile(); // LLM 없이 미리 쓴 대사로 (횟수만 본다)
+        event(16, "RETURN");
+        for (int i = 0; i < 10; i++)
+            react(16, "{\"requestId\":\"" + UUID.randomUUID() + "\"}").andExpect(status().isOk());
+        react(16, "{\"requestId\":\"" + UUID.randomUUID() + "\"}")
+                .andExpect(status().isTooManyRequests())
+                .andExpect(jsonPath("$.code").value("TOO_MANY_REQUESTS"));
+    }
+
+    @Test
     void reactionErrors() throws Exception {
         String body = "{\"requestId\":\"" + UUID.randomUUID() + "\"}";
         react(99, body)

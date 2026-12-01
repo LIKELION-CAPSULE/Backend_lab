@@ -120,6 +120,7 @@ public class SessionService {
     private final SessionProperties props;
     private final org.springframework.context.ApplicationEventPublisher publisher;
     private final org.springframework.data.redis.core.StringRedisTemplate redis;
+    private final com.capsule.common.ratelimit.RateLimiter rateLimiter;
 
     /** 자동 마감 잠금: 배치 간격(기본 10분)보다 짧게 */
     private static final java.time.Duration AUTO_CLOSE_LOCK = java.time.Duration.ofMinutes(9);
@@ -314,8 +315,14 @@ public class SessionService {
 
     // ---- 18 상태 기록 · 21 heartbeat
 
+    /** 18 요청 제한 (api.md 18): 이벤트마다 이 연결의 이벤트 전부를 다시 읽어서, 끝없이 보내면 DB가 느려진다 */
+    private static final int EVENTS_PER_MINUTE = 60;
+
     @Transactional
     public EventResponse recordEvent(long userId, long sessionId, EventRequest req) {
+        if (!rateLimiter.tryAcquire("rate:event:" + userId, EVENTS_PER_MINUTE, Duration.ofMinutes(1))) {
+            throw new ApiException(CommonErrorCode.TOO_MANY_REQUESTS);
+        }
         MateConnection s = inProgress(userId, sessionId);
         String type = req.type();
         if (type == null || !SessionEvent.TYPES.contains(type) || req.occurredAt() == null) {
@@ -395,7 +402,11 @@ public class SessionService {
             return reread(s);
         }
         Instant now = now();
-        ConnectionTimes t = requireTimes(s, req, now);
+        // 본문은 1단계에서 이미 맞았다. 그사이(마무리 초안을 쓰는 몇 초) heartbeat가 더 큰 연결 시간을 남겼으면 본문이 '줄어든 값'이 돼
+        // 400으로 실패하고 연결이 안 닫혔다 → 그 heartbeat 값(더 나중 값)으로 끊는다 (12/2)
+        ConnectionTimes t = times(
+                        s, req.connectedSeconds(), req.presentSeconds(), req.cameraOnSeconds(), req.pipSeconds(), now)
+                .orElseGet(s::lastHeartbeatTimes);
         s.recordTaps(req.tapCount()); // 쓰다듬기 누적 (api.md 22, 없으면 마지막 heartbeat 값 그대로)
         return close(s, now, endType, t, draft);
     }
