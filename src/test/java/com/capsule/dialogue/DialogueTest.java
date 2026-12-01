@@ -41,9 +41,12 @@ import com.capsule.dialogue.client.LlmGateway;
 import com.capsule.dialogue.config.CharacterContentSeeder;
 import com.capsule.dialogue.config.DialogueProperties;
 import com.capsule.dialogue.dto.EpisodesResponse;
+import com.capsule.dialogue.dto.InputType;
 import com.capsule.dialogue.dto.LlmPurpose;
+import com.capsule.dialogue.dto.MessageRequest;
 import com.capsule.dialogue.service.CharacterContents;
 import com.capsule.dialogue.service.DialogueService;
+import com.capsule.dialogue.service.VoiceStream.AudioEnd;
 import com.capsule.relation.api.RelationCommands;
 import com.capsule.relation.api.RelationQuery;
 import com.capsule.relation.api.RelationTypes.AffinityChange;
@@ -145,6 +148,9 @@ class DialogueTest {
 
     @Autowired
     DialogueProperties props;
+
+    @Autowired
+    DialogueService dialogue;
 
     long userId;
     long sessionId;
@@ -760,6 +766,45 @@ class DialogueTest {
                 .andExpect(status().isTooManyRequests())
                 .andExpect(jsonPath("$.code").value("TOO_MANY_REQUESTS"));
         assertThat(rows(rejected)).isZero(); // 한도 검사 전에 저장한 사용자 말은 지운다
+    }
+
+    @Test
+    void aVoiceCutMidwayRefundsTheVoiceOnce() throws Exception {
+        // 명세 28 '음성': 보이스 몫을 깎은 턴의 음성이 끝까지 못 나가면 20을 돌려준다, 같은 요청은 한 번
+        UUID requestId = UUID.randomUUID();
+        send(requestId, "파이팅").andExpect(status().isOk());
+        jdbc.update(
+                "UPDATE chat_messages SET voice_charged = true WHERE request_id = ? AND sender = 'CHARACTER'",
+                requestId);
+        var turn = dialogue.accept(userId, sessionId, quick(requestId)); // 이미 답한 턴
+
+        dialogue.refundVoiceIfCut(turn, new AudioEnd(3, true)); // 끝까지 나감
+        dialogue.refundVoiceIfCut(turn, new AudioEnd(1, false));
+        dialogue.refundVoiceIfCut(turn, new AudioEnd(1, false));
+
+        assertThat(jdbc.queryForList(
+                        "SELECT title || ':' || change FROM credit_ledger WHERE user_id = ? AND type = 'REFUND'",
+                        String.class,
+                        userId))
+                .containsExactly("보이스 환불 · 채린:20");
+    }
+
+    @Test
+    void aCutVoiceThatWasNotChargedIsNotRefunded() throws Exception {
+        UUID requestId = UUID.randomUUID();
+        send(requestId, "파이팅").andExpect(status().isOk());
+        dialogue.refundVoiceIfCut(dialogue.accept(userId, sessionId, quick(requestId)), new AudioEnd(0, false));
+
+        assertThat(jdbc.queryForObject(
+                        "SELECT count(*) FROM credit_ledger WHERE user_id = ? AND type = 'REFUND'",
+                        Integer.class,
+                        userId))
+                .isZero();
+    }
+
+    /** send(requestId, "파이팅")과 같은 요청 (서비스를 바로 부를 때) */
+    private MessageRequest quick(UUID requestId) {
+        return new MessageRequest(requestId, CHARACTER_ID, "파이팅", InputType.QUICK, null, null);
     }
 
     @Test
