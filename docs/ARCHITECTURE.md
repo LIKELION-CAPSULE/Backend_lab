@@ -555,7 +555,7 @@ sequenceDiagram
 | `capsule.llm.lab.enabled` | false (local true) | 실험실 `/internal/llm-lab` |
 | `capsule.llm.lab.token` / `eval-parallelism` | `${CAPSULE_LLM_LAB_TOKEN:}` / 3 | 실험실 고정 토큰(`X-Lab-Token`) / 평가를 동시에 몇 개 돌릴지 |
 | `capsule.llm.langfuse.host` / `public-key` / `secret-key` / `app` / `environment` | (yml에 없음) cloud.langfuse.com / 비움 / 비움 / false / local | Langfuse 기록 (ADR 0038). 키가 없으면 끔, 서비스 호출은 `app=true`일 때만 |
-| `capsule.tts.provider` | (yml에 없음) fake, 환경변수 `CAPSULE_TTS_PROVIDER` | 기본 음성 공급자 fake · openai · elevenlabs (모델이 빈 메이트가 씀. 메이트는 `tts_model`로 공급자를 고름, ADR 0046) |
+| `capsule.tts.provider` | (공용 yml에 없음) fake, 환경변수 `CAPSULE_TTS_PROVIDER`. prod 프로필은 기본값 없이 필수(빠지면 시작 실패, 무음 fake가 운영에 나가지 않게) | 기본 음성 공급자 fake · openai · elevenlabs (모델이 빈 메이트가 씀. 메이트는 `tts_model`로 공급자를 고름, ADR 0046) |
 | `capsule.tts.model` / `voice` / `wait-after-done` | gpt-4o-mini-tts / coral / 30s | 메이트 목소리가 비었을 때 기본값, `done` 뒤 남은 음성 기다림 |
 | `capsule.dialogue.reaction-llm-triggers` | GREETING, AWAY, RETURN, IDLE | 19에서 LLM으로 만들 trigger |
 | `signal-min-confidence` | 0.6 | 결정 모델(기억 정리의 고치기 · 지우기) 확신도 기준 |
