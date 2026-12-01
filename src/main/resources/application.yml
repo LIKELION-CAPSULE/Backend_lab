@@ -132,7 +132,8 @@ capsule:
       token: ${CAPSULE_MIXPANEL_TOKEN:} # Mixpanel 프로젝트 토큰 (Project Settings > Access Keys)
       host: ${CAPSULE_MIXPANEL_HOST:https://api.mixpanel.com} # 데이터 거주지가 EU면 https://api-eu.mixpanel.com
     slack: # 채널마다 Incoming Webhook 주소 하나
-      alerts: ${CAPSULE_SLACK_ALERTS_WEBHOOK:} # #장애: 5xx 급증 · LLM 대체 대사 급증 · 음성 실패 · 기억 정리 밀림 · 배포
+      alerts: ${CAPSULE_SLACK_ALERTS_WEBHOOK:} # #장애: 오류 한 건(종류마다 처음) · 5xx 급증 · LLM 대체 대사 급증 · 음성 실패 · 기억 정리 밀림 · 배포
+      activity: ${CAPSULE_SLACK_ACTIVITY_WEBHOOK:} # #운영-실시간: 새 가입 · 첫 대화 · 베타 정원 90% · 100%
       safety: ${CAPSULE_SLACK_SAFETY_WEBHOOK:} # #안전: 안전 위반 턴 (대화 원문 없이 종류 · 연결 id)
       voices: ${CAPSULE_SLACK_VOICES_WEBHOOK:} # #사용자-목소리: 답장 신고 · 베타 피드백
       daily: ${CAPSULE_SLACK_DAILY_WEBHOOK:} # #운영-매일: 어제 사용량 · LLM 비용 요약 (오전 9시), 비용 한도 넘김
