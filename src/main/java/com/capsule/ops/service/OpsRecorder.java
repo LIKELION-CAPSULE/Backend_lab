@@ -80,6 +80,7 @@ public class OpsRecorder {
             track("credits_spent", e.userId(), e.at(), Map.of("amount", e.charged(), "reason", reason));
         }
         signals.addToday("messages", 1);
+        signals.total("messages"); // 대체 대사 비율의 분모
         if (e.voice()) signals.addToday("voice_messages", 1);
         if (e.fallback()) {
             signals.addToday("fallbacks", 1);
@@ -162,6 +163,18 @@ public class OpsRecorder {
     @EventListener
     public void on(MemorySkipped e) {
         signals.count("memory-skipped");
+    }
+
+    @EventListener
+    public void on(com.capsule.dialogue.api.DialogueEvents.VoiceRefunded e) {
+        track("credits_granted", e.userId(), e.at(), Map.of("kind", "REFUND", "amount", e.amount()));
+        signals.addToday("voice_refunds", 1);
+    }
+
+    @EventListener
+    public void on(com.capsule.dialogue.api.DialogueEvents.ChatLimitReached e) {
+        track("chat_limit_reached", e.userId(), e.at(), Map.of("limit", e.limit()));
+        signals.addToday("chat_limits", 1);
     }
 
     /** 배포 알림: 서버가 뜰 때 커밋 · 환경 */

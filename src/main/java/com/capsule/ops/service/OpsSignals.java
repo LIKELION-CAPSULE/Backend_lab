@@ -100,22 +100,51 @@ public class OpsSignals {
         } else start.run();
     }
 
-    /** 급증 신호 하나. 5분 창 안에서 기준에 닿는 순간 한 번 #장애 (쉬는 시간 30분) */
+    /** 비율로 보는 신호 → (분모 신호, 최소 비율). 건수만 보면 규모가 커질수록 늘 울린다 (analytics.md, 2026-12-01) */
+    record Rate(String total, double min) {}
+
+    static final Map<String, Rate> RATES = Map.of(
+            "server-error", new Rate("requests", 0.02),
+            "fallback", new Rate("messages", 0.10));
+
+    /**
+     * 급증 신호 하나. 5분 창 안에서 건수 기준에 닿고, 비율 신호면 분모 대비 비율도 넘으면 한 번 #장애 (쉬는 시간 30분).
+     * 비율 신호는 기준을 넘은 뒤 매번 비율을 다시 본다 (처음엔 낮았다가 나중에 넘을 수 있어서)
+     */
     public void count(String signal) {
         Integer threshold = THRESHOLDS.get(signal);
         if (threshold == null) return;
         later(() -> {
-            long bucket = clock.millis() / WINDOW.toMillis();
-            String key = "ops:sig:" + signal + ":" + bucket;
-            Long n = redis.opsForValue().increment(key);
-            if (n != null && n == 1) redis.expire(key, WINDOW.multipliedBy(2));
-            if (n != null && n == threshold.longValue())
+            long n = incr(signal);
+            Rate rate = RATES.get(signal);
+            boolean over = rate == null
+                    ? n == threshold.longValue()
+                    : n >= threshold && n >= rate.min() * Math.max(1, window(rate.total()));
+            if (over)
                 once(
                         OpsProperties.ALERTS,
                         "surge:" + signal,
                         COOLDOWN,
-                        ":rotating_light: " + TITLES.get(signal) + ": 5분 동안 " + n + "번 이상");
+                        ":rotating_light: " + TITLES.get(signal) + ": 5분 동안 " + n + "번"
+                                + (rate == null ? " 이상" : " (" + rate.total() + " " + window(rate.total()) + "건 중)"));
         });
+    }
+
+    /** 비율의 분모 (요청 · 답장 수). 5분 창으로 센다 */
+    public void total(String name) {
+        later(() -> incr(name));
+    }
+
+    private long incr(String name) {
+        String key = "ops:sig:" + name + ":" + clock.millis() / WINDOW.toMillis();
+        Long n = redis.opsForValue().increment(key);
+        if (n != null && n == 1) redis.expire(key, WINDOW.multipliedBy(2));
+        return n == null ? 0 : n;
+    }
+
+    private long window(String name) {
+        String v = redis.opsForValue().get("ops:sig:" + name + ":" + clock.millis() / WINDOW.toMillis());
+        return v == null ? 0 : Long.parseLong(v);
     }
 
     /** 오늘(KST) 셈에 더한다. 어제 요약(OpsDigest)이 읽는다. 3일 뒤 사라짐 */

@@ -20,6 +20,7 @@ public class ServerErrorFilter extends OncePerRequestFilter {
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
+        signals.total("requests"); // 오류 비율의 분모
         try {
             chain.doFilter(request, response);
         } catch (IOException | ServletException | RuntimeException e) {

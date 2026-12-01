@@ -99,7 +99,13 @@ public class DialogueController {
                                 done.lines().stream()
                                         .map(l -> new ChatOutcome.Line(l.emotion(), l.content()))
                                         .toList());
-                    send(emitter, "audio_end", voice.await(dialogue.voiceWait()));
+                    VoiceStream.AudioEnd end = voice.await(dialogue.voiceWait());
+                    send(emitter, "audio_end", end);
+                    try {
+                        dialogue.refundVoiceIfCut(accepted, end); // 음성이 끝까지 못 나갔으면 보이스 몫 환불 (명세 28)
+                    } catch (RuntimeException e) {
+                        log.warn("보이스 환불 실패 (사용자에게 보낸 글 · 음성은 그대로)", e);
+                    }
                 } else if (voice != null) {
                     voice.cancel(); // 먼저 온 같은 요청의 답장으로 바뀜: 이 글의 음성은 보내지 않는다 (명세 28: voice false면 audio_end 없음)
                 }

@@ -129,6 +129,9 @@ class DialogueTest {
     MockMvc mvc;
 
     @Autowired
+    org.springframework.data.redis.core.StringRedisTemplate redis;
+
+    @Autowired
     JdbcTemplate jdbc;
 
     @Autowired
@@ -757,6 +760,23 @@ class DialogueTest {
                 .andExpect(status().isTooManyRequests())
                 .andExpect(jsonPath("$.code").value("TOO_MANY_REQUESTS"));
         assertThat(rows(rejected)).isZero(); // 한도 검사 전에 저장한 사용자 말은 지운다
+    }
+
+    @Test
+    void basicModeStopsAtTheDailyLimit() throws Exception {
+        // 명세 20 '하루 상한': 기본 모드 하루 300번. 오늘 몫을 다 쓴 것으로 두고 한 번 더
+        String key = "rate:chat-day:" + userId + ":" + java.time.LocalDate.now(java.time.ZoneId.of("Asia/Seoul"));
+        redis.opsForValue().set(key, "300", java.time.Duration.ofMinutes(5));
+        try {
+            UUID rejected = UUID.randomUUID();
+            send(rejected, "파이팅")
+                    .andExpect(status().isTooManyRequests())
+                    .andExpect(jsonPath("$.code").value("DAILY_CHAT_LIMIT"))
+                    .andExpect(jsonPath("$.detail.resetAt").exists());
+            assertThat(rows(rejected)).isZero();
+        } finally {
+            redis.delete(key);
+        }
     }
 
     @Test

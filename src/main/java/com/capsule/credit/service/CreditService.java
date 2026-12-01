@@ -120,6 +120,20 @@ public class CreditService implements CreditQuery, CreditCommands {
     /** 34 운영 지급 내역 문구 (사용자에게 보임, reason은 운영 기록에만) */
     static final String BUSINESS_TITLE = "캡슐 지급";
 
+    @Override
+    public boolean refund(long userId, int amount, String title, String source) {
+        if (amount <= 0) throw new IllegalArgumentException("amount must be positive");
+        if (title == null || title.isBlank()) throw new IllegalArgumentException("title is required");
+        Instant now = Instant.now(clock);
+        List<CreditGrant> open = refresh(userId, now); // 사용자 잠금 (같은 환불이 동시에 와도 한 번)
+        if (grants.existsByUserIdAndKindAndSource(userId, CreditGrant.REFUND, source)) return false;
+        CreditGrant g = grants.save(CreditGrant.refund(userId, amount, source, now));
+        open.add(g);
+        ledger.save(
+                new CreditLedgerEntry(userId, CreditLedgerEntry.REFUND, title, amount, balance(open, now), null, now));
+        return true;
+    }
+
     /** 33: 요약 + 오늘 쓴 양 · 초대 보상 횟수 */
     public Summary summaryWithUsage(long userId) {
         Instant now = Instant.now(clock);
@@ -214,7 +228,7 @@ public class CreditService implements CreditQuery, CreditCommands {
                 .filter(g -> g.usable(now) && CreditGrant.BUSINESS.equals(g.getKind()))
                 .mapToInt(CreditGrant::getRemaining)
                 .sum();
-        int total = attendance + invite + business;
+        int total = balance(open, now); // 환불분(REFUND)도 포함: 종류별 칸에는 없지만 쓸 수 있는 크레딧
         // 이 요청의 refresh가 방금 만든 출석 건은 createdAt이 같은 now (SCR-39 출석 토스트)
         boolean grantedNow =
                 open.stream().anyMatch(g -> CreditGrant.ATTENDANCE.equals(g.getKind()) && now.equals(g.getCreatedAt()));

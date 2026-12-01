@@ -45,7 +45,7 @@ public class OpsDigest {
                 :bar_chart: 캡슐 어제 요약 · %s · %s
                 가입 %d · 연결 %d · 답장 %d (음성 %d, 대체 대사 %d) · 메이트가 먼저 한 말 %d
                 연결 시간 %.1f시간 · 신고 %d
-                LLM 비용 $%.2f (실패 %d번) · 음성 실패 %d번""",
+                LLM 비용 $%.2f (실패 %d번) · 음성 실패 %d번 · 보이스 환불 %d번 · 하루 상한 도달 %d번""",
                 day,
                 OpsRecorder.appEnv(),
                 signals.day(day, "signups"),
@@ -58,6 +58,8 @@ public class OpsDigest {
                 signals.day(day, "reports"),
                 signals.day(day, "llm_cost_micros") / 1_000_000.0,
                 signals.day(day, "llm_failed"),
-                signals.day(day, "voice_failed"));
+                signals.day(day, "voice_failed"),
+                signals.day(day, "voice_refunds"),
+                signals.day(day, "chat_limits"));
     }
 }

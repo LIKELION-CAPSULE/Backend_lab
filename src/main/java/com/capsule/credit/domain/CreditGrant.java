@@ -64,6 +64,13 @@ public class CreditGrant {
         return new CreditGrant(userId, INVITE, amount, null, source, null, now);
     }
 
+    public static final String REFUND = "REFUND";
+
+    /** 환불분: 사라지지 않음, source로 한 번만 (api.md 28 '음성') */
+    public static CreditGrant refund(long userId, int amount, String source, Instant now) {
+        return new CreditGrant(userId, REFUND, amount, null, source, null, now);
+    }
+
     public static CreditGrant business(long userId, int amount, Instant now) {
         return new CreditGrant(userId, BUSINESS, amount, null, null, null, now);
     }
