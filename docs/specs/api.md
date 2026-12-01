@@ -96,7 +96,7 @@
 | 401 | AUTH_TOKEN_EXPIRED | 토큰이 만료됐거나 잘못됨 → '토큰 갱신' 후 다시 요청 |
 | 404 | NOT_FOUND | 없는 경로 (토큰이 있을 때. 토큰 없이 부르면 401 UNAUTHORIZED가 먼저) |
 | 405 | METHOD_NOT_ALLOWED | 경로는 있지만 메서드가 틀림 (404와 같이 토큰이 있을 때) |
-| 413 | PAYLOAD_TOO_LARGE | 요청 본문이 64KB를 넘음 (`/api/**`. 지금 가장 긴 요청도 수 KB라 정상 화면에서는 나지 않음) |
+| 413 | PAYLOAD_TOO_LARGE | 요청 본문이 64KB를 넘음 (`/internal/**` 말고 전부. 2026-12-02: 경로를 디코딩해서 본다, 옛 `/api/**`는 `/%61pi/…`로 빠졌다. 지금 가장 긴 요청도 수 KB라 정상 화면에서는 나지 않음) |
 | 500 | INTERNAL_ERROR | 서버 오류 |
 
 - 허용한 프론트 주소(CORS) 밖의 `Origin`으로 온 `/api/**` 요청은 컨트롤러 전에 **403 (본문 `Invalid CORS request`, 위 에러 모양 아님)**. 브라우저가 다른 사이트에서 사용자 쿠키(리프레시 토큰)를 싣고 부르는 것을 막는 자리라 프론트 화면에서는 나지 않음. `Origin`이 없는 요청(브라우저 밖 도구)은 해당 없음
@@ -1019,7 +1019,7 @@ H02에서 아바타를 저장하면 `onboardingRequired`가 false가 되고 H03 
 
 > ✅ **201 Created** · 같은 (`type`, `occurredAt`)을 다시 보내면 **200 + 기존 응답**
 
-> ❌ **400** INVALID_EVENT · **404** CONNECTION_NOT_FOUND · **409** CONNECTION_ENDED
+> ❌ **400** INVALID_EVENT · **404** CONNECTION_NOT_FOUND · **409** CONNECTION_ENDED · **429** TOO_MANY_REQUESTS (한 사용자가 1분에 60번 넘게. 2026-12-02 보안 점검: 이벤트마다 이 연결의 이벤트를 다 다시 읽어서 끝없이 보내면 서버가 느려졌다. 평소 화면은 1분에 몇 번)
 
 ## 19. POST /api/connections/{connectionId}/events/{eventId}/reaction — 상태 반응 받기
 - 분류: 대화
@@ -1125,7 +1125,9 @@ H02에서 아바타를 저장하면 `onboardingRequired`가 false가 되고 H03 
 
 > ✅ **200 OK**
 
-> ❌ **400** INVALID_REQUEST (`requestId`가 없음, `AWAY`인데 `intensity`가 1~3 밖) · **404** CONNECTION_NOT_FOUND · EVENT_NOT_FOUND · **409** CONNECTION_ENDED
+> ❌ **400** INVALID_REQUEST (`requestId`가 없음, `AWAY`인데 `intensity`가 1~3 밖) · **404** CONNECTION_NOT_FOUND · EVENT_NOT_FOUND · **409** CONNECTION_ENDED (LLM을 기다리는 사이 연결이 끝난 때도, 줄을 남기지 않음) · **429** TOO_MANY_REQUESTS (한 사용자가 1분에 10번 넘게, 재전송은 세지 않음)
+
+> 2026-12-02 (보안 점검): 429 추가. 반응은 매번 LLM이라 20의 횟수 제한 밖에서 비용이 끝없이 나갈 수 있었다. 평소 화면은 18 이벤트마다 한 번이라 1분에 몇 번
 
 #### 서버가 하는 일
 
@@ -1134,6 +1136,7 @@ H02에서 아바타를 저장하면 `onboardingRequired`가 false가 되고 H03 
 1. 이벤트 타입으로 trigger 결정 (응답에는 넣지 않음): `AWAY` · `RETURN` 그대로, 말 걸기 `IDLE_TALK` = `IDLE` (2026-11-25). AI 대사를 쓰는 trigger는 운영 설정 `reaction-llm-triggers`(`GREETING` · `AWAY` · `RETURN` · `IDLE`)
 2. 메이트(에피소드가 있는 캐릭터, 2026-11-29): LLM 한 번이 답장(20)과 같은 고정 블록(`mate.system`, 2026-11-30 ADR 0047. 옛 `scene.reaction` 틀 · 말투 예시는 없앰)으로 답장과 같은 구조화 출력(표정 · 말투 · 소리 · 말 · 지문 칸, 2026-11-30 ADR 0050)을 쓴다. 넣는 것: 이번 연결 최근 대화 6줄(앞 반응 대사 · 16 첫마디 포함) + 상대 이름 · 지난 연결 흐름 · "방금 일어난 일" 한 줄. 장면 · 말투는 이 연결에 고정한 에피소드, 표정 칸이 비거나 목록 밖이면 null (2026-11-30, 20과 같은 규칙). 지문 칸은 반응마다 열린다(2026-12-01 ADR 0053, 20 `narration`의 지문 턴 규칙은 답장에만). 말 걸기(`IDLE`)는 그 장면의 소재 목록에서 하나를 랜덤으로 꺼낸다 (2026-11-30, 20 '서버가 하는 일'). 7초 넘거나 실패하면 미리 쓴 대사(`fallback: true`)
    - **반응 대사는 저장된다** (2026-11-30, ADR 0047): LLM이든 미리 쓴 대사든 `chat_messages`에 CHARACTER 줄로 남고(`reaction` = trigger 이름 `AWAY` · `AWAY_2` · `RETURN` · `IDLE`), 다음 답장(20) · 반응(19)의 이번 연결 대화와 22 흐름 카드에 들어간다. 그래서 말을 건 뒤 사용자가 "그게 뭔데?"라고 받으면 메이트가 자기가 꺼낸 얘기를 안다. 32 대화방 기록에 `trigger`와 함께 나온다(2026-12-01, 옛: 안 나옴). 같은 `requestId`로 다시 오면 처음 저장한 줄을 둔다
+   - **재전송** (2026-12-02): 같은 `requestId`로 다시 오면 처음 저장한 줄을 그대로 돌려준다. LLM · 음성을 다시 만들지 않는다(20 재전송과 같음): `content` · `narration`만, `emotion` · `motion` · `expression` · `audioBase64`는 null, `fallback` false, `charged`는 처음 깎은 값, `credits`는 처음처럼 `tts: true`로 보냈을 때만. 같은 `requestId`가 동시에 와도 음성은 한 번만 만든다(늦은 쪽은 재전송 응답). 전에는 매번 LLM · 음성을 다시 만들어, 같은 `requestId`로 돌리면 크레딧 한 번으로 음성을 계속 받을 수 있었다
 3. 감정에 맞는 모션 · 표정을 `live2d_reaction_maps`에서 하나 고름 (같은 감정의 행이 여러 개면 같은 확률)
 4. `tts: true`면 음성 생성 (아래 '음성')
 - 친밀도 · 호감도는 바꾸지 않음. 같은 `eventId`로 intensity를 올려 다시 불러도 마찬가지
@@ -1500,6 +1503,7 @@ json
 
 1. `ended_at IS NULL`일 때만 종료 (두 번 눌러도 한 번만 정산)
 2. 받은 값 검증 → 통과하면 시간 칸 저장, 이벤트로 `away_seconds`, `RETURN` 이벤트 수로 `return_count` 저장
+   - > 2026-12-02: ①에서 통과한 값이 ③에서 '마지막 heartbeat보다 줄어든 값'이 되면(②를 만드는 몇 초 사이 21 heartbeat가 더 큰 연결 시간을 남김) 400으로 실패하지 않고 그 heartbeat 값으로 끊는다. 전에는 400이라 연결이 안 닫혀 바로 다시 연결하면 409 `CONNECTION_ALREADY_IN_PROGRESS`였다
 3. 친밀도 정산(위 '친밀도 규칙') → `relation_daily` · `user_character_relations`(`credited_seconds` · `stage`) · `relation_settlements`(이 연결의 인정 시간 · 단계 전후) · 열린 해금 `user_unlocked_contents` (호감도는 바꾸지 않음)
 4. 카드에 아직 안 넣은 줄 중 **사용자가 말한 연결의 줄만**(이번 연결 것 + 앞선 끊기에서 카드를 못 쓴 것) 흐름 카드 한 장으로 써서 `conversation_recaps`에 저장(최근 2장만 남김)하고 카드에 넣은 메시지에 `recapped_at` 표시 (2026-11-23부터 지우지 않음, 32). 카드 앞에 날짜 · 연결 시간을 붙임 (예: "11/03 55분, …"). 신고로 가린 답장 · 안전 위반 턴은 카드에 넣지 않음. 넣을 줄이 없으면 카드를 쓰지 않는다(LLM을 부르지 않음)
    - 사용자 말이 없는 연결(말 걸기 · 첫마디만 있는 연결, 취소한 연결 포함)의 줄은 카드에 넣지 않고 넣은 것으로 표시(`recapped_at`)한다. 카드가 없어도(쓸 게 없거나 카드 쓰기가 실패해도) 표시하므로 다음 카드에 섞이지 않는다 (2026-12-01. 조용한 연결마다 카드가 생기면 진짜 대화 카드가 최근 2장에서 밀려나고, 다음 카드에 첫마디가 섞이면 인사를 두 번 한 것처럼 보였다, ADR 0047 · 0053)
@@ -1790,6 +1794,7 @@ data: {"requestId":"9c3a...","characterId":4,"content":"딸기우유? …사 오
 20번 '서버가 하는 일'과 같고, 3번(LLM)을 스트리밍으로 부르면서 답장 글을 `reply`로 보낸다. 다른 점은 대체 대사 기준뿐이다:
 
 - **첫 글자를 7초 안에 못 보내면** 대체 대사 + `fallback: true` (`reply` 없이 `done`만). 20번의 "7초 넘으면 대체"와 같은 시간 (2026-11-06: 5초 → 7초)
+  - > 2026-12-02: 단, 7초 안에 LLM이 글을 보내기 시작했으면(후보 a를 받는 중이라 화면엔 아직 없음, ADR 0057) 대체 대사로 바꾸지 않고 끝까지 기다린다. 화면 글은 a를 다 받은 뒤에 나가서 첫 글자가 7초를 넘기는 일이 잦았고, 그때마다 다 써 가던 답을 버리고 "잠깐 못 들었어" 대체 대사가 나갔다(다시 연결한 첫 턴들에서 연달아). LLM이 7초 동안 아무 글도 안 보내면 지금처럼 대체 대사. 여기서 '글'은 LLM이 보낸 첫 조각이다(숨긴 칸 · JSON 칸 이름 포함). 그래서 대체 대사는 사실상 LLM 첫 응답이 7초를 넘길 때만 나가고, 그 뒤엔 LLM HTTP 한도(30초)까지 기다린다
 - **첫 글자를 보낸 뒤에는 끝까지 기다린다** (이미 보인 글을 대체 대사로 바꾸지 않으려고). 그래도 중간에 실패하면 `done`이 대체 대사(`fallback: true`)로 옴 → 말풍선을 `done.content`로 바꿈
 - 같은 `requestId`를 다시 보내면 저장된 답장을 `done` 한 번으로 (20번 재전송 규칙과 같음: `affinity.delta` 0, 감정 · 동작 · 표정 null)
 
