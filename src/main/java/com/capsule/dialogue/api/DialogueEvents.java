@@ -72,6 +72,7 @@ public final class DialogueEvents {
      * 응답 상태(200)를 이미 보낸 뒤 서버에서 실패: 28 스트림 도중 오류 · 보이스 환불 실패. 5xx로 세지 않는 서버 오류라 따로 알린다
      *
      * @param where "stream" · "refund"
+     * @param error 실패 원인 (운영 알림은 종류 · 코드 위치만 쓰고 메시지는 보내지 않는다)
      */
-    public record ReplyFailed(String where) {}
+    public record ReplyFailed(String where, Throwable error) {}
 }

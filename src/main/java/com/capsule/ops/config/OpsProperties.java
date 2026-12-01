@@ -31,7 +31,8 @@ public record OpsProperties(
             @DefaultValue("") String alerts,
             @DefaultValue("") String safety,
             @DefaultValue("") String voices,
-            @DefaultValue("") String daily) {
+            @DefaultValue("") String daily,
+            @DefaultValue("") String activity) {
 
         /** 채널 키의 웹훅. 없으면 빈 값 */
         public String webhook(String channel) {
@@ -40,6 +41,7 @@ public record OpsProperties(
                 case SAFETY -> safety;
                 case VOICES -> voices;
                 case DAILY -> daily;
+                case ACTIVITY -> activity;
                 default -> "";
             };
             return url == null ? "" : url;
@@ -54,4 +56,6 @@ public record OpsProperties(
     public static final String SAFETY = "safety";
     public static final String VOICES = "voices";
     public static final String DAILY = "daily";
+    /** #운영-실시간: 새 가입 · 첫 대화 · 베타 정원 */
+    public static final String ACTIVITY = "activity";
 }
