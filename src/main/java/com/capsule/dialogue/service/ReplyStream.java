@@ -27,9 +27,37 @@ public final class ReplyStream {
             if (brace < 0) return null; // 코드 울타리만 왔다
             t = t.substring(brace);
         }
+        t = first(t);
         List<String> texts = fields(t, "line");
         if (texts.isEmpty()) return null;
         return MateScene.sentences(fields(t, "expression"), texts); // 최종 답(MateScene.reply)과 같은 정리
+    }
+
+    /** 후보 둘({a, b}, ADR 0057)이면 a 부분만: "a" 칸부터 "b" 칸 앞까지. 후보가 하나(반응 · 옛 모양)면 그대로 */
+    static String first(String t) {
+        int a = keyAt(t, "a");
+        if (a < 0) return t;
+        int b = keyAt(t, "b");
+        return b < 0 ? t.substring(a) : t.substring(a, b);
+    }
+
+    /** 후보 둘일 때 a가 다 왔나 ("b" 칸이 시작됨). 화면 · 음성은 그 뒤에만 흘린다: a가 검사에 걸리면 b로 바꾸는데 나간 글은 못 바꾼다 */
+    public static boolean firstDone(String raw) {
+        return raw != null && keyAt(raw, "b") >= 0;
+    }
+
+    /** 객체 칸 이름("a" · "b")의 자리(여는 따옴표). 따옴표 · 콜론까지 본다: 값 글 속 같은 글자는 따옴표가 이스케이프돼 안 잡힌다 */
+    static int keyAt(String t, String name) {
+        String quoted = "\"" + name + "\"";
+        int from = 0;
+        while (true) {
+            int key = t.indexOf(quoted, from);
+            if (key < 0) return -1;
+            int i = key + quoted.length();
+            while (i < t.length() && Character.isWhitespace(t.charAt(i))) i++;
+            if (i < t.length() && t.charAt(i) == ':') return key;
+            from = key + 1;
+        }
     }
 
     /** 지금까지의 글에서 offset 자리가 속한 문장의 표정 (lines를 한 글자 구분자로 이어 붙인 글 기준). 없으면 null */

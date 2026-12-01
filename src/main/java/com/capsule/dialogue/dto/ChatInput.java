@@ -25,7 +25,26 @@ public record ChatInput(
         String userMessage,
         Map<String, Long> pinnedPrompts,
         List<Note> notes,
-        String episode) {
+        String episode,
+        Policy policy) {
+
+    public ChatInput {
+        policy = policy == null ? Policy.NONE : policy;
+    }
+
+    /** 정책 없이 (실험실 · 테스트: 카드에 사실 줄이 없고 후보 검사는 지친 낱말 · 질문 상태를 모른다) */
+    public ChatInput(
+            CharacterInfo character,
+            String nickname,
+            int stage,
+            String summary,
+            List<ChatLine> history,
+            String userMessage,
+            Map<String, Long> pinnedPrompts,
+            List<Note> notes,
+            String episode) {
+        this(character, nickname, stage, summary, history, userMessage, pinnedPrompts, notes, episode, null);
+    }
 
     /** 에피소드를 고르지 않고 */
     public ChatInput(
@@ -37,7 +56,31 @@ public record ChatInput(
             String userMessage,
             Map<String, Long> pinnedPrompts,
             List<Note> notes) {
-        this(character, nickname, stage, summary, history, userMessage, pinnedPrompts, notes, null);
+        this(character, nickname, stage, summary, history, userMessage, pinnedPrompts, notes, null, null);
+    }
+
+    /**
+     * 이번 턴의 정책 결과 (파이프라인 v10, ADR 0057). 카드 끝에 붙는 사실 줄과 후보 검사에 필요한 것.
+     *
+     * @param facts 카드 끝 사실 줄 (넘겨진 질문 · 먼저 건 말 · 꺼내 둔 얘기 · 방금 생긴 일 · 지금 하는 일)
+     * @param move 코드 · 결정 모델이 정한 이번 행동 (모델에는 안 간다. 후보 검사의 '행동 밖 질문'에만)
+     * @param state 검사가 읽는 상태 (지친 낱말 · 마지막 질문 · 마지막 메이트 말)
+     * @param userWords 상대가 꺼낸 낱말 (말버릇 검사에서 뺀다)
+     * @param userAsked 상대가 물었는지 (묻지 않았는데 조언으로 끝나면 벌점)
+     * @param banmal 반말 캐릭터인지 (존댓말 문장은 탈락)
+     */
+    public record Policy(
+            List<String> facts,
+            String move,
+            PolicyState state,
+            List<String> userWords,
+            boolean userAsked,
+            boolean banmal) {
+        public static final Policy NONE = new Policy(List.of(), "follow", null, List.of(), false, true);
+
+        public boolean present() {
+            return state != null;
+        }
     }
 
     /**

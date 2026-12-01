@@ -102,7 +102,7 @@ class LabTest {
                 .andExpect(jsonPath("$.affinity").doesNotExist())
                 .andExpect(jsonPath("$.overBudget").value(false))
                 .andExpect(jsonPath("$.trace.prompts['mate.system'].id").value(draft))
-                .andExpect(jsonPath("$.usages[*].purpose").value(contains("CHAT")))
+                .andExpect(jsonPath("$.usages[*].purpose").value(hasItem("CHAT"))) // v10: 정책 읽기(DECIDE)가 앞에 올 수 있다
                 .andExpect(jsonPath("$.usages[?(@.purpose == 'CHAT')].request.system[0].text")
                         .value(contains("너는 채린. 실험 버전")))
                 .andExpect(jsonPath("$.usages[?(@.purpose == 'CHAT')].request.system[0].cache")
@@ -172,7 +172,8 @@ class LabTest {
                                 org.hamcrest.Matchers.containsString("이름은 강채린"),
                                 org.hamcrest.Matchers.containsString("# 지금 장면"),
                                 org.hamcrest.Matchers.containsString("아직 어색한 단계"),
-                                org.hamcrest.Matchers.containsString("# 말하는 예\nA: "), // 대화 예시 한 벌 (ADR 0055)
+                                org.hamcrest.Matchers.containsString(
+                                        "네 얼굴과 목소리만 간다"), // 매체 사실 (v10, ADR 0057: 대화 예시는 뺌)
                                 org.hamcrest.Matchers.containsString("# 답하는 형식"),
                                 org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("말도 없이 가네")))));
 

@@ -71,7 +71,9 @@ public class FakeProvider implements LlmProvider {
                             ? e.get(0).asString()
                             : "array".equals(p.getValue().path("type").asString())
                                     ? List.of(fill(p.getValue().path("items"), line))
-                                    : p.getKey().equals("line") ? line : "");
+                                    : "object".equals(p.getValue().path("type").asString())
+                                            ? fill(p.getValue(), line) // 후보 둘 {a, b} (ADR 0057): 같은 가짜 답 둘
+                                            : p.getKey().equals("line") ? line : "");
         });
         return out;
     }

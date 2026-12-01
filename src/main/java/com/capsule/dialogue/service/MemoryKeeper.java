@@ -86,6 +86,56 @@ public class MemoryKeeper {
                 .toList();
     }
 
+    private static final String REFLECT_SYSTEM = """
+            너는 캐릭터 {name}다. 이번 대화에서 {nickname}에 대해 새로 알게 된 것들을 보고, 이 사람이 어떤 사람인지 한 줄로 적는다.
+            적힌 것에서만 끌어내고 추측하지 않는다. 40자 이내, 주어는 '사용자'. JSON 한 줄: {"content": "…"}""";
+
+    /** 회고 행의 표식 (keywords 칸). PROFILE은 늘 카드에 들어가고 키워드로 찾지 않으니 여기에 둔다 */
+    static final String REFLECTION = "회고";
+
+    /**
+     * 회고 (v10, ADR 0057 · Generative Agents의 reflection): 이번 연결(since 이후)에 새로 생긴 기억이 2개 이상이면 그것들에서 윗줄 하나를
+     * PROFILE 기억으로. 사용자 · 메이트당 한 행만 두고 갈아쓴다 (상한 밖에서 쌓이지 않게). 연결당 한 번, 실패하면 그만 (연결 끊기는 그대로)
+     */
+    public void reflect(CharacterInfo character, long userId, String nickname, Instant since, LlmContext ctx) {
+        try {
+            List<CharacterMemory> all = memories.findByUserIdAndCharacterIdOrderById(userId, character.id());
+            List<CharacterMemory> fresh = all.stream()
+                    .filter(m -> !m.getCreatedAt().isBefore(since) && !REFLECTION.equals(m.getKeywords()))
+                    .toList();
+            if (fresh.size() < 2) return;
+            String system =
+                    REFLECT_SYSTEM.replace("{name}", character.name()).replace("{nickname}", PromptVars.name(nickname));
+            String input = "<새로 알게 된 것>\n- "
+                    + fresh.stream()
+                            .map(CharacterMemory::getContent)
+                            .collect(java.util.stream.Collectors.joining("\n- "))
+                    + "\n</새로 알게 된 것>";
+            Llm.Result r = llm.complete(
+                    LlmPurpose.MEMORY,
+                    List.of(new Llm.SystemBlock(system, false)),
+                    List.of(new Llm.ChatTurn("user", input)),
+                    ctx,
+                    null);
+            Written w = written(r.text());
+            Instant now = Instant.now(clock);
+            CharacterMemory row = all.stream()
+                    .filter(m -> REFLECTION.equals(m.getKeywords()))
+                    .findFirst()
+                    .orElse(null);
+            if (row != null) {
+                row.rewrite(w.content(), null, now);
+                memories.save(row);
+            } else {
+                memories.save(new CharacterMemory(userId, character.id(), w.content(), null, now)
+                        .tagged(CharacterMemory.PROFILE, REFLECTION, 3));
+            }
+            log.info("회고 저장: {}", w.content());
+        } catch (RuntimeException e) {
+            log.warn("회고 실패 (연결 끊기는 그대로): {}", e.toString());
+        }
+    }
+
     /** 대화 한 턴 뒤 (답장 저장 후) */
     public void afterTurn(
             CharacterInfo character,

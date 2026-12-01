@@ -135,6 +135,7 @@ public class DialogueService {
     private final SafetyGuard safety;
     private final VoiceStreams voices;
     private final EpisodeService episodes;
+    private final PolicyService policy;
     private final MemoryTurns memoryTurns;
     private final ApplicationEventPublisher publisher;
     private final int basicDailyLimit;
@@ -167,6 +168,7 @@ public class DialogueService {
             SafetyGuard safety,
             VoiceStreams voices,
             EpisodeService episodes,
+            PolicyService policy,
             MemoryTurns memoryTurns,
             ApplicationEventPublisher publisher,
             // 기본 모드 하루 상한 (명세 20 '하루 상한', ADR 0056). 0이면 끔
@@ -174,6 +176,7 @@ public class DialogueService {
             // TODO(judgment): J-16 고급 모드에 쓸 실제 모델 (운영 설정 capsule.llm.advanced-model). 정해지기 전까지 비워 두면 기본 모델
             @Value("${capsule.llm.advanced-model:}") String advancedModel) {
         this.episodes = episodes;
+        this.policy = policy;
         this.sessions = sessions;
         this.messageCounter = messageCounter;
         this.characters = characters;
@@ -225,6 +228,7 @@ public class DialogueService {
         // 미리 쓴 대사(캐릭터 설정, 순서대로 → 없으면 공통 고정 대사)
         ReactionLine line = null;
         boolean fallback = false;
+        PolicyService.ReactionPlan reactionPlan = null;
         // 반응 대사는 대화에 남긴다 (ADR 0047): 대화방이 없으면 만든다 (첫 접속의 말 걸기)
         Conversation conv = conversation(userId, characterId);
         if (reactionWriter.usesLlm(characterId, trigger)) {
@@ -236,8 +240,16 @@ public class DialogueService {
             List<ChatLine> recent =
                     promptLines(userId, messages.findByConversationIdAndSessionIdOrderById(conv.getId(), sessionId));
             LlmContext ctx = LlmContext.app(userId, sessionId, deadline());
+            // 정책 (v10): 말 걸기는 '먼저 행동' — 넘겨진 질문 · 장면 소재 · 꺼내 둔 얘기를 사실로 (ADR 0057)
+            reactionPlan = policy.reactionPlan(
+                    sessionId,
+                    characterId,
+                    stage,
+                    trigger,
+                    episodes.forConnection(sessionId, userId, characterId, stage));
+            List<String> facts = reactionPlan.facts();
             Optional<ReactionLine> generated = withinBudget(() -> reactionWriter.generate(
-                    character, trigger, intensity, stage, nickname, summary, recent, Map.of(), ctx));
+                    character, trigger, intensity, stage, nickname, summary, recent, Map.of(), ctx, facts));
             fallback = generated.isEmpty();
             line = generated.orElse(null);
         }
@@ -262,6 +274,19 @@ public class DialogueService {
                 FixedLines.key(trigger, intensity),
                 fixedLines.situation(characterId, trigger, intensity, Map.of()),
                 line);
+        // 대화 상태 (v10): 먼저 건 말이 질문이면 답 기다림, 말 걸기에 꺼낸 소재는 쓴 것으로
+        try {
+            policy.commitReaction(
+                    sessionId,
+                    // 고정 대사로 떨어졌으면(fallback) 계획의 소재는 안 나간 것: 상태만 다시 읽어 적는다
+                    reactionPlan != null && !fallback
+                            ? reactionPlan
+                            : policy.reactionPlan(sessionId, characterId, stage, "-", null),
+                    trigger,
+                    line.content());
+        } catch (RuntimeException e) {
+            log.warn("대화 상태 저장 실패 (반응): {}", e.toString());
+        }
         publisher.publishEvent(new MateSpoke(
                 userId,
                 sessionId,
@@ -557,6 +582,15 @@ public class DialogueService {
         // 말투 · 장면 단계는 친밀도(1~5, 함께한 시간). 옛 호감도 단계는 쓰지 않는다 (I-1, ADR 0039)
         int stage = relationQuery.stage(userId, characterId);
         List<ChatInput.Note> notes = memoryKeeper.notes(userId, characterId); // 기억은 한 번만 읽는다 (facts는 같은 행)
+        String episode = episodes.forConnection(sessionId, userId, characterId, stage); // 연결마다 고정 (다음 접속에서 바뀜)
+        // 안전 (명세 20 '안전'): LLM에 넘기기 전에 판정. 위반이면 LLM을 부르지 않고 정해진 거절 대사
+        Optional<String> violation = safety.violation(request.content());
+        LlmContext ctx = LlmContext.app(userId, sessionId, deadline())
+                .withChatModel(mode == ChatMode.ADVANCED ? advancedModel : null);
+        // 정책 (v10, ADR 0057): 답장 앞에 코드 · 결정 모델이 이번 행동과 카드에 넣을 사실 줄을 정한다. 위반 턴은 건너뛴다
+        PolicyService.TurnPlan plan = violation.isPresent()
+                ? null
+                : policy.plan(sessionId, characterId, stage, history, request.content(), episode, ctx);
         ChatInput input = new ChatInput(
                 character,
                 nickname(userId),
@@ -566,11 +600,8 @@ public class DialogueService {
                 request.content(),
                 Map.of(),
                 notes,
-                episodes.forConnection(sessionId, userId, characterId, stage)); // 연결마다 고정 (다음 접속에서 바뀜)
-        // 안전 (명세 20 '안전'): LLM에 넘기기 전에 판정. 위반이면 LLM을 부르지 않고 정해진 거절 대사
-        Optional<String> violation = safety.violation(request.content());
-        LlmContext ctx = LlmContext.app(userId, sessionId, deadline())
-                .withChatModel(mode == ChatMode.ADVANCED ? advancedModel : null);
+                episode,
+                plan == null ? null : plan.policy());
         // 에피소드 설정이 없는 캐릭터는 파이프라인이 예외를 던져 LLM 없이 대체 대사 (ADR 0051)
         Optional<ChatOutcome> outcome = violation.isPresent()
                 ? Optional.empty()
@@ -696,6 +727,14 @@ public class DialogueService {
             }
             throw new ApiException(DialogueErrorCode.CONNECTION_ENDED);
         }
+        // 대화 상태 (v10): 나간 말로 상태를 적는다 (질문이면 답 기다림, 행동 · 소재 · 턴 수)
+        if (plan != null) {
+            try {
+                policy.commit(sessionId, plan, reply);
+            } catch (RuntimeException e) {
+                log.warn("대화 상태 저장 실패 (다음 턴은 지난 상태로): {}", e.toString());
+            }
+        }
         // 기억 ①: 답장을 저장한 뒤 이번 사용자 말에서 기억할 것을 정리한다 (답장을 늦추지 않게 따로).
         // 마감 20초 · 동시에 8개까지 · 같은 사용자는 차례로 (ADR 0047): 공급자가 느릴 때 턴마다 3분짜리 스레드가 쌓였고,
         // 같은 사용자의 연속 턴이 같이 돌면 둘 다 같은 사실을 ADD 했다. 자리가 없으면 이번 턴은 기억하지 않을 뿐이다
@@ -764,10 +803,23 @@ public class DialogueService {
         // 0 = 첫 대사 전, 1 = 흘려 보내는 중, 2 = 대체 대사로 넘어감 (넘어간 뒤 온 글은 보내지 않는다)
         AtomicInteger state = new AtomicInteger();
         Partial[] last = {null};
+        // 후보 둘 (v10, ADR 0057): a가 다 오기 전엔 화면 · 음성에 안 보낸다 (a가 검사에 걸리면 b로 바꾸는데, 나간 글은 못 바꾼다).
+        // a가 통과하면 그때부터 흘리고(조기 확정: 파이프라인은 shown이면 a로 간다), 걸리면 끝까지 기다려 고른 답만 최종으로 보낸다
+        boolean two = props.current().replyCandidates();
+        boolean[] held = {false};
         // 화면에 나간 게 있는지(대사 · 지문)를 게이트웨이에 알린다: 나간 뒤 실패하면 다시 부르지 않고, 숨긴 칸만 온 때는 대체 공급자로
         Llm.TextSink onText = new Llm.TextSink() {
             @Override
             public void accept(String raw) {
+                if (two && last[0] == null) {
+                    if (held[0] || !ReplyStream.firstDone(raw)) return;
+                    List<ChatOutcome.Line> a = ReplyStream.lines(raw);
+                    DialoguePolicy.Check c = SceneChatPipeline.check(input, a == null ? "" : ChatOutcome.joined(a));
+                    if (c.drop() || c.penalty() >= DialoguePolicy.ACCEPT) {
+                        held[0] = true; // b를 기다린다: 최종 답(20과 같은 길)만 나간다
+                        return;
+                    }
+                }
                 List<ChatOutcome.Line> lines = ReplyStream.lines(raw);
                 Partial part = new Partial(
                         lines == null ? "" : ChatOutcome.joined(lines),
@@ -937,6 +989,15 @@ public class DialogueService {
                         cardLines,
                         Map.of(),
                         ctx));
+        // 회고 (v10, ADR 0057 · Generative Agents의 reflection): 이번 연결에 새 기억이 2개 이상이면 '이 사람이 어떤 사람인지' 한 줄을
+        // PROFILE 기억으로 (사용자 · 메이트당 한 행, 갈아쓴다). 카드와 같이 트랜잭션 밖에서, 실패해도 연결 끊기는 그대로
+        if (spoke && props.current().memoryEnabled()) {
+            Instant since = Instant.now(clock).minusSeconds(Math.max(0, closing.connectedSeconds()));
+            start(() -> {
+                memoryKeeper.reflect(character, closing.userId(), nickname, since, ctx);
+                return "";
+            });
+        }
         // 마무리 한마디는 미리 쓴 대사 (지금 친밀도 단계의 CLOSING 줄, 없으면 공통 대체 문구). LLM 완료 대사는 지웠다 (ADR 0051)
         int stage = relationQuery.stage(closing.userId(), closing.characterId()); // 친밀도 단계 (I-1)
         // 세션마다 한 번 나오는 대사라 순번을 세션이 아니라 사용자 단위로 잇는다: 세션 단위면 늘 그 단계의 첫 줄만 나온다
@@ -954,6 +1015,7 @@ public class DialogueService {
     @Transactional
     public String close(SessionClosing closing, ClosingDraft draft) {
         ClosingDraft d = draft != null ? draft : draft(closing);
+        policy.forget(closing.sessionId()); // 대화 상태는 한 연결 안의 것 (v10)
         if (d.card().isPresent()) {
             Conversation conversation = conversation(closing.userId(), closing.characterId());
             recapRepository.save(new ConversationRecap(

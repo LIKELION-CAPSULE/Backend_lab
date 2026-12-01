@@ -707,9 +707,9 @@ CREATE TABLE conversation_recaps (
     UNIQUE (conversation_id, connection_id)
 );
 
--- 한 연결의 대화 상태 (파이프라인 v10, ADR 0056): 화제 상태 · 마지막 질문 · 그만 꺼낼 낱말 · 최근 행동 · 상대 기분 · 꺼내 둔 얘기를 jsonb 하나로.
+-- 한 연결의 대화 상태 (파이프라인 v10, ADR 0057): 화제 상태 · 마지막 질문 · 그만 꺼낼 낱말 · 최근 행동 · 상대 기분 · 꺼내 둔 얘기를 jsonb 하나로.
 -- 모델에는 가지 않고 코드 · 결정 모델만 읽는다. 연결이 끝나면 지운다 (같은 이름의 옛 테이블은 2026-11-05 ENGINE과 함께 삭제, 모양이 다르다)
--- > 2026-12-01: 추가 (ADR 0056)
+-- > 2026-12-01: 추가 (ADR 0057)
 CREATE TABLE dialogue_states (
     connection_id bigint      PRIMARY KEY,              -- 다른 모듈(session) 테이블이라 FK 아님
     state         jsonb       NOT NULL,

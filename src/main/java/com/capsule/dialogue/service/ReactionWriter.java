@@ -66,6 +66,21 @@ public class ReactionWriter {
             List<ChatLine> recent,
             Map<String, Long> pinned,
             LlmContext ctx) {
+        return generate(character, trigger, intensity, stage, nickname, summary, recent, pinned, ctx, List.of());
+    }
+
+    /** @param facts 이번 턴 사실 줄 (v10 정책: 말 걸기의 넘겨진 질문 · 장면 소재 · 꺼내 둔 얘기). 실험실은 빈 목록 */
+    public ReactionLine generate(
+            CharacterInfo character,
+            String trigger,
+            Integer intensity,
+            int stage,
+            String nickname,
+            String summary,
+            List<ChatLine> recent,
+            Map<String, Long> pinned,
+            LlmContext ctx,
+            List<String> facts) {
         CharacterContent base = contents.mate(character.id())
                 .orElseThrow(() -> new IllegalStateException("에피소드 설정이 없는 캐릭터 " + character.id() + ": 미리 쓴 대사로"));
         // 답장과 같은 장면: 이 연결에서 처음 정한 에피소드 (다음 접속에서 바뀜). 실험실(연결 없음)은 친밀도로 열린 것 중 마지막
@@ -80,8 +95,8 @@ public class ReactionWriter {
         // recent는 이번 연결 대화 전부일 수 있다: 창(reaction-context-lines)은 여기서 자른다 (연결 처음부터인지 알아야 "(연결됨)"을 둔다)
         List<Llm.ChatTurn> messages =
                 new ArrayList<>(PromptVars.turns(recent, props.current().reactionContextLines()));
-        // 말 걸기는 지금 장면의 소재를 하나 던진다 (할 말이 없을 때, ADR 0042)
-        String card = card(nickname, summary, "IDLE".equals(trigger) ? MateScene.idleTalk(c) : null);
+        // 말 걸기는 정책이 '먼저 행동'으로 정한 사실 줄(지금 하는 일 · 넘겨진 질문 · 꺼내 둔 얘기)을 준다 (v10, ADR 0057). 지시 줄은 없다
+        String card = card(nickname, summary, facts);
         messages.add(new Llm.ChatTurn("user", card + "\n\n(방금 일어난 일: " + situation + ")"));
         Llm.Result r = llm.complete(
                 LlmPurpose.REACTION,
@@ -102,15 +117,15 @@ public class ReactionWriter {
      * 상태 반응의 상황 카드 (답장 카드와 같은 칸 이름). 지난 만남이 있으면 다시 만난 사이처럼.
      * 말투 예시 · 피할 말버릇 · 길이 · 태도 지시는 넣지 않는다 (ADR 0047 · 0053): 앞 반응 대사가 대화에 남아 모델이 이미 본다
      *
-     * @param talk 말 걸기에서 메이트가 먼저 꺼낼 얘기 줄(MateScene.idleTalk). 있으면 '이번 말' 줄 대신
+     * @param facts 이번 턴 사실 줄 (v10). "이번 말: …" 지시 줄은 뺐다 (ADR 0057)
      */
-    public static String card(String nickname, String summary, String talk) {
+    public static String card(String nickname, String summary, List<String> facts) {
         List<String> L = new ArrayList<>();
         L.add("<상황>");
         L.add("상대: " + PromptVars.name(nickname));
         if (summary != null && !summary.isBlank()) L.add(MateScene.PAST + summary);
         L.add("\"(방금 일어난 일)\"은 네가 화면 너머로 본 일이다. 자리를 비운 일이면 상대는 아직 돌아오지 않았다.");
-        L.add(talk != null ? talk : "이번 말: 방금 일어난 일에 한마디");
+        L.addAll(facts);
         L.add("</상황>");
         return String.join("\n", L);
     }

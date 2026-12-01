@@ -34,6 +34,9 @@ class EvalServiceTest {
         LabService lab = mock(LabService.class);
         ReactionWriter reactions = mock(ReactionWriter.class);
         CharacterContents contents = mock(CharacterContents.class);
+        // 정책 (v10)은 실제 객체: 메이트 설정이 없는(mock) 캐릭터라 사실 줄 없이, 결정 모델이 없어도 받기로 계속 (fail-open)
+        PolicyService policy = new PolicyService(
+                null, mock(com.capsule.dialogue.client.Decider.class), contents, java.time.Clock.systemUTC());
         EvalService eval = new EvalService(
                 null,
                 null,
@@ -41,6 +44,7 @@ class EvalServiceTest {
                 null,
                 lab,
                 reactions,
+                policy,
                 contents,
                 null,
                 null,
@@ -53,9 +57,11 @@ class EvalServiceTest {
         // 16 첫마디가 대본 맨 앞에 (ADR 0054): 미리 쓴 GREETING 대사, 상황 줄은 반응표의 것 (mock이라 trigger 이름)
         when(contents.next(eq(2L), eq("GREETING"), isNull(), eq(3), any(), eq("민준")))
                 .thenReturn(java.util.Optional.of(new ReactionLine("왔냐.", "삐짐")));
-        when(reactions.generate(eq(CHAERIN), eq("IDLE"), isNull(), eq(3), eq("민준"), isNull(), any(), any(), eq(ctx)))
+        when(reactions.generate(
+                        eq(CHAERIN), eq("IDLE"), isNull(), eq(3), eq("민준"), isNull(), any(), any(), eq(ctx), any()))
                 .thenReturn(new ReactionLine("뭐 해, 조용하네.", "SMILE", "고개를 든다."));
-        when(reactions.generate(eq(CHAERIN), eq("AWAY"), eq(2), eq(3), eq("민준"), isNull(), any(), any(), eq(ctx)))
+        when(reactions.generate(
+                        eq(CHAERIN), eq("AWAY"), eq(2), eq(3), eq("민준"), isNull(), any(), any(), eq(ctx), any()))
                 .thenThrow(new IllegalStateException("메이트 반응에 대사가 없음"));
         when(lab.chatTurn(any(), eq(ctx)))
                 .thenReturn(ChatOutcome.of("아 그래?", "NEUTRAL", Map.of(SceneChatPipeline.ASIDE, "표정: NEUTRAL")));

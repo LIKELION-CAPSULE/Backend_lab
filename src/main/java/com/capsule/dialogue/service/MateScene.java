@@ -48,21 +48,9 @@ public final class MateScene {
         vars.put("speaker", c.speaker());
         vars.put("relation", PromptVars.orNone(c.tone(), "보통"));
         vars.put("episode", c.episode().prompt().strip());
-        vars.put("examples", examples(c));
+        // 대화 예시(ADR 0055)는 v10에서 뺐다 (ADR 0057): 모델이 예시의 틀과 소품을 그대로 베꼈다 (mate-lab 실측 2026-12-01)
         vars.put("format", format(c));
         return vars;
-    }
-
-    /**
-     * 대화 예시 (ADR 0055): "A: …" / "채린: …" 두 줄씩, 쌍 사이는 빈 줄. 연결마다 같은 글이라 캐시가 안 깨진다.
-     * 예시 쪽 화자를 '상대'라고 쓰지 않는다: 카드의 "상대: 민준"과 같은 이름이라 예시 속 말("저녁 시리얼로 때움")을 이 사람이 한 말로
-     * 받아 지어냈다 (v6 1차 실제 키, 서도현 기본 대화 세 대본)
-     */
-    static String examples(CharacterContent c) {
-        return c.examples().stream()
-                .map(e -> "A: " + e.user().strip() + "\n" + c.speaker() + ": "
-                        + e.mate().strip())
-                .collect(Collectors.joining("\n\n"));
     }
 
     // --- 답 형식: 표정 · 지문 · 말 (2026-11-29). 지문은 대사 위에 보이고(제타처럼), 표정은 화면의 표정 키 ---
@@ -162,11 +150,41 @@ public final class MateScene {
      */
     public static Reply reply(Llm.Result r) {
         JsonNode json = r.text() == null ? null : LlmJson.objectIn(r.text());
+        if (json != null && json.has("a")) json = json.get("a"); // 후보 둘이면 a가 기본 (ADR 0057)
         if (json != null && isReply(json)) return fromJson(json);
         // 토큰 한도에서 잘린 긴 답: 끝까지 온 문장만 살린다. 대체 대사로 바꾸면 이미 화면에 흘러간 답이 엉뚱한 말로 바뀐다
         Reply cut = "max_tokens".equals(r.stopReason()) ? cut(r.text()) : null;
         if (cut != null) return cut;
         throw new IllegalStateException("메이트 답이 JSON이 아님 (stop_reason=" + r.stopReason() + "): " + r.text());
+    }
+
+    /**
+     * 후보 둘 {a, b}(ADR 0057)이면 둘 다(b가 잘렸으면 a만), 하나면 하나. 부르는 쪽(SceneChatPipeline)이 검사해 고른다.
+     * 대사 없는 후보는 뺀다
+     */
+    public static List<Reply> candidates(Llm.Result r) {
+        JsonNode json = r.text() == null ? null : LlmJson.objectIn(r.text());
+        if (json != null && json.has("a")) {
+            List<Reply> out = new ArrayList<>();
+            for (String k : List.of("a", "b")) {
+                JsonNode c = json.get(k);
+                if (c == null || !isReply(c)) continue;
+                Reply reply = fromJson(c);
+                if (!reply.line().isBlank()) out.add(reply);
+            }
+            if (!out.isEmpty()) return out;
+        }
+        return List.of(reply(r));
+    }
+
+    /** 답장 스키마: 후보 둘 {a, b} (ADR 0057). 코드가 검사해 하나를 고른다. 반응(19)은 하나(2인자) */
+    public static JsonNode schema(CharacterContent c, boolean withNarration, boolean two) {
+        JsonNode one = schema(c, withNarration);
+        if (!two) return one;
+        Map<String, Object> props = new LinkedHashMap<>();
+        props.put("a", one);
+        props.put("b", one);
+        return LlmJson.JSON.valueToTree(object(props));
     }
 
     /** 잘린 JSON에서 다 쓴 문장들. 문장 칸이 닫히기 전에 잘렸으면 마지막 문장은 버린다. 하나도 없으면 null */
@@ -380,35 +398,7 @@ public final class MateScene {
         return mate.isEmpty() || PromptVars.tail(mate, 2).stream().allMatch(l -> narration(l.aside()) == null);
     }
 
-    /** 세는 창: 최근 메이트 답 수 */
-    static final int RECENT = 5;
-
-    static final String NO_ASKING = "이번 답: 묻지 않고 받는다";
-    static final String VARY_ENDING = "이번 답: 말끝을 바꾼다";
-
-    /**
-     * 그 턴에만 넣는 한 줄 (카드 끝, 조건이 맞을 때만): 최근 {@link #RECENT}개 메이트 답 중 질문({@link PromptVars#isQuestion})으로
-     * 끝나는 게 둘 이상이면 묻지 말라고 (셋이면 다섯 턴 대본에서 네 답이 연속 되묻고 나서야 걸렸다, v5 1차 측정), 말끝(문장부호를 뺀
-     * 끝 두 글자)이 같은 답이 셋 이상이면 말끝을 바꾸라고. 늘 넣는 규칙은 답을 평균으로 눌렀다 (ADR 0042 · 0053)
-     */
-    static List<String> hints(List<ChatLine> history) {
-        List<String> said = PromptVars.tail(
-                history.stream()
-                        .filter(l -> !ChatMessage.USER.equals(l.sender()))
-                        .map(l -> l.content().strip())
-                        .toList(),
-                RECENT);
-        List<String> out = new ArrayList<>();
-        if (said.stream().filter(PromptVars::isQuestion).count() >= 2) out.add(NO_ASKING);
-        Map<String, Long> endings = said.stream()
-                .map(MateScene::ending)
-                .filter(e -> !e.isEmpty())
-                .collect(Collectors.groupingBy(e -> e, Collectors.counting()));
-        if (endings.values().stream().anyMatch(n -> n >= 3)) out.add(VARY_ENDING);
-        return out;
-    }
-
-    /** 말끝: 문장부호 · 기호 · 공백을 뗀 끝 두 글자. 두 글자가 안 되면 빈 값 */
+    /** 말끝: 문장부호 · 기호 · 공백을 뗀 끝 두 글자. 두 글자가 안 되면 빈 값 (품질 측정 · 후보 검사가 쓴다) */
     static String ending(String said) {
         String s = said.replaceAll("[\\p{P}\\p{S}\\s]+$", "");
         return s.length() < 2 ? "" : s.substring(s.length() - 2);
@@ -463,20 +453,6 @@ public final class MateScene {
      * (PM 테스트 2026-11-30), "ㅇㅇ" 한 번에 꺼내던 때도 끊겼다: 질문에 "ㅇㅇ"은 답이고, 얘기 듣다 "ㅋㅋ" 한 번은 할 말이 없는 게
      * 아니다 (독립 심사 2026-12-01, 잇기 대본의 소재 이름과 심사 평이 1:1로 맞았다)
      */
-    static boolean quiet(String said, List<ChatLine> history) {
-        if (hit(BORED, said)) return true;
-        if (!reactionOnly(said)) return false;
-        String lastUser = null;
-        String lastMate = null;
-        for (ChatLine l : history.reversed()) {
-            if (ChatMessage.USER.equals(l.sender())) {
-                if (lastUser == null) lastUser = l.content();
-            } else if (lastMate == null) lastMate = l.content();
-            if (lastUser != null && lastMate != null) break;
-        }
-        return lastUser != null && reactionOnly(lastUser) && (lastMate == null || !PromptVars.isQuestion(lastMate));
-    }
-
     /** 자음 · 말줄임뿐인 말("ㅇㅇ", "ㅋㅋㅋ", "…"): 뜻이 없어 기억할 것도 없다 */
     static boolean reactionOnly(String said) {
         return JAMO.matcher(said == null ? "" : said.strip()).matches();
@@ -484,26 +460,8 @@ public final class MateScene {
 
     // 자음 · 말줄임만: "ㅠㅠ"(모음) · "??"(되묻기)는 할 말이 없는 게 아니다
     private static final Pattern JAMO = Pattern.compile("[ㄱ-ㅎ\\s.…~!]+");
-    // 뜻이 분명한 꼴만: "뭔 얘기 하는 거야?" · "영화 얘기해 줘"는 하던 얘기다
-    private static final List<String> BORED =
-            List.of("심심", "할 말 없", "할 말이 없", "아무 얘기", "아무 말이나", "무슨 얘기 할까", "무슨 얘기 하지", "뭔 얘기 하지", "말 좀 해 봐", "놀아 줘");
-
-    /** 지금 장면의 소재 하나 (랜덤). 소재가 없으면 null */
-    // ponytail: 랜덤이라 한 연결에서 같은 소재가 또 나올 수 있다 (장면마다 100개 안팎이라 드묾). 거슬리면 연결마다 꺼낸 것을 저장한다
-    static String topic(CharacterContent c) {
-        List<String> pool = c.episode() == null ? List.of() : c.episode().topics();
-        return pool.isEmpty()
-                ? null
-                : pool.get(java.util.concurrent.ThreadLocalRandom.current().nextInt(pool.size()));
-    }
-
-    /** 말 걸기(IDLE) 반응에서 메이트가 꺼낼 얘기 줄. 소재가 없으면 null (반응 카드의 기본 줄) */
-    static String idleTalk(CharacterContent c) {
-        String t = topic(c);
-        return t == null ? null : "이번 말: 한동안 조용해서 네가 먼저 말을 건다. 꺼낼 만한 얘기: " + t;
-    }
-
-    static final String TOPIC = "할 말이 없어 보이면 꺼낼 만한 네 쪽 얘기: ";
+    // v10 (ADR 0057): '할 말 없을 때 소재 하나'(quiet · topic · idleTalk)는 정책의 '화제 전환 · 먼저 행동' 사실 줄로 옮겨 갔다
+    // (DialoguePolicy.material)
 
     /** 지난 연결 흐름 카드 칸 (답장 · 반응 카드 공통). 오래된 것부터 */
     static final String PAST = "<지난 만남들>\n";
@@ -547,13 +505,18 @@ public final class MateScene {
                                     + PromptVars.subject(l.text().strip(), name))
                             .collect(Collectors.joining("\n")));
         if (in.summary() != null && !in.summary().isBlank()) L.add(PAST + in.summary());
-        // 길이 · 피할 것 같은 지시는 넣지 않는다: 제약이 쌓이면 답이 평균으로 수렴한다 (2026-11-29). 카드는 소재만
-        String topic = quiet(said, history) ? topic(c) : null;
-        if (topic != null) L.add(TOPIC + topic);
-        L.addAll(hints(history)); // 코드가 센 조건이 맞는 턴에만 (ADR 0053)
+        // 이번 턴 사실 줄 (v10, ADR 0057): 넘겨진 질문 · 먼저 건 말 · 꺼내 둔 얘기 · 방금 생긴 일 · 지금 하는 일. 정책(PolicyService)이
+        // 조건이 맞는 턴에만 한 줄씩 넣는다. "이번 답: 묻지 않고 받는다" 같은 지시 줄(v5 힌트)과 "할 말 없어 보이면 꺼낼 얘기" 줄은 뺐다:
+        // 지시는 답을 평균으로 누르고, 소재는 '네 쪽 얘기' 사실로 간다
+        L.addAll(in.policy().facts());
         L.add("</상황>");
         return String.join("\n", L);
     }
+
+    /** 사실 줄 머리 (품질 측정 materials가 소재를 세는 데 쓴다) */
+    static final String OWN = "네 쪽 얘기: ";
+
+    static final String DOING = "지금 너는 ";
 
     /**
      * 품질 테스트용: card가 이번 턴에 넣은 소재 이름. 설정 카드는 "설정: 제목", 꺼낸 소재는 "소재: 글",
@@ -570,8 +533,10 @@ public final class MateScene {
                 else if (line.startsWith("<하다 만 이야기")) out.add("하다 만 이야기");
                 else if (line.startsWith("<방금 말에 떠오른")) out.add("떠오른 기억");
                 else if (line.startsWith("<지난 만남")) out.add("지난 만남");
-            } else if (line.startsWith(TOPIC))
-                out.add("소재: " + line.substring(TOPIC.length()).strip());
+            } else if (line.startsWith(OWN))
+                out.add("소재: " + line.substring(OWN.length()).strip());
+            else if (line.startsWith(DOING))
+                out.add("소재: " + line.substring(DOING.length()).strip());
             else if (section.startsWith("<방금 나온 얘기에 대해") && line.startsWith("- ") && line.contains(":"))
                 out.add("설정: " + line.substring(2, line.indexOf(':')).strip());
         }

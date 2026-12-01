@@ -53,6 +53,39 @@ class ReplyStreamTest {
     }
 
     @Test
+    void twoCandidatesStreamOnlyTheFirstAndTellWhenItIsDone() {
+        // 후보 둘 {a, b} (ADR 0057): 화면 · 음성에 흘리는 건 a의 문장만. b가 시작되기 전엔 a가 다 안 온 것
+        String aOnly = "{\"a\":{\"lines\":[{\"expression\":\"웃음\",\"line\":\"왔냐.\"}],\"narration\":\"\"}";
+        assertThat(ReplyStream.partial(aOnly)).isEqualTo("왔냐.");
+        assertThat(ReplyStream.firstDone(aOnly)).isFalse();
+        String both = aOnly + ",\"b\":{\"lines\":[{\"expression\":\"삐짐\",\"line\":\"늦었네";
+        assertThat(ReplyStream.firstDone(both)).isTrue();
+        assertThat(ReplyStream.lines(both)).containsExactly(new ChatOutcome.Line("웃음", "왔냐."));
+        assertThat(MateScene.narration(both)).isNull(); // a의 지문(빈 칸)이지 b의 것이 아니다
+        // 값 글 속의 "a" · "b"는 칸이 아니다
+        assertThat(ReplyStream.firstDone("{\"a\":{\"lines\":[{\"expression\":\"웃음\",\"line\":\"\\\"b\\\": 뭐\"}]"))
+                .isFalse();
+        // 후보 하나(반응 · 옛 모양)는 그대로
+        assertThat(ReplyStream.partial("{\"lines\":[{\"expression\":\"웃음\",\"line\":\"응\""))
+                .isEqualTo("응");
+        assertThat(ReplyStream.firstDone("{\"lines\":[{\"expression\":\"웃음\",\"line\":\"응\""))
+                .isFalse();
+        // 최종 답: a가 기본, 둘 다 읽을 수 있다. b가 잘렸으면 a만
+        String done = both + "\"}],\"narration\":\"\"}}";
+        assertThat(MateScene.reply(new com.capsule.dialogue.client.Llm.Result(done, null, null, 0, "end_turn", false))
+                        .line())
+                .isEqualTo("왔냐.");
+        assertThat(MateScene.candidates(
+                        new com.capsule.dialogue.client.Llm.Result(done, null, null, 0, "end_turn", false)))
+                .extracting(MateScene.Reply::line)
+                .containsExactly("왔냐.", "늦었네");
+        assertThat(MateScene.candidates(
+                        new com.capsule.dialogue.client.Llm.Result(both, null, null, 0, "max_tokens", false)))
+                .extracting(MateScene.Reply::line)
+                .containsExactly("왔냐.");
+    }
+
+    @Test
     void sentencesStreamWithTheirOwnFaceAndJoinWithASpace() {
         String two = "{\"lines\":[{\"expression\":\"웃음\",\"line\":\"왔냐.\"},{\"expression\":\"삐짐\",\"line\":\"늦었잖";
         assertThat(ReplyStream.lines(two))

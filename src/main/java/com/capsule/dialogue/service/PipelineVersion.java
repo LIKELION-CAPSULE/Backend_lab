@@ -12,8 +12,9 @@ package com.capsule.dialogue.service;
 public final class PipelineVersion {
     private PipelineVersion() {}
 
-    public static final String CURRENT = "v9";
+    public static final String CURRENT = "v10";
 
     /** 한 줄 설명 (품질 보고서 · CHANGELOG의 제목) */
-    public static final String NOTE = "답 첫머리 \"…\" 떼기(v7 unlead)를 걷어 냄: 모델이 쓴 말은 코드가 고치지 않는다, 답 버릇은 콘텐츠 · 기록에서";
+    public static final String NOTE =
+            "대화 상태 · 행동 정책 (ADR 0057): 턴 앞에서 코드 · 결정 모델이 행동을 정하고 카드엔 사실만, 답 뒤에 후보 검사. 대화 예시 · 지시 힌트 삭제";
 }

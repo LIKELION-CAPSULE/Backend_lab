@@ -33,6 +33,7 @@ public record DialogueProperties(
         int recapMax,
         boolean memoryAsync,
         boolean memoryEnabled,
+        boolean replyCandidates,
         Duration llmBudget,
         Duration inFlightWait,
         Duration inFlightPoll,

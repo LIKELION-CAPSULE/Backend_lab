@@ -30,6 +30,7 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
 /**
@@ -38,6 +39,7 @@ import org.springframework.stereotype.Service;
  */
 @Service
 @RequiredArgsConstructor
+@Slf4j
 public class EpisodeService {
 
     private final MateQuery mates;
@@ -49,6 +51,7 @@ public class EpisodeService {
     private final EpisodeChoiceRepository choices;
     private final ConversationRepository conversations;
     private final ChatMessageRepository messages;
+    private final PolicyService policy;
     private final FixedLines fixedLines;
     private final Clock clock;
 
@@ -126,6 +129,12 @@ public class EpisodeService {
         return contents.next(characterId, "GREETING", null, lineStage, "user-" + userId, nickname(userId))
                 .map(l -> {
                     saveGreeting(connectionId, userId, characterId, l);
+                    // v10: 첫마디가 질문이면 답 기다림 (ADR 0057). 이어하기(17)는 상태가 있어 안에서 건너뛴다. 실패해도 16은 그대로
+                    try {
+                        policy.onGreeting(connectionId, l.content());
+                    } catch (RuntimeException e) {
+                        log.warn("대화 상태 저장 실패 (첫마디): {}", e.toString());
+                    }
                     return scene.withGreeting(l.content(), l.emotion());
                 })
                 .orElse(scene);
