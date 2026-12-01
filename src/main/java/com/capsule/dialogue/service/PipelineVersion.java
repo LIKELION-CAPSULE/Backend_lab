@@ -12,8 +12,8 @@ package com.capsule.dialogue.service;
 public final class PipelineVersion {
     private PipelineVersion() {}
 
-    public static final String CURRENT = "v4";
+    public static final String CURRENT = "v5";
 
     /** 한 줄 설명 (품질 보고서 · CHANGELOG의 제목) */
-    public static final String NOTE = "구조화 출력: 표정 · 말투 · 소리는 목록 안에서만, 말이 지문보다 먼저 (ADR 0050)";
+    public static final String NOTE = "프롬프트 덜어내기 · 지문은 코드가 정한 턴에만 · 되묻기 · 말끝은 코드가 세서 그 턴에만 (ADR 0053)";
 }

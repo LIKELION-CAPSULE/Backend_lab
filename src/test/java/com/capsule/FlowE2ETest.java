@@ -217,17 +217,17 @@ class FlowE2ETest {
         assertThat((Object) JsonPath.read(body(older), "$.data.nextCursor")).isNull();
         call(get("/api/mates/1/messages?size=51"), token, null, 400);
         call(get("/api/mates/999/messages"), token, null, 404);
-        // 흐름 카드에 들어간 줄: 사용자 말 · 답장 + 19 반응 대사 2줄 (반응도 대화에 남는다, ADR 0047)
+        // 흐름 카드에 들어간 줄: 사용자 말 · 답장 + 16 첫마디 1줄 + 19 반응 대사 2줄 (첫마디 · 반응도 대화에 남는다, ADR 0047 · 0053)
         assertThat(jdbc.queryForObject(
                         "SELECT count(*) FROM chat_messages WHERE connection_id = ? AND recapped_at IS NOT NULL",
                         Integer.class,
                         sessionId))
-                .isEqualTo(4);
+                .isEqualTo(5);
         assertThat(jdbc.queryForObject(
                         "SELECT count(*) FROM chat_messages WHERE connection_id = ? AND reaction IS NOT NULL",
                         Integer.class,
                         sessionId))
-                .isEqualTo(2);
+                .isEqualTo(3);
         assertThat((Boolean) JsonPath.read(body(call(get("/api/mates/1"), token, null, 200)), "$.data.hasConversation"))
                 .isTrue();
         MvcResult report = call(get(s), token, null, 200);

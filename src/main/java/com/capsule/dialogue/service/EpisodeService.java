@@ -7,18 +7,27 @@ import com.capsule.content.api.ContentTypes.MateInfo;
 import com.capsule.content.api.ContentTypes.OutfitInfo;
 import com.capsule.content.api.MateQuery;
 import com.capsule.content.api.OutfitQuery;
+import com.capsule.dialogue.domain.ChatMessage;
+import com.capsule.dialogue.domain.Conversation;
 import com.capsule.dialogue.domain.DialogueErrorCode;
 import com.capsule.dialogue.dto.CharacterContent;
 import com.capsule.dialogue.dto.EpisodesResponse;
+import com.capsule.dialogue.dto.ReactionLine;
+import com.capsule.dialogue.repository.ChatMessageRepository;
+import com.capsule.dialogue.repository.ConversationRepository;
 import com.capsule.dialogue.repository.EpisodeChoiceRepository;
 import com.capsule.relation.api.RelationQuery;
 import com.capsule.session.api.ConnectionOpeningHandler.Opening;
 import com.capsule.user.api.UserQuery;
 import com.capsule.user.api.UserTypes.UserProfile;
+import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -38,6 +47,9 @@ public class EpisodeService {
     private final RelationQuery relations;
     private final UserQuery users;
     private final EpisodeChoiceRepository choices;
+    private final ConversationRepository conversations;
+    private final ChatMessageRepository messages;
+    private final FixedLines fixedLines;
     private final Clock clock;
 
     /** 고른 장면 (다 열리기 전이면 무시된다: episodeFor가 거른다). 없으면 null */
@@ -113,8 +125,42 @@ public class EpisodeService {
         // ponytail: 이어하기(17)도 open을 불러 순번이 하나 넘어간다. 17은 첫마디를 안 쓰므로 거슬리면 시작에서만 고른다
         int lineStage = episode.map(CharacterContent.Episode::unlockAt).orElse(stage);
         return contents.next(characterId, "GREETING", null, lineStage, "user-" + userId, nickname(userId))
-                .map(l -> scene.withGreeting(l.content(), l.emotion()))
+                .map(l -> {
+                    saveGreeting(connectionId, userId, characterId, l);
+                    return scene.withGreeting(l.content(), l.emotion());
+                })
                 .orElse(scene);
+    }
+
+    /**
+     * 첫마디를 대화에 남긴다 (19 반응 대사와 같은 꼴: 숨긴 칸에 상황 줄 + 표정 줄. 32 기록에는 안 나감, ADR 0047 · 0053): 안 남기면
+     * 첫 사용자 말에 메이트가 다시 인사했다 (독립 심사 2026-12-01). requestId는 연결마다 고정이라 이어하기(17)가 open을 다시 불러도
+     * 한 행. 16 · 17은 트랜잭션 안이라 UNIQUE 예외를 여기서 잡아도 트랜잭션이 깨진다 → 먼저 찾아보고 없을 때만 저장한다
+     */
+    // ponytail: 같은 연결을 동시에 두 번 열면(17 겹침) 한쪽이 UNIQUE로 실패한다. 16은 사용자당 진행 중 연결 하나라 못 겹친다
+    private void saveGreeting(long connectionId, long userId, long characterId, ReactionLine line) {
+        UUID requestId = UUID.nameUUIDFromBytes(("greeting-" + connectionId).getBytes(StandardCharsets.UTF_8));
+        Conversation conv = conversations
+                .findByUserIdAndCharacterId(userId, characterId)
+                .orElseGet(() -> {
+                    conversations.insertIfAbsent(userId, characterId, Instant.now(clock));
+                    return conversations
+                            .findByUserIdAndCharacterId(userId, characterId)
+                            .orElseThrow();
+                });
+        if (messages.findByConversationIdAndRequestIdAndSender(conv.getId(), requestId, ChatMessage.CHARACTER)
+                .isPresent()) return;
+        List<String> aside = new ArrayList<>();
+        aside.add(MateScene.SITUATION + fixedLines.situation(characterId, "GREETING", null, Map.of()));
+        if (line.emotion() != null) aside.add("표정: " + line.emotion());
+        messages.save(ChatMessage.reaction(
+                conv.getId(),
+                connectionId,
+                requestId,
+                "GREETING",
+                line.content(),
+                String.join("\n", aside),
+                Instant.now(clock)));
     }
 
     private String nickname(long userId) {

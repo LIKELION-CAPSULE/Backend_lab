@@ -196,7 +196,7 @@ public class QualityService {
         List<String> said =
                 replies.stream().filter(Objects::nonNull).map(String::strip).toList();
         int n = Math.max(1, said.size());
-        double questionEnd = said.stream().filter(s -> s.endsWith("?")).count() / (double) n;
+        double questionEnd = said.stream().filter(PromptVars::isQuestion).count() / (double) n; // 되묻기 힌트와 같은 셈
         // 답 길이 가운데 값 (참고로만)
         int midLen = said.stream()
                 .mapToInt(String::length)

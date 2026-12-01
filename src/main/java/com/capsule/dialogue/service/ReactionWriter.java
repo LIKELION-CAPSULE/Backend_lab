@@ -89,7 +89,7 @@ public class ReactionWriter {
                 messages,
                 ctx.withPrompts(List.of(system.getId())),
                 null,
-                MateScene.schema(c)); // 답장과 같은 구조화 출력 (ADR 0050)
+                MateScene.schema(c, true)); // 답장과 같은 구조화 출력 (ADR 0050). 반응은 늘 지문까지 (ADR 0053)
         // 답장처럼 표정 · 지문 · 말로 쓴다 (2026-11-29): 지문은 대사 위에, 고른 표정이 목록 안이면 그대로
         MateScene.Reply mate = MateScene.reply(r);
         if (mate.line().isBlank()) throw new IllegalStateException("메이트 반응에 대사가 없음: " + r.text()); // 부르는 쪽이 미리 쓴 대사로
@@ -99,7 +99,7 @@ public class ReactionWriter {
 
     /**
      * 상태 반응의 상황 카드 (답장 카드와 같은 칸 이름). 지난 만남이 있으면 다시 만난 사이처럼.
-     * 말투 예시 · 피할 말버릇은 넣지 않는다: 앞 반응 대사가 대화에 남아 모델이 이미 본다 (ADR 0047)
+     * 말투 예시 · 피할 말버릇 · 길이 · 태도 지시는 넣지 않는다 (ADR 0047 · 0053): 앞 반응 대사가 대화에 남아 모델이 이미 본다
      *
      * @param talk 말 걸기에서 메이트가 먼저 꺼낼 얘기 줄(MateScene.idleTalk). 있으면 '이번 말' 줄 대신
      */
@@ -107,9 +107,9 @@ public class ReactionWriter {
         List<String> L = new ArrayList<>();
         L.add("<상황>");
         L.add("상대: " + PromptVars.name(nickname));
-        if (summary != null && !summary.isBlank()) L.add("<지난 만남들 (최근 것이 아래)>\n" + summary);
+        if (summary != null && !summary.isBlank()) L.add(MateScene.PAST + summary);
         L.add("\"(방금 일어난 일)\"은 네가 화면 너머로 본 일이다. 자리를 비운 일이면 상대는 아직 돌아오지 않았다.");
-        L.add(talk != null ? talk : "이번 말: 방금 일어난 일에 바로 반응하는 한마디. 한두 문장으로 짧게. 상대를 탓하거나 다그치지 않는다");
+        L.add(talk != null ? talk : "이번 말: 방금 일어난 일에 한마디");
         L.add("</상황>");
         return String.join("\n", L);
     }

@@ -45,31 +45,135 @@ class MateSceneTest {
     @Test
     void cardCarriesOnlyTheMemoriesThisTurnNeeds() {
         // 첫 대화: 늘 아는 것 + 하다 만 이야기. 강아지 얘기는 안 꺼냈으니 없다
-        String first = MateScene.card(CHAERIN, input("나 왔어", List.of()), 7L);
+        String first = MateScene.card(CHAERIN, input("나 왔어", List.of()));
         assertThat(first).contains("미대 준비", "실기 모의평가").doesNotContain("콩이");
         // 뒤 턴: 키워드가 걸린 기억만. 하다 만 이야기는 다시 안 넣는다
         List<ChatLine> history = List.of(user("나 왔어"), mate("왔네."));
-        String later = MateScene.card(CHAERIN, input("우리 강아지 또 사고 침", history), 7L);
+        String later = MateScene.card(CHAERIN, input("우리 강아지 또 사고 침", history));
         assertThat(later).contains("미대 준비", "콩이").doesNotContain("실기 모의평가");
+        // 기억의 주어 '사용자'는 상대 이름으로, 칸 제목은 이름뿐 지시문 없이 (ADR 0053). 오늘 기분 줄은 없다
+        assertThat(first)
+                .contains("<네가 아는 이 사람>\n- 민수는 고2", "<하다 만 이야기 (오늘 한 번 묻는다)>\n- 민수는 11/30")
+                .doesNotContain("사용자", "슬쩍", "단정하지", "오늘 네 기분");
+        assertThat(later).contains("<방금 말에 떠오른 기억>\n- 민수는 강아지");
         // 공부 세션 개념 · 실제 날짜 · 근황은 카드에 없다 (장면 시간을 따른다, E-8. 근황은 LLM이 장면 안에서, ADR 0042)
         assertThat(first + later).doesNotContain("공부한 지", "쉬는 시간", "실제 날짜", "채린 오늘");
-        // 기분은 연결 안에서 같다
-        assertThat(MateScene.mood(7L)).isEqualTo(MateScene.mood(7L));
         // 말투 · 대화 예시(few-shot)는 어디에도 넣지 않는다 (ADR 0042: 예시 문장 · 소품을 되풀이했다)
         assertThat(MateScene.systemVars(CHAERIN, 1)).doesNotContainKey("samples");
         assertThat(first + later).doesNotContain("예시");
-        // 답 형식은 답장 · 상태 반응이 같은 글 (표정은 단계와 상관없이 전부). 둘은 각자 자리에서 영상통화 중
-        // 표정은 이름과 언제 쓰는지(expressionGuide)까지 한 줄씩: 이름만 주면 고르는 기준이 없다 (A6)
+        // 답 형식은 답장 · 상태 반응이 같은 글 (표정은 단계와 상관없이 전부). 표정 · 목소리는 이름만 (ADR 0053: 설명 줄 없이.
+        // 고를 값은 스키마가 막는다). 지문 정의는 속마음 · 상황 한 줄: "소설처럼" · "왜 이렇게 말하는지"(메타 지문) · 앞 지문 금지(코드가
+        // 간격을 둔다) · 영상통화 전제(mate.system 첫 줄과 중복)는 뺐다 (독립 심사 2026-12-01)
         assertThat(MateScene.systemVars(CHAERIN, 1).get("format"))
-                .contains("expression: 지금 네 표정", "- 삐짐: 서운하거나", "- 집중: 하던 일을", "line:", "narration:", "영상통화");
+                .contains("expression: 지금 네 표정", "- 삐짐\n", "- 집중\n", "line:", "narration: 이 말을 하는 지금 네 속마음")
+                .doesNotContain("서운하거나", "하던 일을", "쌀쌀맞게 받을 때", "한두 문장")
+                .doesNotContain("소설처럼", "왜 이렇게 말하는지", "앞 지문", "영상통화");
         // 표정 줄이 없거나 목록 밖이면 null (얼굴 그대로): 첫 표정('삐짐')으로 바꾸지 않는다 (A1, 명세 19 · 20)
         assertThat(MateScene.expression(CHAERIN, "수줍음")).isEqualTo("수줍음");
         assertThat(MateScene.expression(CHAERIN, "기본")).isNull();
         assertThat(MateScene.expression(CHAERIN, null)).isNull();
         // 장면 글에 소품 · 버릇 목록을 두지 않는다 (매 턴 보여서 그것만 되풀이했다)
         CHAERIN.episodes().forEach(e -> assertThat(e.prompt()).doesNotContain("행동:", "지금 벌어지는 일:"));
-        // 로어북: 채린 쪽 사실은 그 얘기가 나올 때만
-        assertThat(MateScene.card(CHAERIN, input("너 필통에 뭐 있어?", history), null)).contains("굿즈");
+        // 로어북: 채린 쪽 사실은 그 얘기가 나올 때만. 카드 글은 2인칭이고 상대는 '상대' (3인칭 '채린이' · '사용자'는 없다)
+        String lore = MateScene.card(CHAERIN, input("너 필통에 뭐 있어?", history));
+        assertThat(lore).contains("<방금 나온 얘기에 대해>\n- 좋아하는 것 · 싫어하는 것: 딸기우유는 네가").doesNotContain("채린이 ", "사용자");
+    }
+
+    @Test
+    void narrationOnlyOnTurnsTheCodePicks() {
+        // 지문 칸은 코드가 정한 턴에만 (ADR 0053): 이번 연결 첫 답 · 최근 메이트 줄 두 개에 지문이 없을 때. 많아야 세 답에 하나.
+        // 반응은 늘 지문까지 쓰므로 반응 직후를 또 지문으로 치지 않는다 (지문이 연달아 나와 같은 생각이 겹쳤다, 독립 심사 2026-12-01)
+        ChatLine told = new ChatLine(ChatMessage.CHARACTER, "응", "표정: 웃음\n지문: 괜히 창밖을 본다.");
+        ChatLine plain = new ChatLine(ChatMessage.CHARACTER, "응", "표정: 웃음");
+        ChatLine reaction = new ChatLine(ChatMessage.CHARACTER, "왔네.", "상황: 돌아왔다\n표정: 집중\n지문: 고개를 든다.");
+        ChatLine greeting = new ChatLine(ChatMessage.CHARACTER, "왔냐.", "상황: 막 연결됐다\n표정: 집중");
+        assertThat(MateScene.narrate(List.of())).isTrue();
+        assertThat(MateScene.narrate(List.of(user("a")))).isTrue();
+        assertThat(MateScene.narrate(List.of(greeting, user("a")))).isTrue(); // 첫마디(미리 쓴 대사)엔 지문이 없다
+        assertThat(MateScene.narrate(List.of(user("a"), told))).isFalse();
+        assertThat(MateScene.narrate(List.of(user("a"), told, user("b"), plain)))
+                .isFalse();
+        assertThat(MateScene.narrate(List.of(user("a"), told, user("b"), plain, user("c"), plain)))
+                .isTrue();
+        assertThat(MateScene.narrate(List.of(user("a"), told, user("b"), reaction)))
+                .isFalse();
+        assertThat(MateScene.narrate(List.of(user("a"), plain, user("b"), reaction, user("c"), plain)))
+                .isFalse(); // 반응 지문이 최근 두 줄 안에 있다
+        assertThat(MateScene.narrate(List.of(user("a"), reaction, user("b"), plain, user("c"), plain)))
+                .isTrue();
+        // 지문을 안 쓰는 턴은 스키마가 지문 칸을 빈 값으로 막는다 (칸을 빼면 모델이 지문을 말 칸에 밀어 넣었다, v5 1차 실제 키)
+        assertThat(MateScene.schema(CHAERIN, false)
+                        .path("properties")
+                        .path("narration")
+                        .path("enum")
+                        .valueStream()
+                        .map(v -> v.asString())
+                        .toList())
+                .containsExactly("");
+        assertThat(MateScene.schema(CHAERIN, true)
+                        .path("properties")
+                        .path("narration")
+                        .has("enum"))
+                .isFalse();
+        // 빈 지문은 aside에 지문 줄이 없고 narration은 null
+        MateScene.Reply r = MateScene.parse(
+                "{\"expression\":\"웃음\",\"voice\":\"\",\"sound\":\"\",\"line\":\"응\",\"narration\":\"\"}");
+        assertThat(r.narration()).isNull();
+        assertThat(r.aside()).isEqualTo("표정: 웃음");
+    }
+
+    @Test
+    void hintsOnlyWhenTheCountSaysSo() {
+        // 최근 5개 메이트 답 중 '?'로 끝나는 게 2개 이상 → 묻지 말라는 한 줄. 말끝(끝 두 글자)이 같은 답이 3개 이상 → 말끝을 바꾸라는 한 줄
+        List<ChatLine> asking = List.of(
+                user("a"), mate("왜?"), user("b"), mate("뭐 했는데?"), user("c"), mate("그래서?"), user("d"), mate("응."));
+        assertThat(MateScene.hints(asking)).containsExactly(MateScene.NO_ASKING);
+        List<ChatLine> same = List.of(
+                user("a"), mate("그랬잖아."), user("b"), mate("알잖아…"), user("c"), mate("됐어."), user("d"), mate("왜 그러잖아?"));
+        assertThat(MateScene.hints(same)).containsExactly(MateScene.VARY_ENDING);
+        List<ChatLine> both = List.of(
+                user("a"), mate("왜 그러잖아?"), user("b"), mate("알잖아?"), user("c"), mate("뭐잖아?"), user("d"), mate("응"));
+        assertThat(MateScene.hints(both)).containsExactly(MateScene.NO_ASKING, MateScene.VARY_ENDING);
+        // 둘 다 아니면 아무 줄도 없다. 창은 최근 5개: 여섯 번째 전 답은 안 센다
+        assertThat(MateScene.hints(List.of(user("a"), mate("왜?"), user("b"), mate("응."))))
+                .isEmpty();
+        List<ChatLine> old = new java.util.ArrayList<>();
+        for (int i = 0; i < 3; i++) {
+            old.add(user("x"));
+            old.add(mate("왜?"));
+        }
+        for (int i = 0; i < 5; i++) {
+            old.add(user("y"));
+            old.add(mate("응" + i + "."));
+        }
+        assertThat(MateScene.hints(old)).isEmpty();
+        assertThat(MateScene.ending("됐어…!")).isEqualTo("됐어");
+        assertThat(MateScene.ending("응.")).isEmpty();
+        // 질문은 '?'만이 아니라 냐 · 니 · -ㄹ까 · -ㄹ래로 끝나는 말도 (되묻기 힌트 · 품질 '질문 끝'이 같은 셈, 독립 심사 2026-12-01).
+        // "그러니까" · "뭐래" · "품절이래"(받침 ㄹ이 아님) · "아니" · 는데 · 지 · 나는 평서문에 흔해 안 센다
+        for (String q : List.of("왔냐.", "뭐 하니", "갈까…", "너도 할래?", "밥은 먹었냐", "넌 어딘데?", "먹을래", "뭘까"))
+            assertThat(PromptVars.isQuestion(q)).as(q).isTrue();
+        for (String s : List.of("그러니까.", "아니.", "뭐래.", "품절이래.", "먹으래.", "뭐 하는데.", "됐지.", "그랬나.", "응", ""))
+            assertThat(PromptVars.isQuestion(s)).as(s).isFalse();
+        assertThat(PromptVars.isQuestion(null)).isFalse();
+        assertThat(MateScene.hints(List.of(user("a"), mate("왔냐."), user("b"), mate("뭐 했는데?"))))
+                .containsExactly(MateScene.NO_ASKING);
+        // 카드 끝에 그 줄이 들어간다 (조건이 맞을 때만)
+        assertThat(MateScene.card(CHAERIN, input("응", asking))).endsWith(MateScene.NO_ASKING + "\n</상황>");
+        assertThat(MateScene.card(CHAERIN, input("응", List.of()))).doesNotContain("이번 답");
+    }
+
+    @Test
+    void memorySubjectBecomesTheName() {
+        // 기억 · 로어북의 '사용자' → 상대 이름. 바로 붙은 조사는 받침에 맞춘다 (ADR 0053)
+        assertThat(PromptVars.subject("사용자는 고2", "민수")).isEqualTo("민수는 고2");
+        assertThat(PromptVars.subject("사용자는 고2", "채린")).isEqualTo("채린은 고2");
+        assertThat(PromptVars.subject("사용자가 사용자를 사용자와", "민수")).isEqualTo("민수가 민수를 민수와");
+        assertThat(PromptVars.subject("사용자가 사용자를 사용자와", "지연")).isEqualTo("지연이 지연을 지연과");
+        assertThat(PromptVars.subject("사용자의 강아지 · 사용자한테", "지연")).isEqualTo("지연의 강아지 · 지연한테");
+        assertThat(PromptVars.subject("사용자는", "Kerry")).isEqualTo("Kerry는"); // 한글이 아니면 받침 없는 것으로
+        assertThat(PromptVars.subject("사용자는", "")).isEqualTo("는"); // 부르는 쪽이 name()으로 '너'를 준다
+        assertThat(PromptVars.subject("날씨 얘기", "민수")).isEqualTo("날씨 얘기");
     }
 
     @Test
@@ -143,20 +247,31 @@ class MateSceneTest {
             long_.add(user("과제 얘기 " + i));
             long_.add(mate("그래서?"));
         }
-        assertThat(MateScene.card(CHAERIN, input("시장 조사가 제일 막막함", long_), 7L)).doesNotContain(MateScene.TOPIC);
-        assertThat(MateScene.card(CHAERIN, input("응", one), 7L)).doesNotContain(MateScene.TOPIC);
+        assertThat(MateScene.card(CHAERIN, input("시장 조사가 제일 막막함", long_))).doesNotContain(MateScene.TOPIC);
+        assertThat(MateScene.card(CHAERIN, input("응", one))).doesNotContain(MateScene.TOPIC);
         for (String talking : List.of("왜?", "??", "ㅠㅠ", "뭔 얘기 하는 거야?", "영화 얘기해 줘"))
-            assertThat(MateScene.card(CHAERIN, input(talking, one), 7L))
-                    .as(talking)
+            assertThat(MateScene.card(CHAERIN, input(talking, one))).as(talking).doesNotContain(MateScene.TOPIC);
+        // 자음만인 말 한 번("ㅇㅇ" · "ㅋㅋ")은 할 말이 없는 게 아니다: 얘기를 듣는 중이거나 질문에 답한 것 (독립 심사 2026-12-01: 잇기 대본의
+        // "ㅇㅇ"에 소재를 넣어 하던 얘기가 끊겼다). 두 턴 연속이고 그 사이 메이트 말이 질문이 아닐 때만 소재
+        List<ChatLine> quietTwice = List.of(user("나 왔어"), mate("왔네."), user("ㅇㅇ"), mate("…응."));
+        List<ChatLine> askedThenQuiet = List.of(user("나 왔어"), mate("왔네."), user("ㅋㅋ"), mate("오늘 뭐 했는데?"));
+        for (String once : List.of("ㅇㅇ", "ㅋㅋㅋㅋ", "…")) {
+            assertThat(MateScene.card(CHAERIN, input(once, one))).as(once).doesNotContain(MateScene.TOPIC);
+            assertThat(MateScene.card(CHAERIN, input(once, askedThenQuiet)))
+                    .as(once)
                     .doesNotContain(MateScene.TOPIC);
-        // 할 말이 떨어졌을 때: 자음만 · 심심하다 · 아무 얘기나 해 달라 → 지금 장면 소재 하나
+        }
+        // 할 말이 떨어졌을 때: 자음만 두 턴 연속 · 심심하다 · 아무 얘기나 해 달라 → 지금 장면 소재 하나
         for (String quiet : List.of("ㅇㅇ", "ㅋㅋㅋㅋ", "…", "아 심심해", "아무 얘기나 해 줘")) {
-            String card = MateScene.card(CHAERIN, input(quiet, one), 7L);
+            boolean bored = quiet.contains("심심") || quiet.contains("얘기");
+            String card = MateScene.card(CHAERIN, input(quiet, bored ? one : quietTwice));
             assertThat(card).as(quiet).contains(MateScene.TOPIC);
             String topic = card.substring(card.indexOf(MateScene.TOPIC) + MateScene.TOPIC.length())
                     .split("\n")[0];
             assertThat(CHAERIN.episode().topics()).contains(topic);
         }
+        assertThat(MateScene.quiet("ㅇㅇ", List.of(user("ㅇㅇ")))).isTrue(); // 메이트 말이 아직 없어도 두 턴 연속이면
+        assertThat(MateScene.quiet("아 심심해", askedThenQuiet)).isTrue(); // 심심하다는 말은 앞 턴과 상관없이
         // 장면마다 소재가 넉넉하다 (랜덤으로 뽑아도 한 연결에서 잘 안 겹치게)
         CHAERIN.episodes().forEach(e -> assertThat(e.topics()).as(e.code()).hasSizeGreaterThanOrEqualTo(90));
         // 말 걸기 반응도 지금 장면의 소재를 하나 던진다
@@ -169,19 +284,19 @@ class MateSceneTest {
         assertThat(CHAERIN.at("EP03").toneFor(1)).contains("편한 친구");
         // 그 상황에서 하는 식(AI 질문 · 고백)은 카드가 아니라 늘 들어가는 규칙 (ADR 0047): 키워드로는 "너 혹시 AI 아니야?"를 놓쳤다
         String rules = MateScene.systemVars(CHAERIN, 1).get("rules");
-        assertThat(rules).contains("AI냐고 물으면", "AI라는 것까지만", "고백하거나 연애 쪽으로", "연락처 · 주소 교환은 하지 않는다");
-        assertThat(MateScene.card(CHAERIN, input("너 혹시 ai 아니야?", one), null)).doesNotContain("AI냐고");
+        assertThat(rules).contains("AI냐고", "AI라는 것까지만", "고백하거나 연애 쪽으로", "연락처 · 주소 교환");
+        assertThat(MateScene.card(CHAERIN, input("너 혹시 ai 아니야?", one))).doesNotContain("AI냐고");
         // 설정 카드는 그대로 키워드로, 키가 없는 다음 말에도 한 턴 더 남는다
         List<ChatLine> asked = List.of(user("딸기우유 좋아해?"), mate("…응."));
-        assertThat(MateScene.card(CHAERIN, input("그렇구나", asked), null)).contains("최애 음료");
+        assertThat(MateScene.card(CHAERIN, input("그렇구나", asked))).contains("최애 음료");
         // 카드는 소재만: 답 길이 · 피할 것 같은 지시는 넣지 않는다 (2026-11-29)
-        assertThat(MateScene.card(CHAERIN, input("나 왔어", List.of()), 7L))
+        assertThat(MateScene.card(CHAERIN, input("나 왔어", List.of())))
                 .doesNotContain("이번 답")
                 .doesNotContain("피할 것");
         // 메이트 자신의 답에 나온 낱말로는 카드를 넣지 않는다 (같은 소품을 되풀이하게 된다)
         List<ChatLine> echoed = List.of(user("나 왔어"), mate("왔네."), user("그냥 있었어"), mate("딸기우유 사 올걸."));
-        assertThat(MateScene.card(CHAERIN, input("그러게 말이야", echoed), null)).doesNotContain("최애 음료");
-        assertThat(MateScene.card(CHAERIN, input("딸기우유 좋아해?", one), null)).contains("최애 음료");
+        assertThat(MateScene.card(CHAERIN, input("그러게 말이야", echoed))).doesNotContain("최애 음료");
+        assertThat(MateScene.card(CHAERIN, input("딸기우유 좋아해?", one))).contains("최애 음료");
     }
 
     @Test
