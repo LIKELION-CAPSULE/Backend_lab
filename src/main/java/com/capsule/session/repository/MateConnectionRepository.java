@@ -37,9 +37,6 @@ public interface MateConnectionRepository extends JpaRepository<MateConnection, 
             nativeQuery = true)
     int raiseNotifiedStage(long id, int baseline, int stage);
 
-    @Query(value = "SELECT background_code FROM connections WHERE id = :id", nativeQuery = true)
-    Optional<String> findBackgroundCode(long id);
-
     Optional<MateConnection> findByUserIdAndEndedAtIsNull(long userId);
 
     /** 홈의 마지막 메이트 (api.md 11): 가장 최근에 시작한 연결. 취소한 연결(22 CANCELLED)은 빼고 */
@@ -72,14 +69,9 @@ public interface MateConnectionRepository extends JpaRepository<MateConnection, 
             + " where s.userId = :userId and s.endedAt >= :from and s.endedAt < :to")
     int connectedSecondsEndedBetween(long userId, Instant from, Instant to);
 
-    /** 이 메이트와 연결한 적이 있는지 (첫 만남, api.md 16). 지금 만든 연결과 취소한 연결(22 CANCELLED)은 빼고 센다 */
-    @Query("select count(s) > 0 from MateConnection s where s.userId = :userId and s.characterId = :characterId"
-            + " and s.id <> :id and (s.endType is null or s.endType <> 'CANCELLED')")
-    boolean metBefore(long userId, long characterId, long id);
-
     /**
-     * 이 연결보다 앞서(id가 작은 = 먼저 시작한) 이 메이트와 연결한 적이 있는지 (22 · 23 firstMeet, 2026-12-01).
-     * 끝난 뒤 다시 볼 때(23)는 뒤에 생긴 연결을 세면 안 돼서 metBefore와 따로 둔다. 취소한 연결은 빼고
+     * 이 연결보다 앞서(id가 작은 = 먼저 시작한) 이 메이트와 연결한 적이 있는지 (16 · 22 · 23 firstMeet). 취소한 연결은 빼고.
+     * 끝난 뒤 다시 볼 때(23)도 뒤에 생긴 연결은 세지 않는다
      */
     @Query("select count(s) > 0 from MateConnection s where s.userId = :userId and s.characterId = :characterId"
             + " and s.id < :id and (s.endType is null or s.endType <> 'CANCELLED')")

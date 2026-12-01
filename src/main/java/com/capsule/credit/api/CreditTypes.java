@@ -25,39 +25,7 @@ public final class CreditTypes {
             boolean low,
             boolean exhausted,
             boolean attendanceGrantedNow,
-            int businessBalance) {
-
-        /** 확장 전 모양 (운영 지급분 없음). 다른 모듈 테스트가 쓰던 생성자를 깨지 않으려고 남긴다 */
-        public Credits(
-                int todayRemaining,
-                int attendanceRemaining,
-                Instant attendanceExpiresAt,
-                int inviteBalance,
-                boolean low,
-                boolean exhausted,
-                boolean attendanceGrantedNow) {
-            this(
-                    todayRemaining,
-                    attendanceRemaining,
-                    attendanceExpiresAt,
-                    inviteBalance,
-                    low,
-                    exhausted,
-                    attendanceGrantedNow,
-                    0);
-        }
-
-        /** 확장 전 모양 (출석 지급 표시 없음). 다른 모듈 테스트가 쓰던 생성자를 깨지 않으려고 남긴다 */
-        public Credits(
-                int todayRemaining,
-                int attendanceRemaining,
-                Instant attendanceExpiresAt,
-                int inviteBalance,
-                boolean low,
-                boolean exhausted) {
-            this(todayRemaining, attendanceRemaining, attendanceExpiresAt, inviteBalance, low, exhausted, false);
-        }
-    }
+            int businessBalance) {}
 
     /**
      * 차감 결과.

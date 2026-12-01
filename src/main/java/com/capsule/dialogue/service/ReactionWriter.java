@@ -97,7 +97,7 @@ public class ReactionWriter {
                 new ArrayList<>(PromptVars.turns(recent, props.current().reactionContextLines()));
         // 말 걸기는 정책이 '먼저 행동'으로 정한 사실 줄(지금 하는 일 · 넘겨진 질문 · 꺼내 둔 얘기)을 준다 (v10, ADR 0057). 지시 줄은 없다
         String card = card(nickname, summary, facts);
-        messages.add(new Llm.ChatTurn("user", card + "\n\n(방금 일어난 일: " + situation + ")"));
+        messages.add(new Llm.ChatTurn("user", card + "\n\n" + PromptVars.SITUATION_PREFIX + situation + ")"));
         Llm.Result r = llm.complete(
                 LlmPurpose.REACTION,
                 List.of(new Llm.SystemBlock(

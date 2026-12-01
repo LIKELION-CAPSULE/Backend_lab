@@ -430,7 +430,7 @@ const SET = {
     reactionContextLines: {g: 1, name: '상태 반응에 넣는 최근 대화 수', kind: 'int', unit: '줄', min: 0, desc: '상태 반응 AI가 이번 연결 최근 대화 몇 줄을 같이 볼지.'},
     signalMinConfidence: {g: 2, name: '결정 모델 최소 확신도', kind: 'ratio', desc: '결정 모델이 사용자 말의 종류(칭찬 · 무례 …)를 골라요. 확신도가 이보다 낮거나 실패 · 늦으면 “보통”(0점).'},
     severeMinConfidence: {g: 2, name: '심한 말 최소 확신도', kind: 'ratio', desc: '결정 모델이 혐오 · 성적이라고 골라도 확신도가 이보다 낮으면 “무례”로 (지금 호감도의 % 감점이라 오탐이 비싸요).'},
-    chatScores: {g: 2, name: '기본 대화 점수표', kind: 'scores', desc: '말 종류별 점수 (명세 20). 캐릭터 탭에 대화 점수표를 넣은 캐릭터는 그 표를 써서 여기 값이 안 먹어요. 메이트는 옛 호감도 점수를 매기지 않아요.'},
+    chatScores: {g: 2, name: '기본 대화 점수표', kind: 'scores', desc: '옛 설정 칸이에요. 지금 호감도 점수는 코드의 표(ADR 0058)로 매겨서 여기 값은 쓰이지 않아요.'},
     chatRepeatWindow: {g: 2, name: '칭찬 연타 막기 · 살펴볼 턴 수', kind: 'int', unit: '턴', min: 1, desc: '최근 이 턴 수 안에 같은 종류가 아래 횟수만큼 이미 있으면, 오르는 점수는 0.'},
     chatRepeatLimit: {g: 2, name: '칭찬 연타 막기 · 같은 종류 허용 횟수', kind: 'int', unit: '번', min: 0, desc: '예: 2면 세 번째부터 0점 (오르는 쪽만).'},
     memoryEnabled: {g: 3, name: '새 기억 만들기', kind: 'bool', desc: '끄면 캐릭터가 아는 사실을 새로 만들지 않아요 (턴마다 결정 1번 + 한 줄 쓰기 0~1번 비용이 빠짐).'},
@@ -859,7 +859,7 @@ function loreFromScene(scene) {
 const CHAR_FIELDS = [
   ['speaker', '말하는 이름'], ['safety', '안전 기준'], ['bible', '성격 · 말투'], ['rules', '꼭 지킬 것'], ['stageTones', '관계 단계별 사이'],
   ['expressions', '표정 목록'],
-  ['expressionGuide', '표정 고르는 기준'], ['lines', '미리 쓴 대사'], ['lore', '원작 키워드 카드'], ['scores', '대화 점수표'], ['habits', '피할 말버릇'],
+  ['expressionGuide', '표정 고르는 기준'], ['lines', '미리 쓴 대사'], ['lore', '원작 키워드 카드'],
 ];
 const sortedJson = xs => (xs || []).map(x => canon(x)).sort();
 function characterTab() {
@@ -907,10 +907,7 @@ function characterTab() {
     });
     const lore = rowsEditor([{k: 'title', label: '제목', w: '140px'}, {k: 'keys', label: '키워드 (쉼표로)', type: 'list', w: '1fr'}, {k: 'text', label: '내용 (캐릭터 입장에서)', type: 'area', w: '2fr', rows: 3}],
       c.lore || [], {add: '+ 카드 추가'});
-    const scores = scoresEditor(c.scores);
-    const habits = rowsEditor([{k: 'word', label: '말'}, {k: 'rule', label: '규칙', type: 'select', options: [['NO_OPENING', '첫마디로 쓰지 않기'], ['ONCE_PER_SESSION', '연결에 한 번만']]}],
-      Object.entries(c.habits || {}).map(([word, rule]) => ({word, rule})), {add: '+ 말버릇 추가', blank: () => ({rule: 'NO_OPENING'})});
-    const toc = [['c-basic', '기본'], ['c-persona', '성격 · 규칙'], ['c-stage', '관계 단계'], ['c-expr', '표정'], ['c-lines', '미리 쓴 대사'], ['c-lore', '원작 카드'], ['c-score', '점수 · 말버릇']].filter(Boolean);
+    const toc = [['c-basic', '기본'], ['c-persona', '성격 · 규칙'], ['c-stage', '관계 단계'], ['c-expr', '표정'], ['c-lines', '미리 쓴 대사'], ['c-lore', '원작 카드']].filter(Boolean);
     const el = h('div', null,
       h('div', {class: 'toc'}, toc.map(([id, t]) => h('a', {href: '#' + id, onclick: e => { e.preventDefault(); document.getElementById(id)?.scrollIntoView({behavior: 'smooth'}); }}, t))),
       card('c-basic', '기본',
@@ -930,10 +927,7 @@ function characterTab() {
         muted('상태 변화(연결 인사 · 자리 비움 · 돌아옴 · 말 걸기)는 AI 반응의 말투 예시로 그 단계 두 줄이 들어가고, AI가 마감을 넘기면 이 대사가 나가요. 지금 단계 이하 중 가장 높은 단계 묶음에서 순서대로 돌려 써요.'),
         lineEds.map(x => x[2])),
       card('c-lore', '원작 키워드 카드',
-        cf('원작 키워드 카드 (로어북)', '사용자 말에 키워드가 하나라도 있으면(띄어쓰기 무시) 그 카드 내용을 넣어요. 한 말에 위에서부터 최대 2장. 평범한 말에 걸리지 않게 키워드는 좁게.', ['채팅 상황 카드'], lore.el)),
-      card('c-score', '점수 · 말버릇',
-        cf('대화 점수표', '사용자 말의 종류마다 호감도 점수 (명세 20). 비운 종류는 0점이고, 표를 다 비우면 운영 설정의 기본 점수표를 써요. “% 깎기”가 있으면 지금 호감도의 그 %를 깎되 “점수”만큼은 꼭 깎아요.', ['호감도'], scores.el),
-        cf('피할 말버릇', '첫마디로 쓰지 않기 = 그 말로 시작하면 떼어 내요. 연결에 한 번만 = 이미 쓴 연결에서는 피하라고 알려요.', ['채팅 상황 카드', '반응 카드'], habits.el)));
+        cf('원작 키워드 카드 (로어북)', '사용자 말에 키워드가 하나라도 있으면(띄어쓰기 무시) 그 카드 내용을 넣어요. 한 말에 위에서부터 최대 2장. 평범한 말에 걸리지 않게 키워드는 좁게.', ['채팅 상황 카드'], lore.el)));
     const get = () => {
       const exprList = exprs.get().filter(r => r.name);
       const lines = lineEds.flatMap(([s, ed]) => {
@@ -944,8 +938,7 @@ function characterTab() {
       return {...c, speaker: speaker.value.trim(), safety: safety.value || null, bible: bible.value, rules: rules.value,
         stageTones: Object.fromEntries(tones.map(([n, ta]) => [String(n), ta.value]).filter(([, v]) => v.trim())),
         expressions: exprList.map(r => r.name), expressionGuide: Object.fromEntries(exprList.filter(r => r.guide).map(r => [r.name, r.guide])),
-        lines, lore: lore.get().filter(r => r.title || r.text).map(r => ({title: r.title, keys: r.keys, text: r.text})),
-        scores: scores.get(), habits: Object.fromEntries(habits.get().filter(r => r.word).map(r => [r.word, r.rule]))};
+        lines, lore: lore.get().filter(r => r.title || r.text).map(r => ({title: r.title, keys: r.keys, text: r.text}))};
     };
     return {el, get};
   }
@@ -1014,7 +1007,7 @@ function characterTab() {
   return {
     el: h('div', null,
       h('div', {class: 'card'}, h('div', {class: 'section-head'}, h('h2', {class: 'grow', style: 'margin:0'}, '캐릭터 설정'), scope(true)),
-        muted('캐릭터의 성격 · 말투 · 대사 · 점수표. 저장하면 다음 대화부터 서비스 답장 · 상태 반응에 바로 쓰여요. 각 칸 옆의 회색 표는 프롬프트의 어디에 들어가는지예요.'),
+        muted('캐릭터의 성격 · 말투 · 대사. 저장하면 다음 대화부터 서비스 답장 · 상태 반응에 바로 쓰여요. 각 칸 옆의 회색 표는 프롬프트의 어디에 들어가는지예요.'),
         h('div', {class: 'row', style: 'margin-top:10px'}, field('캐릭터', ch))),
       fileNote, stale, box,
       h('div', {class: 'card savebar', style: 'margin:0;border-radius:12px'}, saveBtn, h('span', {class: 'hint grow'}, '저장 전에 바뀐 곳을 보여 줘요'), reseedBtn)),
@@ -1153,7 +1146,7 @@ function settingsTab() {
   const intro = () => h('div', {class: 'card'},
     h('div', {class: 'section-head'}, h('h2', {class: 'grow', style: 'margin:0'}, '운영 설정'), scope(true)),
     muted('배포 없이 서비스 동작을 바꿔요. 저장하면 다음 요청부터 실제 서비스(대화 · 호감도)에 들어가요 (이 서버는 바로, 서버가 여럿이면 30초 안). 바꾼 칸만 DB에 남고 나머지는 기본값(application.yml)이에요.'),
-    muted('말투 · 대사 · 점수표는 🎭 캐릭터 탭, 프롬프트 틀은 📝 공통 프롬프트 탭에서 바꿔요.'),
+    muted('말투 · 대사는 🎭 캐릭터 탭, 프롬프트 틀은 📝 공통 프롬프트 탭에서 바꿔요.'),
     readOnly && h('div', {class: 'notice', style: 'margin-top:10px'}, '이 서버는 공용 개발 DB에 인증 없이 붙어 있어서 운영 설정을 저장할 수 없어요 (SETTINGS_READ_ONLY). 보기만 돼요.'));
   function sectionCard(s) {
     const dict = SET[s.section] || {_groups: []};

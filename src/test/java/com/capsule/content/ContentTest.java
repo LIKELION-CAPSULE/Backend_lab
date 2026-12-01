@@ -97,7 +97,6 @@ class ContentTest {
     void character() {
         CharacterInfo chaerin = characterQuery.find(1).orElseThrow();
         assertThat(chaerin.name()).isEqualTo("채린"); // = characters/chaerin/profile.yml characterName (2026-11-29)
-        assertThat(chaerin.roomId()).isZero(); // 룸이 없어짐 (2026-11-23)
         assertThat(chaerin.profileImageUrl()).isNull(); // 이미지는 에셋을 받은 뒤
         assertThat(chaerin.personality()).containsExactly("쌀쌀맞음", "자존심", "속은 다정함"); // = 해시태그
         assertThat(chaerin.model())

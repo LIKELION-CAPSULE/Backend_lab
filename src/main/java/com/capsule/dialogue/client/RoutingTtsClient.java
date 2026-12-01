@@ -39,10 +39,6 @@ public class RoutingTtsClient implements TtsClient {
         return clients.containsKey(providerOf(model));
     }
 
-    public java.util.Set<String> available() {
-        return clients.keySet();
-    }
-
     @Override
     public void speak(Speech speech, Consumer<byte[]> onChunk) {
         TtsClient c = clients.get(providerOf(speech.model()));

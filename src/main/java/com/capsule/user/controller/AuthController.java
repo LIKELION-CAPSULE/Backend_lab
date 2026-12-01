@@ -123,7 +123,7 @@ public class AuthController {
                 .body(ApiResponse.ok(new AccessTokenResponse(issued.accessToken())));
     }
 
-    /** 진행 중 세션은 끝내지 않는다 (재로그인 시 이어하기) */
+    /** 진행 중 연결은 끝내지 않는다 (재로그인 시 이어하기) */
     @Operation(summary = "24. 로그아웃", description = "리프레시 토큰 폐기. 진행 중 연결은 유지 (재로그인 시 이어하기) (명세: api.md 24)")
     @PostMapping("/api/auth/logout")
     public ResponseEntity<Void> logout(

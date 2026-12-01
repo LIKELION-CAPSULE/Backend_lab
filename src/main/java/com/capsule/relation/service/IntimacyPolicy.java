@@ -1,9 +1,5 @@
 package com.capsule.relation.service;
 
-import com.capsule.common.time.ClockConfig;
-import java.time.Instant;
-import java.time.LocalDate;
-
 /**
  * 친밀도 숫자 (PRD 8장 추천값, 확정 필요 · 베타 데이터로 조정). 운영 설정으로 빼려면 application.yml(공용)에 칸을 더해야 해서
  * 일단 상수로 둔다
@@ -19,11 +15,6 @@ public final class IntimacyPolicy {
     public static final int MAX_STAGE = STAGE_STARTS.length;
 
     private IntimacyPolicy() {}
-
-    /** 하루는 0시(KST)에 바뀐다 (api.md 16 '하루 기준', session의 '오늘'과 같음. 2026-12-01 오전 5시 → 0시) */
-    public static LocalDate dayOf(Instant at) {
-        return at.atZone(ClockConfig.KST).toLocalDate();
-    }
 
     public static int stageOf(int creditedSeconds) {
         int stage = 1;

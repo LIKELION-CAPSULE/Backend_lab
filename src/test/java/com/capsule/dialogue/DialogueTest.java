@@ -167,11 +167,10 @@ class DialogueTest {
         sessionId = jdbc.queryForObject(
                 "INSERT INTO connections (user_id, character_id) VALUES (?, 1) RETURNING id", Long.class, userId);
         when(sessionQuery.find(sessionId))
-                .thenReturn(Optional.of(new SessionInfo(sessionId, userId, 1, CHARACTER_ID, Instant.now(), null)));
+                .thenReturn(Optional.of(new SessionInfo(sessionId, userId, CHARACTER_ID, Instant.now(), null)));
         when(messageCounter.countReply(sessionId)).thenReturn(true);
         when(characterQuery.find(CHARACTER_ID))
-                .thenReturn(Optional.of(
-                        new CharacterInfo(CHARACTER_ID, 1, "채린", null, List.of("츤데레"), "짝꿍", true, null, null)));
+                .thenReturn(Optional.of(new CharacterInfo(CHARACTER_ID, "채린", null, List.of("츤데레"), "짝꿍", true, null)));
         when(reactionQuery.pick(anyLong(), anyString(), any())).thenReturn(Reaction.NONE);
         when(relationQuery.view(userId, CHARACTER_ID)).thenReturn(view(1, 80));
         when(relationQuery.stage(userId, CHARACTER_ID)).thenReturn(1); // 친밀도 1단계 (미리 쓴 대사 · 장면의 기준)
@@ -381,8 +380,8 @@ class DialogueTest {
         // 대사를 만드는 사이 연결이 끝남: 끝난 연결에 반응 줄 · 대화 상태를 남기지 않고 409
         noProfile();
         event(18, "RETURN");
-        SessionInfo open = new SessionInfo(sessionId, userId, 1, CHARACTER_ID, Instant.now(), null);
-        SessionInfo ended = new SessionInfo(sessionId, userId, 1, CHARACTER_ID, Instant.now(), Instant.now());
+        SessionInfo open = new SessionInfo(sessionId, userId, CHARACTER_ID, Instant.now(), null);
+        SessionInfo ended = new SessionInfo(sessionId, userId, CHARACTER_ID, Instant.now(), Instant.now());
         when(sessionQuery.find(sessionId)).thenReturn(Optional.of(open), Optional.of(ended));
 
         react(18, "{\"requestId\":\"" + UUID.randomUUID() + "\"}")
@@ -406,14 +405,14 @@ class DialogueTest {
                 .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
 
         when(sessionQuery.find(sessionId))
-                .thenReturn(Optional.of(new SessionInfo(sessionId, userId + 1, 1, CHARACTER_ID, Instant.now(), null)));
+                .thenReturn(Optional.of(new SessionInfo(sessionId, userId + 1, CHARACTER_ID, Instant.now(), null)));
         react(99, body)
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("CONNECTION_NOT_FOUND"));
 
         when(sessionQuery.find(sessionId))
                 .thenReturn(
-                        Optional.of(new SessionInfo(sessionId, userId, 1, CHARACTER_ID, Instant.now(), Instant.now())));
+                        Optional.of(new SessionInfo(sessionId, userId, CHARACTER_ID, Instant.now(), Instant.now())));
         react(99, body)
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("CONNECTION_ENDED"));
@@ -543,7 +542,7 @@ class DialogueTest {
                 .singleElement()
                 .satisfies(row -> {
                     assertThat(row.get("content")).isEqualTo("왔냐. 늦었잖아. 빨리 앉기나 해.");
-                    assertThat(row.get("aside")).isEqualTo("상황: 사용자와 영상통화가 막 연결됐다");
+                    assertThat(row.get("aside")).isEqualTo("상황: 상대와 영상통화가 막 연결됐다");
                 });
         mvc.perform(get("/api/mates/" + CHARACTER_ID + "/messages")
                         .with(jwt().jwt(j -> j.subject(String.valueOf(userId)))))
@@ -575,7 +574,7 @@ class DialogueTest {
                         argThat((List<Llm.ChatTurn> turns) -> turns.get(0)
                                         .text()
                                         .equals(com.capsule.dialogue.service.PromptVars.SITUATION_PREFIX
-                                                + "사용자와 영상통화가 막 연결됐다)")
+                                                + "상대와 영상통화가 막 연결됐다)")
                                 && turns.get(1).role().equals("assistant")
                                 && turns.get(1).text().equals("왔냐. 늦었잖아. 빨리 앉기나 해.")),
                         any(),

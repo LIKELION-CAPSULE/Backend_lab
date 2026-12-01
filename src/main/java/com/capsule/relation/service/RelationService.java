@@ -2,7 +2,7 @@ package com.capsule.relation.service;
 
 import static com.capsule.relation.api.RelationTypes.START_POINTS;
 
-import com.capsule.common.time.ClockConfig;
+import com.capsule.common.time.KstDay;
 import com.capsule.relation.api.RelationCommands;
 import com.capsule.relation.api.RelationQuery;
 import com.capsule.relation.api.RelationTypes.AffinityChange;
@@ -84,10 +84,10 @@ public class RelationService implements RelationQuery, RelationCommands {
         if (done.isPresent()) return change(rel, List.of(done.get()));
         // 친밀도: 그날 대화 턴 수 (0이면 인정 절반). 재전송(위)은 세지 않는다.
         // ponytail: 점수가 0이라 기록이 안 남은 턴을 다시 받으면 한 번 더 센다 (0인지 아닌지만 보므로 영향 없음)
-        relations.addChatTurn(rel.getId(), IntimacyPolicy.dayOf(Instant.now(clock)));
+        relations.addChatTurn(rel.getId(), KstDay.today(clock));
         int delta = AffinityPolicy.chatDelta(rel.points(), score);
         if (delta > 0) {
-            Instant today = todayStart();
+            Instant today = KstDay.todayStart(clock);
             // TODO(judgment): J-06 오르는 쪽 하루 상한 (임시값 chat-daily-gain-cap), 심한 말 뒤 그날 오름 멈춤
             boolean severeToday =
                     rel.getLastSevereAt() != null && !rel.getLastSevereAt().isBefore(today);
@@ -128,13 +128,8 @@ public class RelationService implements RelationQuery, RelationCommands {
             int connectedSeconds) {
         Relation rel = lock(userId, characterId);
         if (settlements.findByRelationIdAndSessionId(rel.getId(), connectionId).isEmpty()) {
-            LocalDate day = IntimacyPolicy.dayOf(endedAt);
-            int creditedToday = relations.creditedOn(rel.getId(), day).orElse(0);
-            boolean chatted = relations.chatTurnsOn(rel.getId(), day).orElse(0) > 0;
-            // 대화 보너스 (ADR 0058): 그날 대화로 오른 호감도(relation_logs CHAT 합)
-            int gain = logs.chatGainSince(
-                    rel.getId(), day.atStartOfDay(ClockConfig.KST).toInstant());
-            int credited = IntimacyPolicy.credit(connectedSeconds, creditedToday, chatted, gain);
+            LocalDate day = KstDay.dayOf(endedAt);
+            int credited = credit(rel, day, connectedSeconds);
             int stageBefore = rel.getStage();
             int stageAfter = Math.max(stageBefore, IntimacyPolicy.stageOf(rel.getCreditedSeconds() + credited));
             // 레벨 · 함께한 시간 누적은 호감도 화면(대화 · 실험실)이 아직 써서 같이 갱신한다. 연결 시간 누적은 addIntimacy
@@ -203,12 +198,7 @@ public class RelationService implements RelationQuery, RelationCommands {
         if (found.isEmpty()) return IntimacyPolicy.stageOf(IntimacyPolicy.credit(connectedSeconds, 0, false, 0));
         Relation rel = found.get();
         // settleIntimacy와 같은 계산 (잠그지 않고 읽기만: 미리보기라 그사이 바뀌어도 22에서 다시 정산)
-        LocalDate day = IntimacyPolicy.dayOf(at);
-        int creditedToday = relations.creditedOn(rel.getId(), day).orElse(0);
-        boolean chatted = relations.chatTurnsOn(rel.getId(), day).orElse(0) > 0;
-        int gain = logs.chatGainSince(
-                rel.getId(), day.atStartOfDay(ClockConfig.KST).toInstant());
-        int credited = IntimacyPolicy.credit(connectedSeconds, creditedToday, chatted, gain);
+        int credited = credit(rel, KstDay.dayOf(at), connectedSeconds);
         return Math.max(rel.getStage(), IntimacyPolicy.stageOf(rel.getCreditedSeconds() + credited));
     }
 
@@ -239,10 +229,15 @@ public class RelationService implements RelationQuery, RelationCommands {
         return relations.findLockedByUserIdAndCharacterId(userId, characterId);
     }
 
-    private Instant todayStart() {
-        return LocalDate.now(clock.withZone(ClockConfig.KST))
-                .atStartOfDay(ClockConfig.KST)
-                .toInstant();
+    /**
+     * 이 연결 시간 중 그날 친밀도로 인정할 초 (22 정산 · 21 미리보기가 같이 쓴다): 하루 상한 · 대화 없으면 절반 ·
+     * 대화 보너스(그날 대화로 오른 호감도 = relation_logs CHAT 합, ADR 0058)
+     */
+    private int credit(Relation rel, LocalDate day, int connectedSeconds) {
+        int creditedToday = relations.creditedOn(rel.getId(), day).orElse(0);
+        boolean chatted = relations.chatTurnsOn(rel.getId(), day).orElse(0) > 0;
+        int gain = logs.chatGainSince(rel.getId(), KstDay.startOf(day));
+        return IntimacyPolicy.credit(connectedSeconds, creditedToday, chatted, gain);
     }
 
     /**

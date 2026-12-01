@@ -1,27 +1,20 @@
 package com.capsule.dialogue.service;
 
-import com.capsule.common.time.ClockConfig;
 import com.capsule.content.api.ContentTypes.CharacterInfo;
 import com.capsule.dialogue.client.Llm;
 import com.capsule.dialogue.domain.ChatMessage;
 import com.capsule.dialogue.domain.PromptVersion;
 import com.capsule.dialogue.dto.ChatLine;
-import java.time.Clock;
-import java.time.ZonedDateTime;
-import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.stream.Collectors;
 
 /** 프롬프트 변수({{이름}})와 대화 기록을 만드는 공통 함수. 파이프라인·작성기·실험실이 같은 값을 쓰도록 한곳에 둔다 */
 public final class PromptVars {
     private PromptVars() {}
-
-    private static final DateTimeFormatter NOW = DateTimeFormatter.ofPattern("yyyy-MM-dd (E) HH:mm", Locale.KOREAN);
 
     /** characterName · personality · intro */
     public static Map<String, String> character(CharacterInfo c) {
@@ -32,10 +25,6 @@ public final class PromptVars {
                 c.personality() == null || c.personality().isEmpty() ? "정해지지 않음" : String.join(", ", c.personality()));
         vars.put("intro", c.intro() == null ? "" : c.intro());
         return vars;
-    }
-
-    public static String now(Clock clock) {
-        return ZonedDateTime.now(clock.withZone(ClockConfig.KST)).format(NOW);
     }
 
     /** 뒤에서 n개 (모자라면 전부) */
@@ -168,6 +157,11 @@ public final class PromptVars {
         });
     }
 
+    /** 이름 + 받침에 맞는 조사: josa("채린", "이", "가") → "채린이", josa("서아", "이", "가") → "서아가" */
+    static String josa(String name, String closed, String open) {
+        return name + (batchim(name) ? closed : open);
+    }
+
     /** 끝 글자에 받침이 있는지. 한글이 아니면(영문 · 숫자 닉네임) 없는 것으로 */
     // ponytail: 영문 닉네임("Kim")의 받침은 못 잰다. 거슬리면 끝 글자의 발음표를 둔다
     static boolean batchim(String name) {
@@ -194,10 +188,6 @@ public final class PromptVars {
         for (PromptVersion v : used)
             m.put(v.getPromptKey(), Map.of("id", v.getId(), "version", v.getVersion(), "status", v.getStatus()));
         return m;
-    }
-
-    public static List<Long> ids(List<PromptVersion> used) {
-        return used.stream().map(PromptVersion::getId).toList();
     }
 
     public static String orNone(String s, String none) {

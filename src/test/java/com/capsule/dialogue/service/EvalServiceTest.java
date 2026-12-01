@@ -27,7 +27,7 @@ import org.mockito.ArgumentCaptor;
 /** 평가 대본의 반응 턴(@IDLE 등)과 항목별 심사 점수 파싱. DB · LLM 없음 */
 class EvalServiceTest {
 
-    static final CharacterInfo CHAERIN = new CharacterInfo(2, 1, "채린", null, List.of(), "", true, null, null);
+    static final CharacterInfo CHAERIN = new CharacterInfo(2, "채린", null, List.of(), "", true, null);
 
     @Test
     void idleTurnCallsReactionWriterAndStaysInHistoryAsCharacterLine() {

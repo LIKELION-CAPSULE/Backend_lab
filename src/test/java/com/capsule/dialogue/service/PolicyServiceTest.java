@@ -42,4 +42,22 @@ class PolicyServiceTest {
         assertThat(laugh.score()).isEqualTo(ChatScore.none());
         verify(decider, org.mockito.Mockito.times(1)).decide(anyString(), any(), any());
     }
+
+    @Test
+    void hungDeciderFailsOpenWithinTheReadBudget() {
+        // 결정 모델이 매달려도 답장 마감(7초)을 먹지 않는다: READ_BUDGET이 지나면 받기로 계속
+        Decider decider = mock(Decider.class);
+        PolicyService policy = new PolicyService(null, decider, mock(CharacterContents.class), Clock.systemUTC());
+        when(decider.decide(anyString(), any(), any())).thenAnswer(a -> {
+            Thread.sleep(10_000);
+            return Map.of();
+        });
+
+        long started = System.nanoTime();
+        PolicyService.TurnPlan plan = policy.plan(new PolicyState(), 2, 1, List.of(), "오늘 회사에서 이상한 일이 있었어", null, null);
+
+        assertThat(java.time.Duration.ofNanos(System.nanoTime() - started))
+                .isLessThan(PolicyService.READ_BUDGET.plusSeconds(1));
+        assertThat((String) plan.debug().get("read")).startsWith("fail-open");
+    }
 }

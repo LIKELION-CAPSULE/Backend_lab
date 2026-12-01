@@ -12,9 +12,16 @@ import com.capsule.dialogue.dto.PolicyState;
 import com.capsule.dialogue.repository.DialogueStateRepository;
 import com.capsule.relation.api.RelationTypes.ChatScore;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -28,6 +35,14 @@ import org.springframework.stereotype.Service;
 @RequiredArgsConstructor
 @Slf4j
 public class PolicyService {
+
+    /**
+     * 정책 읽기는 답장 마감(llm-budget 7초)이 재기 전에 돈다. 결정 모델이 매달리면(HTTP 한도 30초) 그만큼 빈 화면이었다가
+     * 마감이 지나 대체 대사가 나갔다. 이만큼 넘으면 실패와 같이 '받기'로 계속한다 (운영 DECIDE p99 1초 · 최대 3.5초, 12/2)
+     */
+    static final Duration READ_BUDGET = Duration.ofSeconds(2);
+
+    private static final ExecutorService READ_THREADS = Executors.newVirtualThreadPerTaskExecutor();
 
     private final DialogueStateRepository states;
     private final Decider decider;
@@ -76,11 +91,11 @@ public class PolicyService {
                 .orElse(null);
         DialoguePolicy.Signals sig = DialoguePolicy.signals(text, prevUser);
         DialoguePolicy.Read rd = DialoguePolicy.fastRead(sig, st, text);
+        String scene = ep == null ? null : ep.code() + " " + (ep.title() == null ? "" : ep.title());
         if (rd == null) {
             try {
-                String scene = ep == null ? null : ep.code() + " " + (ep.title() == null ? "" : ep.title());
                 rd = DialoguePolicy.fromDecisions(
-                        decider.decide(
+                        decide(
                                 DialoguePolicy.view(st, sig, history, text, speaker, scene),
                                 DialoguePolicy.questions(st, speaker),
                                 ctx),
@@ -94,8 +109,7 @@ public class PolicyService {
         } else if (sig.tired()) {
             // 빠른 길 중 피곤 턴은 호감도 태도만 따로 묻는다 (ADR 0058): "힘들"이 고민 털어놓음(+2)과 겹친다. 실패하면 0점
             try {
-                String scene = ep == null ? null : ep.code() + " " + (ep.title() == null ? "" : ep.title());
-                rd.attitude = DialoguePolicy.attitudeOf(decider.decide(
+                rd.attitude = DialoguePolicy.attitudeOf(decide(
                                 DialoguePolicy.view(st, sig, history, text, speaker, scene),
                                 DialoguePolicy.attitudeQuestion(speaker),
                                 ctx)
@@ -125,6 +139,21 @@ public class PolicyService {
                 score,
                 rd.attitude,
                 DialoguePolicy.debug(rd, g, f, material));
+    }
+
+    /** READ_BUDGET 안에 끝나지 않으면 예외 (부르는 쪽이 fail-open). 늦은 호출은 버리지 않고 끝까지 돌아 사용량에 남는다 */
+    private Map<String, Decider.Decision> decide(String view, Map<String, Decider.Question> questions, LlmContext ctx) {
+        try {
+            return CompletableFuture.supplyAsync(() -> decider.decide(view, questions, ctx), READ_THREADS)
+                    .get(READ_BUDGET.toMillis(), TimeUnit.MILLISECONDS);
+        } catch (TimeoutException e) {
+            throw new IllegalStateException("정책 읽기가 " + READ_BUDGET.toMillis() + "ms를 넘음");
+        } catch (ExecutionException e) {
+            throw e.getCause() instanceof RuntimeException r ? r : new IllegalStateException(e.getCause());
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(e);
+        }
     }
 
     /** 답장이 저장된 뒤: 상태를 적는다. scored = 이번 턴 점수가 실제로 들어갔나 (대체 대사 턴은 false → 태도를 적지 않는다, ADR 0058) */

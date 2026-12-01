@@ -2,11 +2,9 @@ package com.capsule.dialogue.config;
 
 import com.capsule.content.api.CharacterQuery;
 import com.capsule.content.api.ContentTypes.CharacterInfo;
-import com.capsule.dialogue.config.DialogueProperties.ScoreRule;
 import com.capsule.dialogue.dto.CharacterContent;
 import com.capsule.dialogue.dto.CharacterContent.Line;
 import com.capsule.dialogue.repository.CharacterContentRepository;
-import com.capsule.relation.api.RelationTypes.SignalType;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
@@ -47,7 +45,7 @@ public class CharacterContentSeeder implements ApplicationRunner {
     private static final Logger log = LoggerFactory.getLogger(CharacterContentSeeder.class);
     private static final JsonMapper JSON = JsonMapper.builder()
             .disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
-            .disable(DeserializationFeature.FAIL_ON_NULL_FOR_PRIMITIVES) // 점수표에서 빠진 칸은 0 · false
+            .disable(DeserializationFeature.FAIL_ON_NULL_FOR_PRIMITIVES) // 빠진 숫자 칸은 0
             .build();
 
     /** profile.yml 모양 */
@@ -60,8 +58,6 @@ public class CharacterContentSeeder implements ApplicationRunner {
             Map<String, String> expressionGuide,
             String bible,
             String rules,
-            Map<SignalType, ScoreRule> scores,
-            Map<String, String> habits,
             Map<String, List<LineFile>> lines,
             List<CharacterContent.Lore> lore,
             List<CharacterContent.Episode> episodes,
@@ -249,8 +245,6 @@ public class CharacterContentSeeder implements ApplicationRunner {
                 p.expressions(),
                 p.expressionGuide() == null ? Map.of() : p.expressionGuide(),
                 lines,
-                p.scores() == null ? Map.of() : p.scores(),
-                p.habits() == null ? Map.of() : p.habits(),
                 p.lore(),
                 p.episodes(),
                 p.voice(),

@@ -82,22 +82,6 @@ public record LlmContext(
                 source, traceId, userId, sessionId, ids, provider, model, temperature, maxTokens, deadline, chatModel);
     }
 
-    /** 마감만 바꾼 사본 (null이면 마감 없음: 부르는 쪽이 따로 기다리는 한도를 둘 때) */
-    public LlmContext withDeadline(Instant d) {
-        return new LlmContext(
-                source,
-                traceId,
-                userId,
-                sessionId,
-                promptVersionIds,
-                provider,
-                model,
-                temperature,
-                maxTokens,
-                d,
-                chatModel);
-    }
-
     /** 답장 모델만 바꾼 사본 (고급 모드). 비어 있으면 그대로 */
     public LlmContext withChatModel(String m) {
         if (m == null || m.isBlank()) return this;
