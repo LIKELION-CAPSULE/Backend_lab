@@ -1064,7 +1064,8 @@ class DialogueTest {
                 .andExpect(jsonPath("$.data.messages.length()").value(1))
                 .andExpect(jsonPath("$.data.messages[0].sender").value("MATE")); // 답장은 남음
         // 지우지 않고 가림: 다음 답장의 이전 대화 · 흐름 카드는 가린 줄을 뺀다 (promptLines, 신고 41과 같은 길)
-        assertThat(jdbc.queryForObject("SELECT hidden_at IS NOT NULL FROM chat_messages WHERE id = ?", Boolean.class, said))
+        assertThat(jdbc.queryForObject(
+                        "SELECT hidden_at IS NOT NULL FROM chat_messages WHERE id = ?", Boolean.class, said))
                 .isTrue();
     }
 

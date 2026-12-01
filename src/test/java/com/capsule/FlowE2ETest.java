@@ -214,7 +214,10 @@ class FlowE2ETest {
         MvcResult older = call(get("/api/mates/1/messages?size=1&cursor=" + cursor), token, null, 200);
         assertThat((String) JsonPath.read(body(older), "$.data.messages[0].content"))
                 .isEqualTo("너 설명 진짜 멋있다");
-        assertThat((Object) JsonPath.read(body(older), "$.data.nextCursor")).isNull();
+        // 메이트가 먼저 한 말(첫마디 · 복귀 반응)도 32에 trigger와 나온다 (2026-12-01)
+        MvcResult all = call(get("/api/mates/1/messages?size=50"), token, null, 200);
+        List<String> triggers = JsonPath.read(body(all), "$.data.messages[*].trigger");
+        assertThat(triggers).contains("GREETING", "RETURN");
         call(get("/api/mates/1/messages?size=51"), token, null, 400);
         call(get("/api/mates/999/messages"), token, null, 404);
         // 흐름 카드에 들어간 줄: 사용자 말 · 답장 + 16 첫마디 1줄 + 19 반응 대사 2줄 (첫마디 · 반응도 대화에 남는다, ADR 0047 · 0053)
