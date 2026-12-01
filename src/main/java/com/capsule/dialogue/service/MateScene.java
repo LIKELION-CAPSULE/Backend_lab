@@ -519,7 +519,8 @@ public final class MateScene {
     /** 사실 줄 머리 (품질 측정 materials가 소재를 세는 데 쓴다) */
     static final String OWN = "네 쪽 얘기: ";
 
-    static final String DOING = "지금 너는 ";
+    /** 지금 메이트 쪽에서 일어나는 일. 소재는 행동("의자를 올린다") · 사건("창틀에 축구공이 또 맞았다")이 섞여 "지금 너는 " + 사건은 문장이 깨졌다 */
+    static final String DOING = "지금 네 쪽: ";
 
     /**
      * 품질 테스트용: card가 이번 턴에 넣은 소재 이름. 설정 카드는 "설정: 제목", 꺼낸 소재는 "소재: 글",

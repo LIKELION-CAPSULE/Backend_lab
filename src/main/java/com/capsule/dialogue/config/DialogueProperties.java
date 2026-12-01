@@ -43,15 +43,4 @@ public record DialogueProperties(
         int historyLines,
         int signalContextLines,
         Duration contentCacheTtl,
-        int contentMaxCursors) {
-
-    /**
-     * 캐릭터 설정의 옛 점수표 칸(CharacterContent.scores · character_scores)의 행 모양. 점수를 매기는 코드는 없다 (ADR 0051)
-     *
-     * @param points 더할 점수 (lossPercent가 있으면 최소 감점)
-     * @param lossPercent 0보다 크면 지금 값의 이 %를 깎는다
-     * @param oncePerSession 세션당 1번만 점수
-     * @param repeatPoints 같은 세션에서 또 나오면 이 점수 (null이면 points)
-     */
-    public record ScoreRule(int points, int lossPercent, boolean oncePerSession, Integer repeatPoints) {}
-}
+        int contentMaxCursors) {}

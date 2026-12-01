@@ -73,10 +73,9 @@ class SceneChatPipelineTest {
     }
 
     @Test
-    void expressionChoicesFollowTheListWithTheGuide() {
-        // 실험실 메모(expressionGuide): 표정 목록 순서 그대로, 실험실 저장 사본에도 남는다
-        assertThat(CHAERIN.expressionChoices().keySet()).containsExactlyElementsOf(CHAERIN.expressions());
-        assertThat(CHAERIN.expressionChoices().get("수줍음")).contains("칭찬");
+    void expressionGuideSurvivesTheLabCopy() {
+        // 실험실 메모(expressionGuide): 답 형식에는 이름만 나가지만(ADR 0053) 실험실 저장 사본에도 남는다
+        assertThat(CHAERIN.expressionGuide().get("수줍음")).contains("칭찬");
         assertThat(CHAERIN.withVersion(1).expressionGuide()).isEqualTo(CHAERIN.expressionGuide());
     }
 }

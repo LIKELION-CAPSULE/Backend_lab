@@ -29,10 +29,6 @@ public final class Llm {
 
     public record Usage(int input, int cacheWrite, int cacheRead, int output) {
         public static final Usage ZERO = new Usage(0, 0, 0, 0);
-
-        public int promptTotal() {
-            return input + cacheWrite + cacheRead;
-        }
     }
 
     public record Result(

@@ -280,8 +280,6 @@ class CharacterContentTest {
                 c.expressions(),
                 c.expressionGuide(),
                 c.lines(),
-                c.scores(),
-                c.habits(),
                 c.lore(),
                 c.episodes(),
                 c.voice(),

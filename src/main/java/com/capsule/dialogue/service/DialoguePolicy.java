@@ -238,7 +238,9 @@ public final class DialoguePolicy {
     /** 결정 모델에 보낼 객관식 (열린 질문이 있으면 여섯, 없으면 다섯. 태도 문항은 호감도, ADR 0058) */
     public static Map<String, Decider.Question> questions(PolicyState st, String speaker) {
         Map<String, Decider.Question> q = new LinkedHashMap<>();
-        q.put("move", new Decider.Question("방금 상대 말에 " + speaker + "가 이번에 할 행동", MOVE_CRITERIA));
+        q.put(
+                "move",
+                new Decider.Question("방금 상대 말에 " + PromptVars.josa(speaker, "이", "가") + " 이번에 할 행동", MOVE_CRITERIA));
         q.put("topic_status", new Decider.Question("지금 화제는", TOPIC_CRITERIA));
         q.put("user_act", new Decider.Question("방금 상대는", ACT_CRITERIA));
         q.put("user_mood", new Decider.Question("상대 지금 기분은", MOOD_CRITERIA));
@@ -247,7 +249,8 @@ public final class DialoguePolicy {
             q.put(
                     "pending",
                     new Decider.Question(
-                            speaker + "가 마지막에 물은 '" + st.lastQuestion().text() + "'에 상대가",
+                            PromptVars.josa(speaker, "이", "가") + " 마지막에 물은 '"
+                                    + st.lastQuestion().text() + "'에 상대가",
                             ordered("answered", "답했다", "deflected", "웃음이나 딴말로 넘겼다", "none", "아직 어느 쪽도 아니다")));
         return q;
     }
@@ -491,7 +494,7 @@ public final class DialoguePolicy {
                     ep.topics().stream().filter(t -> !st.used.contains(t)).toList();
             if (!pool.isEmpty()) {
                 ambient = pool.get(st.turns % pool.size());
-                rows.add("지금 너는 " + ambient);
+                rows.add(MateScene.DOING + ambient);
             }
         }
         return new Facts(rows, ambient);
@@ -697,7 +700,7 @@ public final class DialoguePolicy {
             st.staleTurn = st.turns;
             st.lastQuestion = new PolicyState.Question(st.lastQuestion.text(), "deflected");
         }
-        if (material != null) rows.add("지금 너는 " + material);
+        if (material != null) rows.add(MateScene.DOING + material);
         PolicyState.Thread th = threadOpen(st);
         if (th != null) rows.add("상대가 아까 꺼낸 얘기: '" + th.text() + "'");
         return rows;

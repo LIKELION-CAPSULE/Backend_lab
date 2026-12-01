@@ -543,7 +543,7 @@ class DialogueTest {
                 .singleElement()
                 .satisfies(row -> {
                     assertThat(row.get("content")).isEqualTo("왔냐. 늦었잖아. 빨리 앉기나 해.");
-                    assertThat(row.get("aside")).isEqualTo("상황: 사용자와 영상통화가 막 연결됐다");
+                    assertThat(row.get("aside")).isEqualTo("상황: 상대와 영상통화가 막 연결됐다");
                 });
         mvc.perform(get("/api/mates/" + CHARACTER_ID + "/messages")
                         .with(jwt().jwt(j -> j.subject(String.valueOf(userId)))))
@@ -575,7 +575,7 @@ class DialogueTest {
                         argThat((List<Llm.ChatTurn> turns) -> turns.get(0)
                                         .text()
                                         .equals(com.capsule.dialogue.service.PromptVars.SITUATION_PREFIX
-                                                + "사용자와 영상통화가 막 연결됐다)")
+                                                + "상대와 영상통화가 막 연결됐다)")
                                 && turns.get(1).role().equals("assistant")
                                 && turns.get(1).text().equals("왔냐. 늦었잖아. 빨리 앉기나 해.")),
                         any(),

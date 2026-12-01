@@ -1,13 +1,11 @@
 package com.capsule.dialogue.dto;
 
-import com.capsule.dialogue.config.DialogueProperties.ScoreRule;
-import com.capsule.relation.api.RelationTypes.SignalType;
 import java.util.List;
 import java.util.Map;
 
 /**
  * 캐릭터 한 명의 대사 설정 전체 (DB: character_profiles · character_*, ADR 0022 결정 15).
- * 답장 · 상태 반응(결정 19) · 상황 대사 · 점수표가 이것만 보고 돈다: 캐릭터를 더해도 코드는 바뀌지 않는다.
+ * 답장 · 상태 반응(결정 19) · 상황 대사가 이것만 보고 돈다: 캐릭터를 더해도 코드는 바뀌지 않는다.
  * 실험실 API가 이 모양 그대로 JSON으로 읽고 쓴다.
  *
  * @param version 불러온 profile.yml의 version. 파일 쪽이 더 높으면 앱 시작 때 다시 불러온다 (실험실 저장은 바꾸지 않음)
@@ -30,8 +28,6 @@ public record CharacterContent(
         List<String> expressions,
         Map<String, String> expressionGuide,
         List<Line> lines,
-        Map<SignalType, ScoreRule> scores,
-        Map<String, String> habits,
         List<Lore> lore,
         List<Episode> episodes,
         Voice voice,
@@ -69,8 +65,6 @@ public record CharacterContent(
             List<String> expressions,
             Map<String, String> expressionGuide,
             List<Line> lines,
-            Map<SignalType, ScoreRule> scores,
-            Map<String, String> habits,
             List<Lore> lore,
             List<Episode> episodes,
             Voice voice) {
@@ -85,8 +79,6 @@ public record CharacterContent(
                 expressions,
                 expressionGuide,
                 lines,
-                scores,
-                habits,
                 lore,
                 episodes,
                 voice,
@@ -105,8 +97,6 @@ public record CharacterContent(
             List<String> expressions,
             Map<String, String> expressionGuide,
             List<Line> lines,
-            Map<SignalType, ScoreRule> scores,
-            Map<String, String> habits,
             List<Lore> lore,
             List<Episode> episodes) {
         this(
@@ -120,8 +110,6 @@ public record CharacterContent(
                 expressions,
                 expressionGuide,
                 lines,
-                scores,
-                habits,
                 lore,
                 episodes,
                 Voice.NONE);
@@ -189,8 +177,6 @@ public record CharacterContent(
             List<String> expressions,
             Map<String, String> expressionGuide,
             List<Line> lines,
-            Map<SignalType, ScoreRule> scores,
-            Map<String, String> habits,
             List<Lore> lore) {
         this(
                 characterId,
@@ -203,8 +189,6 @@ public record CharacterContent(
                 expressions,
                 expressionGuide,
                 lines,
-                scores,
-                habits,
                 lore,
                 List.of());
     }
@@ -287,11 +271,6 @@ public record CharacterContent(
         return episodes.stream().filter(e -> e.code().equals(episodeCode)).findFirst();
     }
 
-    /** 그 에피소드의 화면 배경 code (ADR 0041). 없는 코드거나 배경이 안 붙었으면 null */
-    public String backgroundOf(String episodeCode) {
-        return episodeOf(episodeCode).map(Episode::background).orElse(null);
-    }
-
     /** 그 에피소드를 지금 장면으로 둔 사본. 코드가 null이거나 없는 값이면 그대로 */
     public CharacterContent at(String episodeCode) {
         List<Episode> order = new java.util.ArrayList<>(episodes);
@@ -300,8 +279,6 @@ public record CharacterContent(
     }
 
     public static final String MINOR = "MINOR";
-    public static final String NO_OPENING = "NO_OPENING";
-    public static final String ONCE_PER_SESSION = "ONCE_PER_SESSION";
 
     /** 에피소드만 바꾼 사본 */
     public CharacterContent withEpisodes(List<Episode> e) {
@@ -325,8 +302,6 @@ public record CharacterContent(
                 expressions,
                 expressionGuide,
                 lines,
-                scores,
-                habits,
                 lore,
                 order,
                 voice,
@@ -411,12 +386,5 @@ public record CharacterContent(
                 .filter(l -> l.situation().equals(situation) && l.minStage() == best)
                 .sorted(java.util.Comparator.comparingInt(Line::sort))
                 .toList();
-    }
-
-    /** 답 형식의 표정 보기: 표정 목록 순서대로 이름 → 언제 쓰는지 (설명이 없으면 이름) */
-    public Map<String, String> expressionChoices() {
-        Map<String, String> choices = new java.util.LinkedHashMap<>();
-        for (String e : expressions) choices.put(e, expressionGuide.getOrDefault(e, e));
-        return choices;
     }
 }

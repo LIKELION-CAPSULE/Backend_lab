@@ -54,7 +54,7 @@ public class MemoryKeeper {
     private static final Pattern PRIVATE = Pattern.compile("(\\d{2,4}-\\d{3,4}-\\d{4}|\\d{6}-?\\d{7}|\\d{10,})");
 
     private static final String WRITE_SYSTEM = """
-            너는 캐릭터 {name}가 사용자에 대해 기억할 것을 적는다. 오늘은 {today}다.
+            너는 캐릭터 {name이/가} 사용자에 대해 기억할 것을 적는다. 오늘은 {today}다.
             - <사용자의 말>에 나온 사실만 쓴다. 추측하지 않는다.
             - content: 40자 이내 한 줄. 주어는 '사용자'. 날짜가 나오면 날짜를 넣는다 ("다음 주"는 날짜로 바꾼다).
             - <고칠 기억>이 있으면 그 내용에 새 내용을 합쳐 다시 쓴다.
@@ -87,7 +87,7 @@ public class MemoryKeeper {
     }
 
     private static final String REFLECT_SYSTEM = """
-            너는 캐릭터 {name}다. 이번 대화에서 {nickname}에 대해 새로 알게 된 것들을 보고, 이 사람이 어떤 사람인지 한 줄로 적는다.
+            너는 캐릭터 {name이다}. 이번 대화에서 {nickname}에 대해 새로 알게 된 것들을 보고, 이 사람이 어떤 사람인지 한 줄로 적는다.
             적힌 것에서만 끌어내고 추측하지 않는다. 40자 이내, 주어는 '사용자'. JSON 한 줄: {"content": "…"}""";
 
     /** 회고 행의 표식 (keywords 칸). PROFILE은 늘 카드에 들어가고 키워드로 찾지 않으니 여기에 둔다 */
@@ -104,8 +104,9 @@ public class MemoryKeeper {
                     .filter(m -> !m.getCreatedAt().isBefore(since) && !REFLECTION.equals(m.getKeywords()))
                     .toList();
             if (fresh.size() < 2) return;
-            String system =
-                    REFLECT_SYSTEM.replace("{name}", character.name()).replace("{nickname}", PromptVars.name(nickname));
+            String system = REFLECT_SYSTEM
+                    .replace("{name이다}", PromptVars.josa(character.name(), "이다", "다"))
+                    .replace("{nickname}", PromptVars.name(nickname));
             String input = "<새로 알게 된 것>\n- "
                     + fresh.stream()
                             .map(CharacterMemory::getContent)
@@ -240,7 +241,9 @@ public class MemoryKeeper {
 
     private Written write(
             CharacterInfo character, String current, List<ChatLine> recent, String userMessage, LlmContext ctx) {
-        String system = WRITE_SYSTEM.replace("{name}", character.name()).replace("{today}", today().toString());
+        String system = WRITE_SYSTEM
+                .replace("{name이/가}", PromptVars.josa(character.name(), "이", "가"))
+                .replace("{today}", today().toString());
         String input = (current == null ? "" : "<고칠 기억>\n" + current + "\n</고칠 기억>\n\n")
                 + "<앞 대화>\n" + PromptVars.orNone(PromptVars.transcript(recent, character.name()), "없음")
                 + "\n</앞 대화>\n\n<사용자의 말>\n" + userMessage + "\n</사용자의 말>";

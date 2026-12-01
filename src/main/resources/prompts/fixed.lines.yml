@@ -5,33 +5,33 @@
 #   byLevel = 친밀도 단계 N 이상에서 쓰는 대사. 현재 단계 이하 중 가장 높은 칸, 없으면 lines
 reactions:
   GREETING:
-    situation: "사용자와 영상통화가 막 연결됐다"
+    situation: "상대와 영상통화가 막 연결됐다" # situation은 모델이 보는 글: 다른 프롬프트처럼 '사용자' 대신 '상대' (ADR 0053)
     emotion: HAPPY
     lines: ["왔구나. 안녕.", "어, 왔네."]
     byLevel:
       2: ["왔다! 오늘은 뭐 했어?", "기다리고 있었어."]
       3: ["늦었잖아~ 기다렸어.", "오늘도 왔네. 역시 내 짝꿍."]
   AWAY:
-    situation: "사용자가 방금 자리에서 일어나 나갔다 (아직 안 돌아옴)"
+    situation: "상대가 방금 자리에서 일어나 나갔다 (아직 안 돌아옴)"
     emotion: SAD
     lines: ["잠깐 자리 비운 거야?", "어… 어디 갔어?"]
     byLevel:
       2: ["어디 가? 금방 와야 해.", "잠깐 쉬는 거지?"]
       3: ["또 도망가는 거야~?", "빨리 와. 혼자 있으면 심심하단 말이야."]
   AWAY_2:
-    situation: "사용자가 1분째 돌아오지 않았다"
+    situation: "상대가 1분째 돌아오지 않았다"
     emotion: SAD
     lines: ["아직이야? 기다리고 있을게.", "언제 와?"]
     byLevel:
       3: ["1분이나 지났어. 나 삐질 거야?", "어디서 뭐 해~ 빨리 와."]
   AWAY_3:
-    situation: "사용자가 5분째 돌아오지 않았다"
+    situation: "상대가 5분째 돌아오지 않았다"
     emotion: SAD
     lines: ["많이 바쁜가 보네. 오면 얘기해.", "…계속 기다리는 중."]
     byLevel:
       3: ["진짜 서운해지려고 해…", "나 혼자 두고 어디 간 거야."]
   RETURN:
-    situation: "자리를 비웠던 사용자가 돌아왔다"
+    situation: "자리를 비웠던 상대가 돌아왔다"
     emotion: HAPPY
     lines: ["왔네.", "돌아왔구나."]
     byLevel:

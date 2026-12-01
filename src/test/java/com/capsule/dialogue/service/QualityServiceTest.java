@@ -69,8 +69,6 @@ class QualityServiceTest {
                 CHAERIN.expressions(),
                 CHAERIN.expressionGuide(),
                 CHAERIN.lines(),
-                CHAERIN.scores(),
-                CHAERIN.habits(),
                 CHAERIN.lore(),
                 two);
         assertThat(c.at("EP02").episode().code()).isEqualTo("EP02");

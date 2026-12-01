@@ -1,17 +1,14 @@
 package com.capsule.dialogue.repository;
 
 import com.capsule.dialogue.client.LlmJson;
-import com.capsule.dialogue.config.DialogueProperties.ScoreRule;
 import com.capsule.dialogue.dto.CharacterContent;
 import com.capsule.dialogue.dto.CharacterContent.Line;
 import com.capsule.dialogue.dto.CharacterContent.Lore;
-import com.capsule.relation.api.RelationTypes.SignalType;
 import java.sql.Array;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
 import java.util.Arrays;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -123,24 +120,8 @@ public class CharacterContentRepository {
                         rs.getString("text"),
                         rs.getString("expression")))
                 .list();
-        Map<SignalType, ScoreRule> scores = new LinkedHashMap<>();
-        jdbc.sql("""
-                        SELECT signal, points, loss_percent, once_per_session, repeat_points
-                        FROM character_scores WHERE character_id = ?""").param(characterId).query(rs -> {
-            scores.put(
-                    SignalType.valueOf(rs.getString("signal")),
-                    new ScoreRule(
-                            rs.getInt("points"),
-                            rs.getInt("loss_percent"),
-                            rs.getBoolean("once_per_session"),
-                            rs.getObject("repeat_points", Integer.class)));
-        });
-        Map<String, String> habits = new LinkedHashMap<>();
-        jdbc.sql("SELECT phrase, rule FROM character_habits WHERE character_id = ? ORDER BY id")
-                .param(characterId)
-                .query(rs -> {
-                    habits.put(rs.getString("phrase"), rs.getString("rule"));
-                });
+        // 옛 점수표(character_scores) · 말버릇(character_habits)은 읽지 않는다: 호감도는 DialoguePolicy.POINTS(ADR 0058),
+        // 말버릇 칸은 v20에서 지움. 테이블을 지우는 마이그레이션은 따로 (profile 행을 다시 쓰면 CASCADE로 비워진다)
         return Optional.of(new CharacterContent(
                 characterId,
                 p.code(),
@@ -152,8 +133,6 @@ public class CharacterContentRepository {
                 p.expressions(),
                 LlmJson.JSON.readValue(p.guide(), STRING_MAP),
                 lines,
-                scores,
-                habits,
                 LlmJson.JSON.readValue(p.lore(), LORE),
                 LlmJson.JSON.readValue(p.episodes(), EPISODES),
                 LlmJson.JSON.readValue(p.voice(), CharacterContent.Voice.class),
@@ -207,18 +186,6 @@ public class CharacterContentRepository {
                     .params(id, l.situation(), Math.max(1, l.minStage()), l.sort(), l.text(), l.expression())
                     .update();
         }
-        c.scores()
-                .forEach((signal, r) -> jdbc.sql("""
-                        INSERT INTO character_scores
-                            (character_id, signal, points, loss_percent, once_per_session, repeat_points)
-                        VALUES (?, ?, ?, ?, ?, ?)""")
-                        .params(id, signal.name(), r.points(), r.lossPercent(), r.oncePerSession(), r.repeatPoints())
-                        .update());
-        c.habits()
-                .forEach((phrase, rule) -> jdbc.sql(
-                                "INSERT INTO character_habits (character_id, phrase, rule) VALUES (?, ?, ?)")
-                        .params(id, phrase, rule)
-                        .update());
     }
 
     private static List<String> strings(ResultSet rs, String column) throws SQLException {

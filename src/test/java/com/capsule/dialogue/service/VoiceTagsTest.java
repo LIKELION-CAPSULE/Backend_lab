@@ -28,8 +28,6 @@ class VoiceTagsTest {
                 List.of("기쁨"),
                 Map.of(),
                 List.of(),
-                Map.of(),
-                Map.of(),
                 List.of(),
                 List.of(),
                 voice);
