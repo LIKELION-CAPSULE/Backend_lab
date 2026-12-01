@@ -13,6 +13,7 @@ capsule:
       enabled: true
   dialogue:
     memory-async: false # 기억 정리를 답장 요청 안에서 바로 돌려 테스트가 결과를 본다
+    reply-retry: false # 가짜 답은 늘 같은 글이라 후보 검사에 늘 걸린다 (CHAT 호출 수를 세는 테스트가 깨짐)
   fake-integrations: true
   beta:
     max-users: 1000000 # 테스트는 컨테이너 하나에 가입자가 계속 쌓여서 정원에 걸리지 않게. 정원 테스트는 따로 낮춘다
