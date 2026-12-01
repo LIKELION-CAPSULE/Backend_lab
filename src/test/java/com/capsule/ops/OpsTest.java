@@ -46,6 +46,9 @@ class OpsTest {
     StringRedisTemplate redis;
 
     @Autowired
+    com.capsule.ops.service.OpsSignals signals;
+
+    @Autowired
     org.springframework.transaction.support.TransactionTemplate transactions;
 
     @BeforeEach
@@ -81,6 +84,23 @@ class OpsTest {
 
         assertThat(jdbc.queryForList("SELECT target FROM ops_outbox WHERE sink = 'SLACK' ORDER BY id", String.class))
                 .containsExactly("alerts", "voices");
+    }
+
+    @Test
+    void ratedSignalsAlertOnlyAboveTheirShare() {
+        // analytics.md: 대체 대사는 10번 이상이면서 답장의 10%, 5xx는 20번 이상이면서 요청의 2%
+        for (int i = 0; i < 200; i++) events.publishEvent(answered(false, 0));
+        for (int i = 0; i < 12; i++) events.publishEvent(answered(true, 0)); // 12 / 212 ≈ 6%
+        for (int i = 0; i < 2000; i++) signals.total("requests");
+        for (int i = 0; i < 25; i++) signals.count("server-error"); // 25 / 2000 ≈ 1%
+        assertThat(slackTargets()).isEmpty();
+
+        for (int i = 0; i < 20; i++) signals.count("server-error"); // 45 / 2000 > 2%
+        assertThat(slackTargets()).containsExactly("alerts");
+    }
+
+    List<String> slackTargets() {
+        return jdbc.queryForList("SELECT target FROM ops_outbox WHERE sink = 'SLACK' ORDER BY id", String.class);
     }
 
     @Test
