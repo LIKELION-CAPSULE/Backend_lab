@@ -1441,6 +1441,8 @@ H02에서 아바타를 저장하면 `onboardingRequired`가 false가 되고 H03 
 | tapCount | Integer | 이번 연결에서 쓰다듬은 횟수 (21 · 22로 받은 누적값 중 가장 큰 값, 없으면 0. 2026-12-01) |
 | firstMeet | Boolean | 이 연결이 이 메이트와의 첫 연결이면 true (16 `firstMeet`과 같은 기준: 이보다 앞선 연결 중 취소(`CANCELLED`)가 아닌 게 없음). 취소한 연결이면 false. 첫 만남에는 1단계 에피소드(EP.01, 50 `unlockStage` 1)가 열리므로 「새 세계관이 열렸어요」를 보여 줄 수 있다 (2026-12-01) |
 | mate | Object | `id`, `name`, `illustrationUrl`(전신), `myRole` |
+| episode | String | 이 연결의 장면(에피소드) 코드(`EP02`). 16 · 17 `episode`와 같은 값(연결을 시작할 때 고정한 장면). 에피소드가 없는 메이트, 장면을 고정하기 전에 시작한 연결이면 null (2026-12-01) |
+| outfit | Object | 이 연결의 의상 `code` · `name` · `imageUrl`. 16 · 17 `outfit`과 같은 모양 · 같은 기준(그 장면의 의상). 의상이 없는 메이트 · 장면이거나 `episode`가 null이면 null (2026-12-01) |
 | relation | Object | 친밀도 (5단계 · 2026-11-23): `stageBefore` · `stageAfter`(1~5) · `stageName`(끝난 뒤 단계 이름, 메이트마다 다름) · `stageUp` · `creditedSeconds`(이번에 인정된 시간) · `nextStageSeconds`(다음 단계까지 남은 인정 시간, 5단계면 null) · `stageProgress`(지금 단계 안에서 얼마나 왔는지 0~100, 5단계면 100. SCR-21 친밀도 막대, 2026-11-24 (화면 대조)) · `unlocked[]`(이번에 열린 것 `type`(EXPRESSION · VOICE_LINE) · `title` · `unlockStage` · `expressionName` · `assetUrl`). 이번 연결로 열린 에피소드(세계관): `firstMeet`이면 `unlockStage` 1인 것, `stageUp`이면 `stageBefore` < `unlockStage` ≤ `stageAfter`인 것 (50 `episodes[]`의 `unlockStage`, 2026-12-01) |
 | referralReward | Object | 이 연결로 초대 보상(받은 사람 몫)을 받았으면 `{ "amount": 1000 }`, 아니면 null (8단계 · 2026-11-23) |
 | betaFeedbackAvailable | Boolean | 오늘(0시 기준) 베타 평가(42 `RATING`)를 아직 안 했으면 true → 연결 기록 위에 평가 카드 (SCR-55, 2026-11-23) |
@@ -1463,6 +1465,8 @@ H02에서 아바타를 저장하면 `onboardingRequired`가 false가 되고 H03 
 
 > 2026-11-23 (12/1 베타 8단계): `referralReward` 추가 — 이 연결로 초대 보상을 받았으면 `{ "amount": 1000 }`, 아니면 null (다시 읽어도 같은 값)
 
+> 2026-12-01 (프론트 요청): `episode` · `outfit` 추가. 기록 화면에서도 통화 때 입은 의상으로 보이게 (전엔 없어서 늘 기본 의상). 23도 같은 값
+
 #### 친밀도 규칙 (PRD 8장, 숫자는 추천값)
 
 - 인정 시간 = min(이번 `connectedSeconds`, 오늘(0시 기준) 남은 인정 한도). 하루 한도 2시간(7200초). 카메라를 꺼도 연결해 있는 동안 오른다
@@ -1477,7 +1481,7 @@ H02에서 아바타를 저장하면 `onboardingRequired`가 false가 되고 H03 
 json
 
 ```json
-{  "connectionId": 512,  "startedAt": "2026-11-07T05:00:02Z", "endedAt": "2026-11-07T06:05:10Z", "endType": "NORMAL",  "connectedSeconds": 3300, "presentSeconds": 2880, "awaySeconds": 300, "messageCount": 18,  "returnCount": 2,  "tapCount": 12,  "firstMeet": false,  "mate": { "id": 1, "name": "채린", "illustrationUrl": "https://cdn.../chaerin/full.png", "myRole": "같은 반 친구" },  "relation": { "stageBefore": 2, "stageAfter": 3, "stageName": "친구", "stageUp": true, "creditedSeconds": 3300, "nextStageSeconds": 36000, "unlocked": [ { "type": "EXPRESSION", "title": "수줍은 웃음", "unlockStage": 3, "expressionName": "shy", "assetUrl": null } ] },  "closingLine": "내일도 늦으면 딸기우유 쏘는 거다. …조심히 가.",  "closingLineAudioUrl": "https://cdn.../voice/closing/chaerin/01.mp3",  "referralReward": null}
+{  "connectionId": 512,  "startedAt": "2026-11-07T05:00:02Z", "endedAt": "2026-11-07T06:05:10Z", "endType": "NORMAL",  "connectedSeconds": 3300, "presentSeconds": 2880, "awaySeconds": 300, "messageCount": 18,  "returnCount": 2,  "tapCount": 12,  "firstMeet": false,  "mate": { "id": 1, "name": "채린", "illustrationUrl": "https://cdn.../chaerin/full.png", "myRole": "같은 반 친구" },  "episode": "EP02",  "outfit": { "code": "gym_uniform", "name": "체육복", "imageUrl": "https://cdn.../chaerin/outfit/v2/gym_uniform.webp" },  "relation": { "stageBefore": 2, "stageAfter": 3, "stageName": "친구", "stageUp": true, "creditedSeconds": 3300, "nextStageSeconds": 36000, "unlocked": [ { "type": "EXPRESSION", "title": "수줍은 웃음", "unlockStage": 3, "expressionName": "shy", "assetUrl": null } ] },  "closingLine": "내일도 늦으면 딸기우유 쏘는 거다. …조심히 가.",  "closingLineAudioUrl": "https://cdn.../voice/closing/chaerin/01.mp3",  "referralReward": null}
 ```
 
 > ✅ **200 OK** (이미 끝난 연결도 200 + 같은 결과)
