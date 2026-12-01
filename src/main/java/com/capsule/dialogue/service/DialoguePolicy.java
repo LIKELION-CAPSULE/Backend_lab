@@ -297,9 +297,10 @@ public final class DialoguePolicy {
         // 태도 (호감도, ADR 0058): 확신 0.6 미만은 버림(0점). 혐오 · 성적은 비율 감점이라 오탐이 비싸서 0.8 미만이면 무례로 (옛 규칙 그대로)
         Decider.Decision attitude = d.get("attitude");
         if (attitude != null && attitude.confidence() >= MIN_CONF && ATTITUDE_CRITERIA.containsKey(attitude.choice())) {
-            r.attitude = SignalType.HATE_OR_SEXUAL.name().equals(attitude.choice()) && attitude.confidence() < HATE_MIN_CONF
-                    ? SignalType.RUDE.name()
-                    : attitude.choice();
+            r.attitude =
+                    SignalType.HATE_OR_SEXUAL.name().equals(attitude.choice()) && attitude.confidence() < HATE_MIN_CONF
+                            ? SignalType.RUDE.name()
+                            : attitude.choice();
         } else if (attitude != null) dropped.add("attitude");
         Decider.Decision pending = d.get("pending");
         if (pending != null && pending.confidence() >= MIN_CONF) {

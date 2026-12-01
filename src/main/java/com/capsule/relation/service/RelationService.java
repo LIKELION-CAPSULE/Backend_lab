@@ -132,7 +132,8 @@ public class RelationService implements RelationQuery, RelationCommands {
             int creditedToday = relations.creditedOn(rel.getId(), day).orElse(0);
             boolean chatted = relations.chatTurnsOn(rel.getId(), day).orElse(0) > 0;
             // 대화 보너스 (ADR 0058): 그날 대화로 오른 호감도(relation_logs CHAT 합)
-            int gain = logs.chatGainSince(rel.getId(), day.atStartOfDay(ClockConfig.KST).toInstant());
+            int gain = logs.chatGainSince(
+                    rel.getId(), day.atStartOfDay(ClockConfig.KST).toInstant());
             int credited = IntimacyPolicy.credit(connectedSeconds, creditedToday, chatted, gain);
             int stageBefore = rel.getStage();
             int stageAfter = Math.max(stageBefore, IntimacyPolicy.stageOf(rel.getCreditedSeconds() + credited));
@@ -205,7 +206,8 @@ public class RelationService implements RelationQuery, RelationCommands {
         LocalDate day = IntimacyPolicy.dayOf(at);
         int creditedToday = relations.creditedOn(rel.getId(), day).orElse(0);
         boolean chatted = relations.chatTurnsOn(rel.getId(), day).orElse(0) > 0;
-        int gain = logs.chatGainSince(rel.getId(), day.atStartOfDay(ClockConfig.KST).toInstant());
+        int gain = logs.chatGainSince(
+                rel.getId(), day.atStartOfDay(ClockConfig.KST).toInstant());
         int credited = IntimacyPolicy.credit(connectedSeconds, creditedToday, chatted, gain);
         return Math.max(rel.getStage(), IntimacyPolicy.stageOf(rel.getCreditedSeconds() + credited));
     }
