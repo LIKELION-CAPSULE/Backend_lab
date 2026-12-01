@@ -18,6 +18,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.asyncDispatch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -217,7 +218,7 @@ class DialogueTest {
                 .andExpect(jsonPath("$.data.charged").value(20));
         verify(reactionQuery).pick(CHARACTER_ID, "HAPPY", null); // 명세 19: trigger가 아니라 감정으로 고름
         verifyNoInteractions(relationCommands); // 호감도는 18이 맡는다 (여기선 단계만 읽음)
-        // 반응 대사는 대화에 남는다 (ADR 0047): 다음 답장이 메이트가 방금 건 말을 안다. 대화방 기록(32)에는 안 나간다
+        // 반응 대사는 대화에 남는다 (ADR 0047): 다음 답장이 메이트가 방금 건 말을 안다. 대화방 기록(32)에도 trigger와 나온다 (2026-12-01)
         assertThat(jdbc.queryForObject(
                         "select count(*) from chat_messages where connection_id = ? and reaction = 'IDLE' and sender = 'CHARACTER'",
                         Integer.class,
@@ -226,7 +227,9 @@ class DialogueTest {
         mvc.perform(get("/api/mates/" + CHARACTER_ID + "/messages")
                         .with(jwt().jwt(j -> j.subject(String.valueOf(userId)))))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.messages.length()").value(0));
+                .andExpect(jsonPath("$.data.messages.length()").value(1))
+                .andExpect(jsonPath("$.data.messages[0].sender").value("MATE"))
+                .andExpect(jsonPath("$.data.messages[0].trigger").value("IDLE"));
     }
 
     @Test
@@ -443,7 +446,8 @@ class DialogueTest {
         mvc.perform(get("/api/mates/" + CHARACTER_ID + "/messages")
                         .with(jwt().jwt(j -> j.subject(String.valueOf(userId)))))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.messages.length()").value(0));
+                .andExpect(jsonPath("$.data.messages.length()").value(1))
+                .andExpect(jsonPath("$.data.messages[0].trigger").value("GREETING")); // 2026-12-01: 첫마디도 32에
         // 연결 중에 친밀도가 올라도 이어하기(17)에서 다시 부르면 같은 장면 (다음 연결부터 바뀜)
         when(relationQuery.stage(userId, CHARACTER_ID)).thenReturn(5);
         ConnectionOpeningHandler.Opening again = openingHandler.open(sessionId, userId, CHARACTER_ID);
@@ -1028,11 +1032,45 @@ class DialogueTest {
                 .andExpect(jsonPath("$.data.messages[1].sender").value("USER"))
                 .andExpect(jsonPath("$.data.messages[1].content").value("파이팅"))
                 .andExpect(jsonPath("$.data.messages[1].requestId").value(answered.toString()))
+                .andExpect(jsonPath("$.data.messages[1].trigger").value(nullValue()))
                 .andExpect(jsonPath("$.data.nextCursor").value(nullValue()));
         mvc.perform(get("/api/mates/{id}/messages", CHARACTER_ID)
                         .param("cursor", "abc")
                         .with(jwt().jwt(j -> j.subject(String.valueOf(userId)))))
                 .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void deleteHidesOneMessageFromRoomAndNextPrompt() throws Exception {
+        // 55 메시지 지우기 (2026-12-01): 그 한 줄만 가림. 32 · 다음 답장의 이전 대화에서 빠짐, 이미 지운 것도 204
+        UUID first = UUID.randomUUID();
+        send(first, "비밀 얘기").andExpect(status().isOk());
+        long said = jdbc.queryForObject(
+                "SELECT id FROM chat_messages WHERE request_id = ? AND sender = 'USER'", Long.class, first);
+        long other = jdbc.queryForObject(
+                "INSERT INTO users (nickname, email, password) VALUES ('남', ?, 'x') RETURNING id",
+                Long.class,
+                UUID.randomUUID() + "@dialogue.test");
+
+        deleteMessage(other, said).andExpect(status().isNotFound()); // 남의 대화방 메시지
+        mvc.perform(delete("/api/mates/{id}/messages/{m}", 999, said)
+                        .with(jwt().jwt(j -> j.subject(String.valueOf(userId)))))
+                .andExpect(status().isNotFound()); // 다른 메이트
+        deleteMessage(userId, said).andExpect(status().isNoContent());
+        deleteMessage(userId, said).andExpect(status().isNoContent()); // 다시 불러도 같음
+
+        mvc.perform(get("/api/mates/{id}/messages", CHARACTER_ID)
+                        .with(jwt().jwt(j -> j.subject(String.valueOf(userId)))))
+                .andExpect(jsonPath("$.data.messages.length()").value(1))
+                .andExpect(jsonPath("$.data.messages[0].sender").value("MATE")); // 답장은 남음
+        // 지우지 않고 가림: 다음 답장의 이전 대화 · 흐름 카드는 가린 줄을 뺀다 (promptLines, 신고 41과 같은 길)
+        assertThat(jdbc.queryForObject("SELECT hidden_at IS NOT NULL FROM chat_messages WHERE id = ?", Boolean.class, said))
+                .isTrue();
+    }
+
+    private ResultActions deleteMessage(long user, long messageId) throws Exception {
+        return mvc.perform(delete("/api/mates/{id}/messages/{m}", CHARACTER_ID, messageId)
+                .with(jwt().jwt(j -> j.subject(String.valueOf(user)))));
     }
 
     @Test

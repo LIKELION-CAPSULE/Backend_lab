@@ -11,6 +11,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -36,6 +37,13 @@ public class ChatRoomController {
             @RequestParam(required = false) String cursor,
             @RequestParam(required = false) Integer size) {
         return ApiResponse.ok(chatRoom.page(userId, mateId, cursor, size));
+    }
+
+    @Operation(summary = "55. 메시지 지우기", description = "채팅 패널에서 메시지 한 줄을 가린다. 이미 지운 것도 204 (명세: api.md 55)")
+    @DeleteMapping("/api/mates/{mateId}/messages/{messageId}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void delete(@LoginUser long userId, @PathVariable long mateId, @PathVariable long messageId) {
+        chatRoom.delete(userId, mateId, messageId);
     }
 
     @Operation(

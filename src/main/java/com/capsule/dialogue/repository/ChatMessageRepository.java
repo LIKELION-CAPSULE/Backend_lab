@@ -25,10 +25,11 @@ public interface ChatMessageRepository extends JpaRepository<ChatMessage, Long> 
 
     /**
      * 32 대화방 기록: 최신순, beforeId보다 오래된 것 (커서). 사용자 말은 답장이 있는 것만 (답장 만드는 중 · 처리 중 서버가 죽어 남은 말은 뺌).
-     * 신고로 가린 답장(hidden_at)은 뺀다 (41, 2026-11-23). 그 답장의 사용자 말은 남는다
+     * 가린 메시지(hidden_at: 41 신고 · 47 초기화 · 55 지우기)는 뺀다. 가린 답장의 사용자 말은 남는다.
+     * 메이트가 먼저 한 말(16 첫마디 · 19 반응 대사)도 나온다 (2026-12-01, 옛: 뺌)
      */
     @Query("select m from ChatMessage m where m.conversationId = :conversationId and m.id < :beforeId"
-            + " and m.hiddenAt is null and m.reaction is null" // 19 반응 대사는 대화방 기록(32)에 안 나간다 (ADR 0047)
+            + " and m.hiddenAt is null"
             + " and (m.sender = 'CHARACTER' or exists (select 1 from ChatMessage r where r.conversationId = m.conversationId"
             + " and r.requestId = m.requestId and r.sender = 'CHARACTER'))"
             + " order by m.id desc")
@@ -56,6 +57,9 @@ public interface ChatMessageRepository extends JpaRepository<ChatMessage, Long> 
     @Query("update ChatMessage m set m.hiddenAt = coalesce(m.hiddenAt, :at), m.recappedAt = coalesce(m.recappedAt, :at)"
             + " where m.conversationId = :conversationId")
     int hideAll(long conversationId, Instant at);
+
+    /** 55 메시지 지우기: 이 대화방의 그 메시지 (없거나 다른 대화방이면 빈 값) */
+    Optional<ChatMessage> findByIdAndConversationId(long id, long conversationId);
 
     /** 기억 정리(비동기)가 저장하기 직전: 이 사용자 말이 그사이 초기화(47)로 가려졌는지 */
     boolean existsByRequestIdAndSenderAndHiddenAtIsNotNull(UUID requestId, String sender);
