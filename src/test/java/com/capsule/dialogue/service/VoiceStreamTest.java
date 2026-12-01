@@ -95,7 +95,7 @@ class VoiceStreamTest {
 
             @Override
             public void speak(Speech speech, Consumer<byte[]> onChunk) {
-                if (++n == 2) throw new IllegalStateException("TTS 실패");
+                if (++n == 2 || n == 3) throw new IllegalStateException("TTS 실패"); // 둘째 조각: 다시 불러도 실패
                 onChunk.accept(new byte[] {1});
             }
         };
@@ -177,6 +177,44 @@ class VoiceStreamTest {
 
         assertThat(v.await(Duration.ofSeconds(5)).complete()).isTrue();
         assertThat(tts.asked).extracting(TtsClient.Speech::text).containsExactly("응, 알았어.", "내일 보자!");
+    }
+
+    @Test
+    void aPieceIsRetriedOnceBeforeGivingUp() {
+        // 일시 오류 한 번에 남은 조각이 전부 무음이 되지 않게: 같은 조각을 한 번 다시 부른다
+        EchoTts flaky = new EchoTts() {
+            int calls;
+
+            @Override
+            public void speak(Speech speech, Consumer<byte[]> onChunk) {
+                if (calls++ == 0) throw new IllegalStateException("429");
+                super.speak(speech, onChunk);
+            }
+        };
+        VoiceStream v = new VoiceStream(flaky, "coral", 1.0, null, 6, sent::add);
+        v.finish("하나. 둘.");
+
+        assertThat(v.await(Duration.ofSeconds(5))).isEqualTo(new VoiceStream.AudioEnd(2, true));
+    }
+
+    @Test
+    void aClosedStreamStopsReadingTheProvider() {
+        // 받는 쪽이 끊기면 공급자 응답을 끝까지 받지 않는다 (동시 요청 자리 · 비용)
+        int[] given = {0};
+        TtsClient chatty = new EchoTts() {
+            @Override
+            public void speak(Speech speech, Consumer<byte[]> onChunk) {
+                for (int i = 0; i < 10; i++) {
+                    given[0]++;
+                    onChunk.accept(new byte[] {1});
+                }
+            }
+        };
+        VoiceStream v = new VoiceStream(chatty, "coral", 1.0, null, 6, chunk -> false);
+        v.finish("하나.");
+
+        assertThat(v.await(Duration.ofSeconds(5)).complete()).isFalse();
+        assertThat(given[0]).isEqualTo(1);
     }
 
     static void sleep(long ms) {

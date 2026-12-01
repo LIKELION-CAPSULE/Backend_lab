@@ -230,14 +230,44 @@ public class VoiceStream {
             log.warn("음성 조각 표정 찾기 실패 ({}): {}", emotion, e.toString()); // 표정 없이 음성은 보낸다
         }
         ExpressionRef shown = face;
-        try {
-            tts.speak(new Speech(spoken, voice, speed, instructions, model, pieceTags), bytes -> send(bytes, shown));
-        } catch (RuntimeException e) {
-            synchronized (sendLock) {
-                failed = true;
-                closed = true;
+        boolean[] sentAny = {false};
+        Speech speech = new Speech(spoken, voice, speed, instructions, model, pieceTags);
+        for (int attempt = 1; ; attempt++) {
+            try {
+                tts.speak(speech, bytes -> {
+                    send(bytes, shown);
+                    sentAny[0] = true;
+                });
+                return;
+            } catch (Closed e) {
+                return; // 끊겼거나 기다림이 끝났다: 공급자 호출만 멈춘다 (실패 아님)
+            } catch (RuntimeException e) {
+                if (e.getCause() instanceof Closed) return; // HTTP 클라이언트가 감싸서 던진 경우
+                // 한 번은 다시 부른다 (일시 오류 · 429 한 번에 남은 조각이 전부 무음이 되지 않게). 이미 보낸 소리가 있으면 겹치니 안 함
+                if (attempt == 1 && !sentAny[0] && !isClosed()) {
+                    log.info("음성 조각 다시 시도 ({}): {}", tts.name(), e.toString());
+                    continue;
+                }
+                synchronized (sendLock) {
+                    failed = true;
+                    closed = true;
+                }
+                log.warn("음성 만들기 실패 ({}): {}", tts.name(), e.toString());
+                return;
             }
-            log.warn("음성 만들기 실패 ({}): {}", tts.name(), e.toString());
+        }
+    }
+
+    private boolean isClosed() {
+        synchronized (sendLock) {
+            return closed;
+        }
+    }
+
+    /** 스트림이 닫혀 더 받을 필요가 없다: 공급자 응답 읽기를 멈추려고 던진다 (실패 신호를 내지 않는다) */
+    public static final class Closed extends RuntimeException {
+        Closed() {
+            super("음성 스트림 닫힘", null, false, false);
         }
     }
 
@@ -245,12 +275,13 @@ public class VoiceStream {
         if (bytes.length == 0) return;
         String data = Base64.getEncoder().encodeToString(bytes);
         synchronized (sendLock) {
-            if (closed) return;
+            // 닫혔으면 남은 응답을 끝까지 받지 않는다: 동시 요청 자리(서버당 8)와 공급자 비용을 붙잡지 않게
+            if (closed) throw new Closed();
             if (!sink.test(new AudioChunk(seq, TtsClient.FORMAT, data, face))) {
                 // 받을 사람이 없다 (연결 끊김): 남은 음성은 만들지 않는다
                 closed = true;
                 failed = true;
-                return;
+                throw new Closed();
             }
             seq++;
         }

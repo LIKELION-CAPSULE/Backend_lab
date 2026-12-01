@@ -19,6 +19,8 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  * @param firstClauseMin 첫 조각을 쉼표에서도 자를 최소 글자 수 (첫 소리를 빨리 내려고)
  * @param waitAfterDone done을 보낸 뒤 남은 음성을 기다리는 한도. 넘으면 audio_end complete=false
  * @param elevenlabs ElevenLabs 설정 (model · voice · instructions · voices 위 칸은 OpenAI용)
+ * @param httpTimeout 조각 하나의 공급자 응답(본문 끝까지) 한도. LLM 한도(30초)와 따로: 한 문장은 보통 1~3초라, 걸린 조각 하나가
+ *     waitAfterDone(30초)를 다 먹어 그 턴 음성이 끝나지 않게
  */
 @ConfigurationProperties("capsule.tts")
 public record TtsProperties(
@@ -29,12 +31,14 @@ public record TtsProperties(
         @DefaultValue("") String instructions,
         @DefaultValue("6") int firstClauseMin,
         @DefaultValue("30s") java.time.Duration waitAfterDone,
-        @DefaultValue ElevenLabs elevenlabs) {
+        @DefaultValue ElevenLabs elevenlabs,
+        @DefaultValue("15s") java.time.Duration httpTimeout) {
 
     @ConstructorBinding
     public TtsProperties {
         voices = voices == null ? Map.of() : Map.copyOf(voices);
         elevenlabs = elevenlabs == null ? ElevenLabs.DEFAULTS : elevenlabs;
+        httpTimeout = httpTimeout == null ? java.time.Duration.ofSeconds(15) : httpTimeout;
     }
 
     public TtsProperties(
@@ -45,7 +49,7 @@ public record TtsProperties(
             String instructions,
             int firstClauseMin,
             java.time.Duration waitAfterDone) {
-        this(provider, model, voice, voices, instructions, firstClauseMin, waitAfterDone, null);
+        this(provider, model, voice, voices, instructions, firstClauseMin, waitAfterDone, null, null);
     }
 
     /**

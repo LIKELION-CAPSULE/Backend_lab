@@ -26,7 +26,8 @@ public class TtsConfig {
         clients.put("fake", new FakeTtsClient());
         if (llm.openai().hasKey()) clients.put("openai", new OpenAiTtsClient(llm, tts));
         String key = elevenLabsKey(tts, env);
-        if (!key.isBlank()) clients.put("elevenlabs", new ElevenLabsTtsClient(llm, tts.elevenlabs(), key));
+        if (!key.isBlank())
+            clients.put("elevenlabs", new ElevenLabsTtsClient(llm, tts.elevenlabs(), key, tts.httpTimeout()));
         // 기본 공급자를 켰는데 키가 없으면 모든 메이트가 매 턴 실패하므로 시작에서 막는다 (LLM 공급자와 같은 방식)
         switch (tts.provider()) {
             case "fake" -> {}
