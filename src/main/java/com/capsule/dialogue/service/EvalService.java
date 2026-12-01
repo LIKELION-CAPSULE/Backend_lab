@@ -26,6 +26,7 @@ import com.capsule.dialogue.dto.EvalRunView;
 import com.capsule.dialogue.dto.LabConfig;
 import com.capsule.dialogue.dto.LlmContext;
 import com.capsule.dialogue.dto.LlmPurpose;
+import com.capsule.dialogue.dto.PolicyState;
 import com.capsule.dialogue.dto.RatingRequest;
 import com.capsule.dialogue.dto.ReactionLine;
 import com.capsule.dialogue.dto.TranscriptTurn;
@@ -90,6 +91,7 @@ public class EvalService {
     private final LlmUsageRepository usages;
     private final LabService lab;
     private final ReactionWriter reactions;
+    private final PolicyService policy;
     private final CharacterContents contents;
     private final PromptService prompts;
     private final LlmGateway gateway;
@@ -282,12 +284,16 @@ public class EvalService {
     List<TranscriptTurn> play(CharacterInfo character, LabConfig config, List<String> turns, LlmContext ctx) {
         List<ChatLine> history = new ArrayList<>();
         List<TranscriptTurn> transcript = new ArrayList<>();
+        // 대화 상태 (v10, ADR 0057): 서비스처럼 대본 하나가 한 연결. 메모리에만 (측정 경로 = 서비스 경로)
+        PolicyState st = new PolicyState();
         greet(character, config, ctx, history, transcript);
+        if (!history.isEmpty())
+            DialoguePolicy.commitOpened(st, "GREETING", history.getLast().content());
         for (String text : turns) {
             long t0 = System.nanoTime();
             if (text.startsWith(TranscriptTurn.REACTION)) {
                 try {
-                    ReactionLine l = reaction(character, config, text.substring(1), history, ctx);
+                    ReactionLine l = reaction(character, config, text.substring(1), history, ctx, st);
                     transcript.add(new TranscriptTurn(
                             text, l.content(), l.emotion(), null, LabService.elapsedMs(t0), null, l.narration(), null));
                     // 서비스처럼 반응 대사도 히스토리에 (ADR 0047): 다음 답장이 방금 건 말을 안다. 상황 줄까지 (DialogueService.saveReaction과 같은 꼴)
@@ -311,7 +317,17 @@ public class EvalService {
                 continue;
             }
             try {
-                ChatOutcome o = lab.chatTurn(LabService.input(character, config, List.copyOf(history), text), ctx);
+                PolicyService.TurnPlan plan = policy.plan(
+                        st,
+                        character.id(),
+                        config.relationLevelOrDefault(),
+                        List.copyOf(history),
+                        text,
+                        config.episode(),
+                        ctx);
+                ChatOutcome o = lab.chatTurn(
+                        LabService.input(character, config, List.copyOf(history), text, plan.policy()), ctx);
+                policy.commit(plan, o.reply());
                 Map<String, Object> trace = o.trace() == null ? Map.of() : o.trace();
                 transcript.add(new TranscriptTurn(
                         text,
@@ -337,10 +353,17 @@ public class EvalService {
 
     /** @트리거 한 번: AWAY_2 → AWAY + 강도 2, AWAY만이면 강도 1 (서비스 기본). 최근 대화는 서비스(19)와 같은 줄 수 */
     private ReactionLine reaction(
-            CharacterInfo character, LabConfig config, String token, List<ChatLine> history, LlmContext ctx) {
+            CharacterInfo character,
+            LabConfig config,
+            String token,
+            List<ChatLine> history,
+            LlmContext ctx,
+            PolicyState st) {
         int sep = token.indexOf('_');
         String trigger = sep < 0 ? token : token.substring(0, sep);
         Integer intensity = !"AWAY".equals(trigger) ? null : sep < 0 ? 1 : Integer.parseInt(token.substring(sep + 1));
+        PolicyService.ReactionPlan plan =
+                policy.reactionPlan(st, character.id(), config.relationLevelOrDefault(), trigger, config.episode());
         ReactionLine l = reactions.generate(
                 character,
                 trigger,
@@ -350,8 +373,10 @@ public class EvalService {
                 config.summary(),
                 PromptVars.tail(List.copyOf(history), dialogueProps.current().reactionContextLines()),
                 config.pinnedOrEmpty(),
-                ctx);
+                ctx,
+                plan.facts());
         if (l.content() == null || l.content().isBlank()) throw new IllegalStateException("반응 대사 없음");
+        policy.commitReaction(plan, trigger, l.content());
         return l;
     }
 

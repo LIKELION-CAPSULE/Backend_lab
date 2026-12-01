@@ -16,5 +16,5 @@ public final class PipelineVersion {
 
     /** 한 줄 설명 (품질 보고서 · CHANGELOG의 제목) */
     public static final String NOTE =
-            "대화 상태 · 행동 정책 (ADR 0056): 턴 앞에서 코드 · 결정 모델이 행동을 정하고 카드엔 사실만, 답 뒤에 후보 검사. 대화 예시 · 지시 힌트 삭제";
+            "대화 상태 · 행동 정책 (ADR 0057): 턴 앞에서 코드 · 결정 모델이 행동을 정하고 카드엔 사실만, 답 뒤에 후보 검사. 대화 예시 · 지시 힌트 삭제";
 }

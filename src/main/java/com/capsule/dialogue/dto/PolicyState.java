@@ -4,7 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * 한 연결의 대화 상태 (파이프라인 v10, ADR 0056). 모델에는 가지 않고 코드 · 결정 모델만 읽는다. dialogue_states.state(jsonb)에 그대로 저장.
+ * 한 연결의 대화 상태 (파이프라인 v10, ADR 0057). 모델에는 가지 않고 코드 · 결정 모델만 읽는다. dialogue_states.state(jsonb)에 그대로 저장.
  * mate-lab policy-v2의 s.state와 같은 칸: 화제 상태 · 마지막 질문 · 그만 꺼낼 낱말 · 최근 행동 · 쓴 소재 · 상대 기분 · 꺼내 둔 얘기 · 턴 수
  */
 public class PolicyState {

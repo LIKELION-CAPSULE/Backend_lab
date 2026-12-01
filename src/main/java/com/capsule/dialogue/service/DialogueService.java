@@ -240,9 +240,13 @@ public class DialogueService {
             List<ChatLine> recent =
                     promptLines(userId, messages.findByConversationIdAndSessionIdOrderById(conv.getId(), sessionId));
             LlmContext ctx = LlmContext.app(userId, sessionId, deadline());
-            // 정책 (v10): 말 걸기는 '먼저 행동' — 넘겨진 질문 · 장면 소재 · 꺼내 둔 얘기를 사실로 (ADR 0056)
+            // 정책 (v10): 말 걸기는 '먼저 행동' — 넘겨진 질문 · 장면 소재 · 꺼내 둔 얘기를 사실로 (ADR 0057)
             reactionPlan = policy.reactionPlan(
-                    sessionId, characterId, trigger, episodes.forConnection(sessionId, userId, characterId, stage));
+                    sessionId,
+                    characterId,
+                    stage,
+                    trigger,
+                    episodes.forConnection(sessionId, userId, characterId, stage));
             List<String> facts = reactionPlan.facts();
             Optional<ReactionLine> generated = withinBudget(() -> reactionWriter.generate(
                     character, trigger, intensity, stage, nickname, summary, recent, Map.of(), ctx, facts));
@@ -274,7 +278,10 @@ public class DialogueService {
         try {
             policy.commitReaction(
                     sessionId,
-                    reactionPlan != null ? reactionPlan : policy.reactionPlan(sessionId, characterId, "-", null),
+                    // 고정 대사로 떨어졌으면(fallback) 계획의 소재는 안 나간 것: 상태만 다시 읽어 적는다
+                    reactionPlan != null && !fallback
+                            ? reactionPlan
+                            : policy.reactionPlan(sessionId, characterId, stage, "-", null),
                     trigger,
                     line.content());
         } catch (RuntimeException e) {
@@ -580,10 +587,10 @@ public class DialogueService {
         Optional<String> violation = safety.violation(request.content());
         LlmContext ctx = LlmContext.app(userId, sessionId, deadline())
                 .withChatModel(mode == ChatMode.ADVANCED ? advancedModel : null);
-        // 정책 (v10, ADR 0056): 답장 앞에 코드 · 결정 모델이 이번 행동과 카드에 넣을 사실 줄을 정한다. 위반 턴은 건너뛴다
+        // 정책 (v10, ADR 0057): 답장 앞에 코드 · 결정 모델이 이번 행동과 카드에 넣을 사실 줄을 정한다. 위반 턴은 건너뛴다
         PolicyService.TurnPlan plan = violation.isPresent()
                 ? null
-                : policy.plan(sessionId, characterId, history, request.content(), episode, ctx);
+                : policy.plan(sessionId, characterId, stage, history, request.content(), episode, ctx);
         ChatInput input = new ChatInput(
                 character,
                 nickname(userId),
@@ -969,9 +976,9 @@ public class DialogueService {
                         cardLines,
                         Map.of(),
                         ctx));
-        // 회고 (v10, ADR 0056 · Generative Agents의 reflection): 이번 연결에 새 기억이 2개 이상이면 '이 사람이 어떤 사람인지' 한 줄을
-        // PROFILE 기억으로. 카드와 같이 트랜잭션 밖에서, 실패해도 연결 끊기는 그대로
-        if (spoke) {
+        // 회고 (v10, ADR 0057 · Generative Agents의 reflection): 이번 연결에 새 기억이 2개 이상이면 '이 사람이 어떤 사람인지' 한 줄을
+        // PROFILE 기억으로 (사용자 · 메이트당 한 행, 갈아쓴다). 카드와 같이 트랜잭션 밖에서, 실패해도 연결 끊기는 그대로
+        if (spoke && props.current().memoryEnabled()) {
             Instant since = Instant.now(clock).minusSeconds(Math.max(0, closing.connectedSeconds()));
             start(() -> {
                 memoryKeeper.reflect(character, closing.userId(), nickname, since, ctx);

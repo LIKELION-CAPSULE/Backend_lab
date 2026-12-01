@@ -15,7 +15,7 @@ import java.util.Set;
 import java.util.regex.Pattern;
 
 /**
- * 대화 행동 정책 (파이프라인 v10, ADR 0056). mate-lab policy-v2(docs/engine-v2.md)를 그대로 옮긴 순수 코드: LLM · DB를 모른다.
+ * 대화 행동 정책 (파이프라인 v10, ADR 0057). mate-lab policy-v2(docs/engine-v2.md)를 그대로 옮긴 순수 코드: LLM · DB를 모른다.
  *
  * <p>한 턴: 신호(코드) → 읽기(뚜렷하면 코드, 아니면 결정 모델 객관식 다섯) → 가드(코드) → 이번 턴 사실 줄(카드 끝) →
  * 답이 온 뒤 후보 검사(겹침 · 되묻기 · 지친 낱말 · 말머리 · 말끝 · 존댓말 · 긴 말 · 말버릇 · 또 인사 · 조언) → 상태 저장.

@@ -1,4 +1,4 @@
-# 0056. 대화 상태 · 행동 정책 (파이프라인 v10)
+# 0057. 대화 상태 · 행동 정책 (파이프라인 v10)
 
 2026-12-01. 상태: 확정 (사용자 결정 12/1 "가장 점수 높은 걸로 캡슐에 적용"). 실험실(mate-lab `policy-v2`, `docs/engine-v2.md`)에서 만들고 잰 것을 옮긴다.
 
@@ -36,4 +36,4 @@
 
 - 응답 20 · 28 · 19 모양은 그대로 (프론트 변경 없음). `llm_usages` 그대로 (새 용도 없음: 읽기는 DECIDE, 회고는 MEMORY).
 - 새 테이블 `dialogue_states` (마이그레이션 1개). `character_profiles.examples`는 남지만 v10이 읽지 않는다 (콘텐츠 PR로 따로).
-- `scripts/quality.sh`로 두 메이트를 재서 CHANGELOG v10 줄에. 실험실(`/internal/llm-lab`)은 정책 없이 돈다(카드에 사실 줄 없음).
+- `scripts/quality.sh`로 두 메이트를 재서 CHANGELOG v10 줄에. 측정 경로 = 서비스 경로: 실험실(`/internal/llm-lab`) 대화방 · 한 번 실행 · 평가도 같은 정책으로 돈다. 실험 대화방의 상태는 `dialogue_states`에 대화방 id의 음수 키로(연결 id와 겹치지 않게, 초기화 · 삭제 때 지움), 평가 · 한 번 실행은 대본 하나 동안 메모리에만.

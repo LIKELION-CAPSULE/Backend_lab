@@ -59,7 +59,7 @@ class MateSceneTest {
         assertThat(later).contains("<방금 말에 떠오른 기억>\n- 민수는 강아지");
         // 공부 세션 개념 · 실제 날짜 · 근황은 카드에 없다 (장면 시간을 따른다, E-8. 근황은 LLM이 장면 안에서, ADR 0042)
         assertThat(first + later).doesNotContain("공부한 지", "쉬는 시간", "실제 날짜", "채린 오늘");
-        // 대화 예시(ADR 0055)는 v10에서 뺐다 (ADR 0056): 고정 블록에도 카드에도 없다
+        // 대화 예시(ADR 0055)는 v10에서 뺐다 (ADR 0057): 고정 블록에도 카드에도 없다
         assertThat(MateScene.systemVars(CHAERIN, 1)).doesNotContainKey("examples");
         assertThat(first + later)
                 .doesNotContain("예시", CHAERIN.examples().getFirst().mate());
@@ -146,7 +146,7 @@ class MateSceneTest {
 
     @Test
     void questionsAndEndingsAreCountedByCode() {
-        // v5의 힌트 줄("이번 답: 묻지 않고 받는다" · "말끝을 바꾼다")은 v10에서 뺐다 (ADR 0056): 되묻기 · 말끝 반복은 정책의 후보 검사가 본다
+        // v5의 힌트 줄("이번 답: 묻지 않고 받는다" · "말끝을 바꾼다")은 v10에서 뺐다 (ADR 0057): 되묻기 · 말끝 반복은 정책의 후보 검사가 본다
         List<ChatLine> asking = List.of(
                 user("a"), mate("왜?"), user("b"), mate("뭐 했는데?"), user("c"), mate("그래서?"), user("d"), mate("응."));
         assertThat(MateScene.card(CHAERIN, input("응", asking))).doesNotContain("이번 답");
@@ -265,7 +265,7 @@ class MateSceneTest {
         return new com.capsule.dialogue.client.Llm.Result(text, null, null, 0, "end_turn", false);
     }
 
-    /** v10 (ADR 0056): 소재는 '할 말 없을 때 한 줄'이 아니라 정책의 화제 전환 · 먼저 행동 사실 줄로 간다. 카드 자체는 소재를 넣지 않는다 */
+    /** v10 (ADR 0057): 소재는 '할 말 없을 때 한 줄'이 아니라 정책의 화제 전환 · 먼저 행동 사실 줄로 간다. 카드 자체는 소재를 넣지 않는다 */
     @Test
     void cardHasNoTopicLineOfItsOwn() {
         List<ChatLine> one = List.of(user("나 왔어"), mate("왔네."));

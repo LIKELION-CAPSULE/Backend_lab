@@ -28,6 +28,7 @@ import com.capsule.dialogue.dto.LlmContext;
 import com.capsule.dialogue.dto.LlmPurpose;
 import com.capsule.dialogue.dto.PlaygroundRequest;
 import com.capsule.dialogue.dto.PlaygroundResult;
+import com.capsule.dialogue.dto.PolicyState;
 import com.capsule.dialogue.dto.RatingRequest;
 import com.capsule.dialogue.dto.ReactionLine;
 import com.capsule.dialogue.dto.UsageSummary;
@@ -88,6 +89,7 @@ public class LabService {
     private final LabTurnRepository turns;
     private final LlmUsageRepository usages;
     private final SceneChatPipeline scene;
+    private final PolicyService policy;
     private final ReactionWriter reactionWriter;
     private final ClosingWriter closingWriter;
     private final MemoryKeeper memoryKeeper;
@@ -103,6 +105,7 @@ public class LabService {
             LabTurnRepository turns,
             LlmUsageRepository usages,
             SceneChatPipeline scene,
+            PolicyService policy,
             ReactionWriter reactionWriter,
             ClosingWriter closingWriter,
             MemoryKeeper memoryKeeper,
@@ -116,6 +119,7 @@ public class LabService {
         this.turns = turns;
         this.usages = usages;
         this.scene = scene;
+        this.policy = policy;
         this.reactionWriter = reactionWriter;
         this.closingWriter = closingWriter;
         this.memoryKeeper = memoryKeeper;
@@ -199,6 +203,7 @@ public class LabService {
     public LabSessionView reset(long id) {
         LabSession s = find(id);
         turns.deleteBySession(id);
+        policy.forget(-id);
         s.touch(Instant.now(clock));
         return view(s, List.of(), 0);
     }
@@ -206,6 +211,7 @@ public class LabService {
     @Transactional
     public void delete(long id) {
         sessions.delete(find(id)); // 턴은 FK ON DELETE CASCADE
+        policy.forget(-id);
     }
 
     /** 한 턴: 서비스와 같은 파이프라인을 실험 조건으로 부른다. 실패한 턴도 남긴다 (오류를 보려고) */
@@ -226,7 +232,17 @@ public class LabService {
         ChatOutcome out = null;
         String error = null;
         try {
-            out = chatTurn(input(character(s.getCharacterId()), config, history, text), ctx);
+            // 대화 상태 (v10, ADR 0057): 실험 대화방도 서비스와 같은 정책. ponytail: 상태 키는 대화방 id의 음수 (connection_id와 안 겹침)
+            PolicyService.TurnPlan plan = policy.plan(
+                    -sessionId,
+                    s.getCharacterId(),
+                    config.relationLevelOrDefault(),
+                    history,
+                    text,
+                    config.episode(),
+                    ctx);
+            out = chatTurn(input(character(s.getCharacterId()), config, history, text, plan.policy()), ctx);
+            policy.commit(-sessionId, plan, out.reply());
         } catch (RuntimeException e) {
             error = e.toString();
         }
@@ -267,7 +283,16 @@ public class LabService {
                 pipeline(r.pipeline());
                 String message = required(r.message(), "message");
                 yield ctx -> {
-                    ChatOutcome o = chatTurn(input(c, config, history, message), ctx);
+                    // 한 번 실행은 상태 없이 시작 (v10: 정책은 서비스와 같게, 상태는 이 호출 안에서만)
+                    PolicyService.TurnPlan plan = policy.plan(
+                            new PolicyState(),
+                            c.id(),
+                            config.relationLevelOrDefault(),
+                            history,
+                            message,
+                            config.episode(),
+                            ctx);
+                    ChatOutcome o = chatTurn(input(c, config, history, message, plan.policy()), ctx);
                     return map("reply", o.reply(), "emotion", o.emotion(), "trace", o.trace());
                 };
             }
@@ -285,7 +310,14 @@ public class LabService {
                             // 서비스(19)처럼 최근 몇 줄만
                             PromptVars.tail(history, dialogueProps.current().reactionContextLines()),
                             pinned,
-                            ctx);
+                            ctx,
+                            policy.reactionPlan(
+                                            new PolicyState(),
+                                            c.id(),
+                                            config.relationLevelOrDefault(),
+                                            trigger,
+                                            config.episode())
+                                    .facts());
                     return map("content", l.content(), "narration", l.narration(), "emotion", l.emotion());
                 };
             }
@@ -349,6 +381,11 @@ public class LabService {
     // --- 공통 (EvalService도 씀) ---
 
     public static ChatInput input(CharacterInfo c, LabConfig config, List<ChatLine> history, String text) {
+        return input(c, config, history, text, null);
+    }
+
+    public static ChatInput input(
+            CharacterInfo c, LabConfig config, List<ChatLine> history, String text, ChatInput.Policy policy) {
         return new ChatInput(
                 c,
                 config.nicknameOrDefault(),
@@ -358,7 +395,8 @@ public class LabService {
                 text,
                 config.pinnedOrEmpty(),
                 config.factsOrEmpty().stream().map(ChatInput.Note::profile).toList(),
-                config.episode());
+                config.episode(),
+                policy);
     }
 
     public static BigDecimal cost(List<LlmUsage> used) {

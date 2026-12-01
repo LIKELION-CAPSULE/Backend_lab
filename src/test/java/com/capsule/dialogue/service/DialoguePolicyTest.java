@@ -11,7 +11,7 @@ import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 
-/** 대화 행동 정책 (v10, ADR 0056). mate-lab tests/test_v2.py의 규칙을 자바로 옮긴 것. LLM · DB 없이 */
+/** 대화 행동 정책 (v10, ADR 0057). mate-lab tests/test_v2.py의 규칙을 자바로 옮긴 것. LLM · DB 없이 */
 class DialoguePolicyTest {
 
     static final CharacterContent CHAERIN = CharacterContentSeeder.load("chaerin", 1);

@@ -25,7 +25,7 @@ class SceneChatPipelineTest {
     void reactionCardIsFactsOnly() {
         // 말투 예시 · 관계 설명 · 피할 말버릇은 없다 (ADR 0047): 관계는 답장과 같은 고정 블록(mate.system)에, 앞 반응 대사는 대화에
         String card = ReactionWriter.card("민수", null, List.of("지금 너는 창틀에 축구공이 또 맞았다"));
-        // 지시 줄("이번 말: …")은 없다 (v10, ADR 0056): 정책이 준 사실 줄만
+        // 지시 줄("이번 말: …")은 없다 (v10, ADR 0057): 정책이 준 사실 줄만
         assertThat(card)
                 .contains("상대: 민수")
                 .contains("지금 너는 창틀에 축구공이 또 맞았다\n")

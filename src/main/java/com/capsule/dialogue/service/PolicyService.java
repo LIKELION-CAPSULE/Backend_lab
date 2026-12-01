@@ -14,13 +14,12 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
 /**
- * 파이프라인 v10의 정책 단계 (ADR 0056): 연결마다 대화 상태(dialogue_states)를 들고, 턴 앞에서 행동과 사실 줄을 정하고(코드 · 결정 모델),
+ * 파이프라인 v10의 정책 단계 (ADR 0057): 연결마다 대화 상태(dialogue_states)를 들고, 턴 앞에서 행동과 사실 줄을 정하고(코드 · 결정 모델),
  * 답이 나간 뒤 상태를 적는다. 순수 규칙은 {@link DialoguePolicy}, 여기는 상태 저장과 결정 모델 호출.
  * 결정 모델이 실패하면 '받기'로 계속한다 (fail-open, ADR 0047의 기억 정리와 같은 태도)
  */
@@ -43,13 +42,28 @@ public class PolicyService {
             String ambient,
             Map<String, Object> debug) {}
 
-    /** 답장(20 · 28) 앞: 신호 → 읽기 → 가드 → 사실 줄. episode는 이 연결의 장면 코드 */
+    /** 답장(20 · 28) 앞: 신호 → 읽기 → 가드 → 사실 줄. episode는 이 연결의 장면 코드 (없으면 stage로 열린 장면) */
     public TurnPlan plan(
-            long sessionId, long characterId, List<ChatLine> history, String text, String episode, LlmContext ctx) {
-        PolicyState st = load(sessionId);
-        Optional<CharacterContent> found = contents.mate(characterId);
-        CharacterContent c = found.map(x -> x.at(episode != null ? episode : x.episodeFor(1, null)))
-                .orElse(null);
+            long sessionId,
+            long characterId,
+            int stage,
+            List<ChatLine> history,
+            String text,
+            String episode,
+            LlmContext ctx) {
+        return plan(load(sessionId), characterId, stage, history, text, episode, ctx);
+    }
+
+    /** 상태를 직접 들고: 실험실 · 평가는 대본 하나 동안 메모리에만 (측정 경로 = 서비스 경로) */
+    public TurnPlan plan(
+            PolicyState st,
+            long characterId,
+            int stage,
+            List<ChatLine> history,
+            String text,
+            String episode,
+            LlmContext ctx) {
+        CharacterContent c = content(characterId, episode, stage);
         CharacterContent.Episode ep = c == null ? null : c.episode();
         String speaker = c == null ? "메이트" : c.speaker();
         String prevUser = history.reversed().stream()
@@ -81,7 +95,9 @@ public class PolicyService {
         String material = DialoguePolicy.material(g.move(), st, ep);
         String opened = opened(history);
         DialoguePolicy.Facts f = DialoguePolicy.facts(st, sig, rd, g.move(), material, ep, opened);
-        boolean banmal = c == null || c.bible() == null || c.bible().contains("반말");
+        boolean banmal = c == null
+                || c.bible() == null
+                || (c.bible().contains("반말") && !c.bible().contains("존댓말"));
         ChatInput.Policy policy = new ChatInput.Policy(
                 f.rows(), g.move(), st, DialoguePolicy.userWords(history, text, st), sig.question(), banmal);
         return new TurnPlan(policy, st, g.move(), material, f.ambient(), DialoguePolicy.debug(rd, g, f, material));
@@ -89,26 +105,36 @@ public class PolicyService {
 
     /** 답장이 저장된 뒤: 상태를 적는다 */
     public void commit(long sessionId, TurnPlan plan, String line) {
-        DialoguePolicy.commit(plan.state(), plan.move(), line, plan.material(), plan.ambient());
+        commit(plan, line);
         save(sessionId, plan.state());
+    }
+
+    public void commit(TurnPlan plan, String line) {
+        DialoguePolicy.commit(plan.state(), plan.move(), line, plan.material(), plan.ambient());
     }
 
     /** 반응(19) 앞: 말 걸기(IDLE)는 먼저 행동 — 넘겨진 질문 · 장면 소재 · 꺼내 둔 얘기를 사실로. 다른 사건은 사실 줄 없음 */
     public record ReactionPlan(List<String> facts, PolicyState state, String material) {}
 
-    public ReactionPlan reactionPlan(long sessionId, long characterId, String trigger, String episode) {
-        PolicyState st = load(sessionId);
+    public ReactionPlan reactionPlan(long sessionId, long characterId, int stage, String trigger, String episode) {
+        return reactionPlan(load(sessionId), characterId, stage, trigger, episode);
+    }
+
+    public ReactionPlan reactionPlan(PolicyState st, long characterId, int stage, String trigger, String episode) {
         if (!"IDLE".equals(trigger)) return new ReactionPlan(List.of(), st, null);
-        CharacterContent.Episode ep = contents.mate(characterId)
-                .map(x -> x.at(episode != null ? episode : x.episodeFor(1, null)))
-                .map(CharacterContent::episode)
-                .orElse(null);
+        CharacterContent c = content(characterId, episode, stage);
+        CharacterContent.Episode ep = c == null ? null : c.episode();
         String material = DialoguePolicy.material("initiate", st, ep);
         return new ReactionPlan(DialoguePolicy.idleFacts(st, material, ep), st, material);
     }
 
     /** 반응 대사가 저장된 뒤 */
     public void commitReaction(long sessionId, ReactionPlan plan, String trigger, String line) {
+        commitReaction(plan, trigger, line);
+        save(sessionId, plan.state());
+    }
+
+    public void commitReaction(ReactionPlan plan, String trigger, String line) {
         PolicyState st = plan.state();
         DialoguePolicy.commitOpened(st, trigger, line);
         if (plan.material() != null) {
@@ -116,12 +142,19 @@ public class PolicyService {
             st.used.add(plan.material());
             st.beats = 0;
         } else st.beats++;
-        save(sessionId, st);
+    }
+
+    private CharacterContent content(long characterId, String episode, int stage) {
+        return contents.mate(characterId)
+                .map(x -> x.at(episode != null ? episode : x.episodeFor(stage, null)))
+                .orElse(null);
     }
 
     /** 연결 첫마디(16) 뒤: 질문이면 답 기다림 */
     public void onGreeting(long sessionId, String line) {
         PolicyState st = load(sessionId);
+        // 이어하기(17)도 open을 불러 같은 첫마디가 다시 온다: 상태가 비어 있을 때(연결 시작)만 적는다
+        if (st.turns > 0 || st.lastMate != null) return;
         DialoguePolicy.commitOpened(st, "GREETING", line);
         save(sessionId, st);
     }

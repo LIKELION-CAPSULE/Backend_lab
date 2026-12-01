@@ -95,7 +95,7 @@ public class ReactionWriter {
         // recent는 이번 연결 대화 전부일 수 있다: 창(reaction-context-lines)은 여기서 자른다 (연결 처음부터인지 알아야 "(연결됨)"을 둔다)
         List<Llm.ChatTurn> messages =
                 new ArrayList<>(PromptVars.turns(recent, props.current().reactionContextLines()));
-        // 말 걸기는 정책이 '먼저 행동'으로 정한 사실 줄(지금 하는 일 · 넘겨진 질문 · 꺼내 둔 얘기)을 준다 (v10, ADR 0056). 지시 줄은 없다
+        // 말 걸기는 정책이 '먼저 행동'으로 정한 사실 줄(지금 하는 일 · 넘겨진 질문 · 꺼내 둔 얘기)을 준다 (v10, ADR 0057). 지시 줄은 없다
         String card = card(nickname, summary, facts);
         messages.add(new Llm.ChatTurn("user", card + "\n\n(방금 일어난 일: " + situation + ")"));
         Llm.Result r = llm.complete(
@@ -117,7 +117,7 @@ public class ReactionWriter {
      * 상태 반응의 상황 카드 (답장 카드와 같은 칸 이름). 지난 만남이 있으면 다시 만난 사이처럼.
      * 말투 예시 · 피할 말버릇 · 길이 · 태도 지시는 넣지 않는다 (ADR 0047 · 0053): 앞 반응 대사가 대화에 남아 모델이 이미 본다
      *
-     * @param facts 이번 턴 사실 줄 (v10). "이번 말: …" 지시 줄은 뺐다 (ADR 0056)
+     * @param facts 이번 턴 사실 줄 (v10). "이번 말: …" 지시 줄은 뺐다 (ADR 0057)
      */
     public static String card(String nickname, String summary, List<String> facts) {
         List<String> L = new ArrayList<>();

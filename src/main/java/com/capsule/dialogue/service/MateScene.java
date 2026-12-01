@@ -48,21 +48,9 @@ public final class MateScene {
         vars.put("speaker", c.speaker());
         vars.put("relation", PromptVars.orNone(c.tone(), "보통"));
         vars.put("episode", c.episode().prompt().strip());
-        // 대화 예시(ADR 0055)는 v10에서 뺐다 (ADR 0056): 모델이 예시의 틀과 소품을 그대로 베꼈다 (mate-lab 실측 2026-12-01)
+        // 대화 예시(ADR 0055)는 v10에서 뺐다 (ADR 0057): 모델이 예시의 틀과 소품을 그대로 베꼈다 (mate-lab 실측 2026-12-01)
         vars.put("format", format(c));
         return vars;
-    }
-
-    /**
-     * 대화 예시 (ADR 0055): "A: …" / "채린: …" 두 줄씩, 쌍 사이는 빈 줄. 연결마다 같은 글이라 캐시가 안 깨진다.
-     * 예시 쪽 화자를 '상대'라고 쓰지 않는다: 카드의 "상대: 민준"과 같은 이름이라 예시 속 말("저녁 시리얼로 때움")을 이 사람이 한 말로
-     * 받아 지어냈다 (v6 1차 실제 키, 서도현 기본 대화 세 대본)
-     */
-    static String examples(CharacterContent c) {
-        return c.examples().stream()
-                .map(e -> "A: " + e.user().strip() + "\n" + c.speaker() + ": "
-                        + e.mate().strip())
-                .collect(Collectors.joining("\n\n"));
     }
 
     // --- 답 형식: 표정 · 지문 · 말 (2026-11-29). 지문은 대사 위에 보이고(제타처럼), 표정은 화면의 표정 키 ---
@@ -442,7 +430,7 @@ public final class MateScene {
 
     // 자음 · 말줄임만: "ㅠㅠ"(모음) · "??"(되묻기)는 할 말이 없는 게 아니다
     private static final Pattern JAMO = Pattern.compile("[ㄱ-ㅎ\\s.…~!]+");
-    // v10 (ADR 0056): '할 말 없을 때 소재 하나'(quiet · topic · idleTalk)는 정책의 '화제 전환 · 먼저 행동' 사실 줄로 옮겨 갔다
+    // v10 (ADR 0057): '할 말 없을 때 소재 하나'(quiet · topic · idleTalk)는 정책의 '화제 전환 · 먼저 행동' 사실 줄로 옮겨 갔다
     // (DialoguePolicy.material)
 
     /** 지난 연결 흐름 카드 칸 (답장 · 반응 카드 공통). 오래된 것부터 */
@@ -487,7 +475,7 @@ public final class MateScene {
                                     + PromptVars.subject(l.text().strip(), name))
                             .collect(Collectors.joining("\n")));
         if (in.summary() != null && !in.summary().isBlank()) L.add(PAST + in.summary());
-        // 이번 턴 사실 줄 (v10, ADR 0056): 넘겨진 질문 · 먼저 건 말 · 꺼내 둔 얘기 · 방금 생긴 일 · 지금 하는 일. 정책(PolicyService)이
+        // 이번 턴 사실 줄 (v10, ADR 0057): 넘겨진 질문 · 먼저 건 말 · 꺼내 둔 얘기 · 방금 생긴 일 · 지금 하는 일. 정책(PolicyService)이
         // 조건이 맞는 턴에만 한 줄씩 넣는다. "이번 답: 묻지 않고 받는다" 같은 지시 줄(v5 힌트)과 "할 말 없어 보이면 꺼낼 얘기" 줄은 뺐다:
         // 지시는 답을 평균으로 누르고, 소재는 '방금 있었던 일' 사실로 간다
         L.addAll(in.policy().facts());
