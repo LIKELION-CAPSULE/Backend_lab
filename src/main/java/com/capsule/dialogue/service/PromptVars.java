@@ -130,7 +130,9 @@ public final class PromptVars {
         char last = bare.charAt(bare.length() - 1);
         char before = bare.charAt(bare.length() - 2);
         if (last == '냐') return true;
-        if (last == '니') return !bare.endsWith("아니");
+        // '-다니' · '-라니'는 놀람 · 되받음("당연하다니." "믿으라니.")이지 질문이 아니다: 질문으로 잡히면 상태에 '답 기다림'이 남아
+        // 다음 턴에 "네가 물은 '당연하다니.'에…" 사실 줄이 들어갔다 (12/2 개발 서버)
+        if (last == '니') return !bare.endsWith("아니") && !bare.endsWith("다니") && !bare.endsWith("라니");
         boolean rieul = before >= 0xAC00 && before <= 0xD7A3 && (before - 0xAC00) % 28 == 8; // 받침 ㄹ
         return (last == '까' || last == '래') && rieul;
     }

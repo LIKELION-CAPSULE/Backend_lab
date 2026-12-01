@@ -28,6 +28,11 @@ public final class DialoguePolicy {
     private DialoguePolicy() {}
 
     public static final int RECENT = 6; // 반복 검사 · 질문 비율을 보는 최근 메이트 답 수
+    public static final int HEAVY_Q = 3; // 최근 RECENT답 중 질문이 이만큼이면 질문으로 끝나는 후보는 탈락
+    /** 부정 꼬리: 문장 끝의 선 긋기 · 변명 틀. 되풀이만 벌점 (한 번은 캐릭터의 말) */
+    static final Pattern TAIL =
+            Pattern.compile("(아니야|아니고|아니니까|아니라고|아니거든|말고|그렇다고|별 뜻 없어|착각하지 마|신경 쓴 거 아니|그런 거 아니|걱정돼서 그런 거)[\\s.!?…~]*$");
+
     public static final int THREAD_TTL = 8;
     public static final int THREAD_AGE = 2;
     public static final int AMBIENT = 5; // 이만큼 새 일이 없으면 장면 소재 하나가 배경으로 깔린다
@@ -591,6 +596,18 @@ public final class DialoguePolicy {
                         .anyMatch(r ->
                                 r.length() >= 2 && r.substring(r.length() - 2).equals(c.substring(c.length() - 2)));
         boolean offQ = q && !move.equals("ask");
+        // 질문 연속 (12/2 측정: 6턴 장면 대본에서 5답 중 4답이 "넌 ~?"로 끝남 — 글자가 달라 말끝 · 말버릇 검사가 못 잡았다):
+        // 최근 답에 질문이 이미 HEAVY_Q개면 질문으로 끝나는 후보는 탈락. 다른 후보가 있으면 그쪽으로
+        boolean heavyQ = q
+                && PromptVars.tail(recent, RECENT).stream()
+                                .filter(PromptVars::isQuestion)
+                                .count()
+                        >= HEAVY_Q;
+        // 부정 꼬리("그냥 그렇다고" · "별 뜻 없어" · "~는 아니고"): bible 문장을 지워도 인물형에서 나오는 틀(v25 실험). 최근 답에 이미
+        // 있는데 또 그 꼬리로 끝나면 벌점 — 틀 자체는 캐릭터의 것이라 금지하지 않고 되풀이만 본다
+        boolean tailRepeat = TAIL.matcher(line.strip()).find()
+                && PromptVars.tail(recent, 3).stream()
+                        .anyMatch(r -> TAIL.matcher(r.strip()).find());
         List<String> sentences = List.of(SENTENCE.split(line.strip()));
         boolean honorific =
                 banmal && sentences.stream().anyMatch(s -> HONORIFIC.matcher(s).find());
@@ -611,13 +628,15 @@ public final class DialoguePolicy {
                 + (opener ? 0.2 : 0)
                 + (ending ? 0.2 : 0)
                 + (offQ ? 0.3 : 0)
+                + (heavyQ ? 0.6 : 0)
+                + (tailRepeat ? 0.3 : 0)
                 + (honorific ? 1.0 : 0)
                 + (longLine ? 0.2 : 0)
                 + Math.min(0.6, 0.15 * echo.size())
                 + (regreet ? 0.5 : 0)
                 + 0.25 * advice;
         if (c.isEmpty()) penalty = 9.0;
-        boolean drop = reask || sim >= 0.5 || c.isEmpty() || honorific;
+        boolean drop = reask || sim >= 0.5 || c.isEmpty() || honorific || heavyQ;
         return new Check(
                 round(sim),
                 q,

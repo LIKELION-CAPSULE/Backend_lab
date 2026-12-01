@@ -190,6 +190,40 @@ class DialoguePolicyTest {
     }
 
     @Test
+    void repeatedQuestionEndingsAndDenialTailsLoseToTheOtherCandidate() {
+        // 12/2 측정: 6턴 대본에서 5답 중 4답이 "넌 ~?"로 끝났다. 최근 6답에 질문이 3개면 질문 후보는 탈락, 다른 후보로
+        PolicyState st = new PolicyState();
+        List<String> asking = List.of("넌 어딘데?", "뭐 하는데?", "밥은 먹었냐", "응.", "그래.", "왔네.");
+        DialoguePolicy.Check again = DialoguePolicy.check("그래서 넌 뭐 하는데?", asking, st, "follow", List.of(), true, false);
+        DialoguePolicy.Check plain = DialoguePolicy.check("라면이면 국물까지지.", asking, st, "follow", List.of(), true, false);
+        assertThat(again.drop()).isTrue();
+        assertThat(plain.drop()).isFalse();
+        assertThat(DialoguePolicy.pick(again, plain)).isEqualTo(1);
+        // 질문이 아직 둘뿐이면 탈락은 아니고 벌점만 (ask가 아닌 행동일 때)
+        assertThat(DialoguePolicy.check(
+                                "넌 뭐 하는데?",
+                                List.of("넌 어딘데?", "응.", "뭐 했냐", "그래."),
+                                st,
+                                "follow",
+                                List.of(),
+                                true,
+                                false)
+                        .drop())
+                .isFalse();
+        // 부정 꼬리가 최근 답에 있는데 또 그 꼬리면 벌점 → 꼬리 없는 후보로. 한 번뿐이면 캐릭터의 말이라 그대로
+        List<String> tailed = List.of("왔냐.", "라면은 국물까지 먹어야지. 별 뜻 없어.");
+        DialoguePolicy.Check tail =
+                DialoguePolicy.check("딸기우유가 낫지. 그냥 그렇다고.", tailed, st, "follow", List.of(), true, false);
+        DialoguePolicy.Check noTail =
+                DialoguePolicy.check("딸기우유가 낫지. 편의점에 남았으면.", tailed, st, "follow", List.of(), true, false);
+        assertThat(tail.penalty()).isGreaterThan(noTail.penalty());
+        assertThat(DialoguePolicy.pick(tail, noTail)).isEqualTo(1);
+        assertThat(DialoguePolicy.check("딸기우유가 낫지. 그냥 그렇다고.", List.of("왔냐."), st, "follow", List.of(), true, false)
+                        .penalty())
+                .isEqualTo(noTail.penalty());
+    }
+
+    @Test
     void commitTracksQuestionsAnywhereInTheLineAndOpenedLines() {
         PolicyState st = new PolicyState();
         DialoguePolicy.commit(st, "answer", "응이 다야? 무슨 면접인지 말해 봐. 그래야 뭐라도 하지.", null, null);
