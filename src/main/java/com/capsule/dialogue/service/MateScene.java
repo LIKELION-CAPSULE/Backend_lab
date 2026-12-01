@@ -8,6 +8,7 @@ import com.capsule.dialogue.dto.CharacterContent;
 import com.capsule.dialogue.dto.ChatInput;
 import com.capsule.dialogue.dto.ChatInput.Note;
 import com.capsule.dialogue.dto.ChatLine;
+import com.capsule.dialogue.dto.ChatOutcome;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
@@ -74,25 +75,27 @@ public final class MateScene {
      * 표정 · 말투 · 소리는 이름만 (ADR 0053: 설명 줄을 뺐다. 고를 값은 스키마 enum이 막는다). 고정 블록이라 캐시는 그대로
      */
     public static String format(CharacterContent c) {
-        String faces = c.expressions().stream().map(e -> "- " + e).collect(Collectors.joining("\n"));
+        String faces = c.expressions().stream().map(e -> "  - " + e).collect(Collectors.joining("\n"));
         // 구조화 출력 (ADR 0050): 칸 · 고를 값은 스키마가 막는다. 여기는 칸마다 무엇을 쓰는지만.
         // 지문은 코드가 정한 턴에만 (schema(c, withNarration), ADR 0053): 다른 턴은 스키마가 지문 칸을 빈 값으로 막는다.
         // 지문 정의는 한 줄 (독립 심사 2026-12-01): "소설처럼" · "왜 이렇게 말하는지"는 방금 한 말을 설명하는 메타 지문을 만들었고,
         // "앞 지문을 다시 쓰지 않는다"는 코드가 간격을 둬서 필요 없고, 영상통화 전제는 mate.system 첫 줄과 겹쳤다.
         // "칸이 정해진 형식으로 답한다"는 구조화 출력이 강제하니 뺐다 (ADR 0055 제약 점검)
+        // 표정은 문장마다 (2026-12-01): 답 하나에 표정 하나면 마지막 문장까지 같은 얼굴이라 어색했다
         return """
                 # 답하는 형식
-                expression: 지금 네 표정. 아래 중 하나
-                %s%s
-                line: 입으로 하는 말. 메신저처럼 짧게 (따옴표 없이)
-                narration: 이 말을 하는 지금 네 속마음과 처한 상황. 근거는 지금 장면과 이 대화에 나온 것뿐이다. 눈에 보이는 것(손 · 시선 같은 동작, 표정, 옷, 배경)은 화면이 보여 주니 쓰지 않는다""".formatted(faces, voiceFormat(c.voice()));
+                %slines: 입으로 하는 말. 메신저처럼 짧게 (따옴표 없이). 한 문장에 한 칸
+                  expression: 이 문장을 말할 때 네 표정. 아래 중 하나
+                %s
+                  line: 그 문장
+                narration: 이 말을 하는 지금 네 속마음과 처한 상황. 근거는 지금 장면과 이 대화에 나온 것뿐이다. 눈에 보이는 것(손 · 시선 같은 동작, 표정, 옷, 배경)은 화면이 보여 주니 쓰지 않는다""".formatted(voiceFormat(c.voice()), faces);
     }
 
     /** 목소리 칸 안내 (ADR 0045 · 0050). 태그가 없는 메이트는 칸 자체가 없다 */
     private static String voiceFormat(CharacterContent.Voice v) {
         if (v.isEmpty()) return "";
-        return "\nvoice: 이 말을 어떤 말투로 할지. 아래 중 하나, 평소 말투면 빈 값\n" + tags(v.delivery())
-                + "\nsound: 말 앞에 내는 소리. 아래 중 하나, 없으면 빈 값\n" + tags(v.sounds());
+        return "voice: 이 말을 어떤 말투로 할지. 아래 중 하나, 평소 말투면 빈 값\n" + tags(v.delivery())
+                + "\nsound: 말 앞에 내는 소리. 아래 중 하나, 없으면 빈 값\n" + tags(v.sounds()) + "\n";
     }
 
     /** 태그 이름만 (when은 파일에만 둔다, ADR 0053) */
@@ -110,19 +113,29 @@ public final class MateScene {
      */
     public static JsonNode schema(CharacterContent c, boolean withNarration) {
         Map<String, Object> props = new LinkedHashMap<>();
-        props.put("expression", c.expressions().isEmpty() ? STRING : oneOf(c.expressions()));
         if (!c.voice().isEmpty()) {
             props.put("voice", choices(c.voice().delivery()));
             props.put("sound", choices(c.voice().sounds()));
         }
-        props.put("line", STRING);
+        // 문장마다 표정 → 말 (표정이 그 문장보다 먼저 와서 스트리밍 중에도 문장의 표정을 안다)
+        Map<String, Object> sentence = new LinkedHashMap<>();
+        sentence.put("expression", c.expressions().isEmpty() ? STRING : oneOf(c.expressions()));
+        sentence.put("line", STRING);
+        Map<String, Object> lines = new LinkedHashMap<>();
+        lines.put("type", "array");
+        lines.put("items", object(sentence));
+        props.put("lines", lines);
         props.put("narration", withNarration ? STRING : oneOf(List.of("")));
+        return LlmJson.JSON.valueToTree(object(props));
+    }
+
+    private static Map<String, Object> object(Map<String, Object> props) {
         Map<String, Object> schema = new LinkedHashMap<>();
         schema.put("type", "object");
         schema.put("properties", props);
         schema.put("required", List.copyOf(props.keySet())); // 다 필수: 선택 칸은 필수 칸 뒤로 밀려 순서가 바뀐다
         schema.put("additionalProperties", false);
-        return LlmJson.JSON.valueToTree(schema);
+        return schema;
     }
 
     private static final Map<String, Object> STRING = Map.of("type", "string"); // 칸 하나라 순서 문제 없음
@@ -149,7 +162,7 @@ public final class MateScene {
      */
     public static Reply reply(Llm.Result r) {
         JsonNode json = r.text() == null ? null : LlmJson.objectIn(r.text());
-        if (json == null || !json.has("line"))
+        if (json == null || !isReply(json))
             throw new IllegalStateException("메이트 답이 JSON이 아님 (stop_reason=" + r.stopReason() + "): " + r.text());
         return fromJson(json);
     }
@@ -157,18 +170,67 @@ public final class MateScene {
     /** 실험실에 붙여 넣은 답: 구조화 출력 원문이면 그 칸, 아니면 글 전체가 대사 */
     public static Reply parse(String raw) {
         JsonNode json = LlmJson.objectIn(raw);
-        return json != null && json.has("line") ? fromJson(json) : new Reply(raw.strip(), null, null, null);
+        return json != null && isReply(json) ? fromJson(json) : new Reply(raw.strip(), null, null, null);
+    }
+
+    /** 문장마다(lines) 또는 옛 한 칸(line, 실험실에 붙여 넣은 옛 답) */
+    private static boolean isReply(JsonNode j) {
+        return j.has("lines") || j.has("line");
+    }
+
+    /** 답의 문장들: 문장마다 표정 · 말. 옛 한 칸(expression · line)이면 한 문장. 빈 문장은 뺀다 */
+    static List<ChatOutcome.Line> sentences(JsonNode j) {
+        List<String> faces = new ArrayList<>();
+        List<String> texts = new ArrayList<>();
+        Iterable<JsonNode> items = j.has("lines") ? j.path("lines") : List.of(j);
+        for (JsonNode s : items) {
+            faces.add(LlmJson.str(s.path("expression")));
+            String text = LlmJson.str(s.path("line"));
+            texts.add(text == null ? "" : text);
+        }
+        List<ChatOutcome.Line> out = sentences(faces, texts);
+        if (!out.isEmpty()) return out;
+        // "…"뿐인 답은 그대로 (v7): 말이 아예 없는 답과 구분해 대체 대사로 가지 않게
+        String all = String.join(" ", texts).replaceAll("\\s+", " ").strip();
+        return all.isEmpty() ? out : List.of(new ChatOutcome.Line(blankToNull(faces.get(0)), all));
+    }
+
+    /**
+     * 문장 정리 (최종 답 · 스트리밍이 같은 규칙: 다르면 음성 조각 자리가 어긋난다). 줄바꿈은 공백으로, 첫 문장 첫머리 "…"는 뗀다(v7),
+     * 비는 문장은 뺀다. 표정은 같은 순번의 것 (strict 스키마라 칸 순서가 지켜진다)
+     */
+    static List<ChatOutcome.Line> sentences(List<String> faces, List<String> texts) {
+        List<ChatOutcome.Line> out = new ArrayList<>();
+        for (int i = 0; i < texts.size(); i++) {
+            String text = texts.get(i).replaceAll("\\s*\\R\\s*", " ").strip();
+            if (out.isEmpty()) text = unlead(text).strip();
+            if (text.isEmpty()) continue;
+            String face = i < faces.size() ? blankToNull(faces.get(i)) : null;
+            out.add(new ChatOutcome.Line(face, text));
+        }
+        return out;
+    }
+
+    /**
+     * 말에 섞인 *…* 지문을 문장마다 뗀다. 지문뿐인 문장은 빼고, 다 빠지면 원래 문장들 그대로 (spoken과 같은 규칙)
+     */
+    public static List<ChatOutcome.Line> spokenLines(List<ChatOutcome.Line> lines) {
+        List<ChatOutcome.Line> kept = lines.stream()
+                .map(l -> new ChatOutcome.Line(l.emotion(), unstarred(l.content())))
+                .filter(l -> !l.content().isEmpty())
+                .toList();
+        return kept.isEmpty() ? lines : kept;
     }
 
     static Reply fromJson(JsonNode j) {
-        String emotion = blankToNull(LlmJson.str(j.path("expression")));
+        List<ChatOutcome.Line> sentences = sentences(j);
+        String emotion = sentences.isEmpty() ? null : sentences.get(0).emotion();
         String voice = blankToNull(LlmJson.str(j.path("voice")));
         String sound = blankToNull(LlmJson.str(j.path("sound")));
         String narration = blankToNull(LlmJson.str(j.path("narration")));
         if (narration != null) narration = narration.replaceAll("\\s*\\R\\s*", " "); // aside는 줄 단위라 한 줄로
-        String said = LlmJson.str(j.path("line"));
-        String line = unlead(said).isBlank() ? said : unlead(said); // "…"만 있는 답은 그대로
-        // 저장 · 다음 턴 프롬프트용 숨긴 칸은 예전 줄 모양 그대로 (aside를 읽는 코드가 안 바뀌게)
+        String line = ChatOutcome.joined(sentences);
+        // 저장 · 다음 턴 프롬프트용 숨긴 칸은 예전 줄 모양 그대로 (aside를 읽는 코드가 안 바뀌게). 표정은 첫 문장 것
         String tagged = java.util.stream.Stream.of(sound, voice)
                 .filter(java.util.Objects::nonNull)
                 .collect(Collectors.joining(", "));
@@ -178,13 +240,14 @@ public final class MateScene {
         if (narration != null) aside.add("지문: " + narration);
         // 줄바꿈은 공백으로: 옛 세 줄 파서 · 스트리밍 중 지문(narration())과 같은 규칙
         return new Reply(
-                line == null ? "" : line.replaceAll("\\s*\\R\\s*", " ").strip(),
+                line,
                 narration == null
                         ? null
                         : narration.replaceAll("\\s*\\R\\s*", " ").strip(),
                 aside.isEmpty() ? null : String.join("\n", aside),
                 emotion,
-                tagged.isEmpty() ? null : tagged);
+                tagged.isEmpty() ? null : tagged,
+                sentences);
     }
 
     private static String blankToNull(String s) {
@@ -241,11 +304,18 @@ public final class MateScene {
      * @param narration 지문 (대사 위에 보임). 없으면 null
      * @param aside 대사 밖의 칸(표정 · 목소리 · 지문 줄, 다음 턴 프롬프트용). 없으면 null @param emotion 표정 줄. 없으면 null
      * @param voice 목소리 줄 (ADR 0045, 음성 태그 이름). 없으면 null
+     * @param sentences 문장마다 표정 · 말 (명세 20 lines). 이어 붙이면 line
      */
-    public record Reply(String line, String narration, String aside, String emotion, String voice) {
+    public record Reply(
+            String line,
+            String narration,
+            String aside,
+            String emotion,
+            String voice,
+            List<ChatOutcome.Line> sentences) {
 
         public Reply(String line, String narration, String aside, String emotion) {
-            this(line, narration, aside, emotion, null);
+            this(line, narration, aside, emotion, null, List.of(new ChatOutcome.Line(emotion, line)));
         }
     }
 
@@ -513,9 +583,13 @@ public final class MateScene {
 
     // ponytail: 스트리밍으로 이미 나간 글은 못 뗀다 (저장되는 글만 깨끗). 실제 키 테스트에서 지문이 나오면 스트림 필터를 붙인다
     public static String spoken(String reply) {
-        String out = reply.replaceAll("\\*[^*\\n]{1,60}\\*", "")
+        String out = unstarred(reply);
+        return out.isEmpty() ? reply : out;
+    }
+
+    private static String unstarred(String s) {
+        return s.replaceAll("\\*[^*\\n]{1,60}\\*", "")
                 .replaceAll("[ \\t]{2,}", " ")
                 .strip();
-        return out.isEmpty() ? reply : out;
     }
 }

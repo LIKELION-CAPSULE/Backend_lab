@@ -10,6 +10,7 @@ import com.capsule.common.settings.RuntimeSettings;
 import com.capsule.common.time.ClockConfig;
 import com.capsule.content.api.CharacterQuery;
 import com.capsule.content.api.ContentTypes.CharacterInfo;
+import com.capsule.content.api.ContentTypes.ExpressionRef;
 import com.capsule.content.api.ContentTypes.Reaction;
 import com.capsule.content.api.ReactionQuery;
 import com.capsule.credit.api.CreditCommands;
@@ -384,7 +385,10 @@ public class DialogueService {
     /** 이 턴의 음성 스트림 (withVoice가 켠 요청만). 받은 음성 조각을 sink로 (false를 돌려주면 음성을 멈춤) */
     public VoiceStream voiceStream(Accepted a, java.util.function.Predicate<VoiceStream.AudioChunk> sink) {
         long mateId = a.session().characterId();
-        return voices.open(a.session().userId(), mateId, voiceTags(mateId), sink);
+        // 조각마다 문장 표정 (명세 28 audio expression). 한 답 안에서 같은 감정은 같은 표정 파일로
+        Map<String, ExpressionRef> faces = new java.util.concurrent.ConcurrentHashMap<>();
+        return voices.open(a.session().userId(), mateId, voiceTags(mateId), sink)
+                .faces(e -> faces.computeIfAbsent(e, k -> faceOf(mateId, k)));
     }
 
     /** 메이트의 목소리 태그 (ADR 0045). 설정이 없으면 빈 값 (태그 없이 읽음) */
@@ -592,6 +596,7 @@ public class DialogueService {
                         emotion,
                         reaction.motion(),
                         reaction.expression(),
+                        responseLines(characterId, outcome, reply, reaction),
                         affinity,
                         violation.isEmpty() && outcome.isEmpty(),
                         null, // audioBase64: 답장 음성은 28 스트리밍 audio 이벤트로만 (명세 28 '음성')
@@ -683,10 +688,13 @@ public class DialogueService {
      * voice는 답의 '목소리:' 줄(ADR 0045): 음성 태그에만 쓰고 화면에는 안 보낸다
      */
     public record Partial(
-            String content, String narration, @JsonIgnore String voice) {
+            String content,
+            String narration,
+            @JsonIgnore String voice,
+            @JsonIgnore List<ChatOutcome.Line> lines) {
 
         public Partial(String content, String narration) {
-            this(content, narration, null);
+            this(content, narration, null, List.of());
         }
     }
 
@@ -698,9 +706,12 @@ public class DialogueService {
         Llm.TextSink onText = new Llm.TextSink() {
             @Override
             public void accept(String raw) {
-                String content = ReplyStream.partial(raw);
-                Partial part =
-                        new Partial(content == null ? "" : content, MateScene.narration(raw), MateScene.voiceLine(raw));
+                List<ChatOutcome.Line> lines = ReplyStream.lines(raw);
+                Partial part = new Partial(
+                        lines == null ? "" : ChatOutcome.joined(lines),
+                        MateScene.narration(raw),
+                        MateScene.voiceLine(raw),
+                        lines == null ? List.of() : lines);
                 if ((part.content().isBlank() && part.narration() == null) || part.equals(last[0])) return;
                 if (state.compareAndSet(0, 1) || state.get() == 1) {
                     last[0] = part;
@@ -745,6 +756,29 @@ public class DialogueService {
         return reactions.pick(characterId, emotion, null);
     }
 
+    /** 감정 이름 → 표정 파일 (28 audio 조각의 표정). 없으면 null */
+    private ExpressionRef faceOf(long characterId, String emotion) {
+        return emotionReaction(characterId, emotion).expression();
+    }
+
+    /** 명세 20 lines: 문장마다 표정. 첫 문장은 위 expression과 같은 것. LLM 답이 아니면(대체 · 거절 대사) 한 줄에 표정 null */
+    private List<MessageResponse.Line> responseLines(
+            long characterId, Optional<ChatOutcome> outcome, String reply, Reaction first) {
+        if (outcome.isEmpty()) return List.of(new MessageResponse.Line(reply, null, null));
+        List<ChatOutcome.Line> lines = outcome.get().lines();
+        // 한 답 안에서 같은 감정은 같은 표정 파일로 (반응 표가 감정마다 여러 행이면 고르기가 무작위라)
+        Map<String, ExpressionRef> faces = new java.util.HashMap<>();
+        if (!lines.isEmpty() && lines.get(0).emotion() != null)
+            faces.put(lines.get(0).emotion(), first.expression());
+        List<MessageResponse.Line> out = new ArrayList<>();
+        for (ChatOutcome.Line l : lines) {
+            ExpressionRef face =
+                    l.emotion() == null ? null : faces.computeIfAbsent(l.emotion(), e -> faceOf(characterId, e));
+            out.add(new MessageResponse.Line(l.content(), l.emotion(), face));
+        }
+        return out;
+    }
+
     /**
      * 이미 답한 requestId면 저장된 답장. mode는 저장된 답장의 모드(요청 값이 아니라), safety는 위반 기록으로,
      * charged는 처음 답할 때와 같게: 이 requestId로 실제로 깎인 크레딧(원장). 옛 추정(사용자 말에 종류가 남음 = LLM 답장)은
@@ -772,6 +806,7 @@ public class DialogueService {
                             null,
                             null,
                             null,
+                            List.of(new MessageResponse.Line(m.getContent(), null, null)), // 표정처럼 다시 주지 않는다
                             unchanged(userId, session.characterId()),
                             false,
                             null, // audioBase64: 답장 음성은 28 스트리밍 audio 이벤트로만 (명세 28 '음성')

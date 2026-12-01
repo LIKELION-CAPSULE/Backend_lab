@@ -84,8 +84,10 @@ public class SceneChatPipeline {
         MateScene.Reply parsed = MateScene.reply(r); // JSON이 아니면(잘림 · 공급자 오류) 예외 → 대체 대사
         // 대사가 없는 답(표정 · 지문만)은 실패로: 서비스가 대체 대사로 넘긴다 (칸 이름이 화면 · 음성으로 나가지 않게)
         if (parsed.line().isBlank()) throw new IllegalStateException("메이트 답에 대사가 없음: " + r.text());
-        String reply = MateScene.spoken(parsed.line());
-        String emotion = MateScene.expression(c, parsed.emotion());
+        // 문장마다 표정 (명세 20 lines): 말에 섞인 *…* 지문은 문장마다 떼고, 표정이 목록 밖이면 null
+        List<ChatOutcome.Line> lines = MateScene.spokenLines(parsed.sentences()).stream()
+                .map(l -> new ChatOutcome.Line(MateScene.expression(c, l.emotion()), l.content()))
+                .toList();
 
         Map<String, Object> trace = new LinkedHashMap<>();
         trace.put("episode", c.episode().code());
@@ -96,7 +98,7 @@ public class SceneChatPipeline {
         trace.put("stage", in.stage());
         trace.put(SCENE_CARD, card);
         trace.put("raw", r.text());
-        return ChatOutcome.of(reply.strip(), emotion, trace);
+        return ChatOutcome.of(lines, trace);
     }
 
     public static int userTurns(List<ChatLine> history) {

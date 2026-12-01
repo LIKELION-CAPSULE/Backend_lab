@@ -53,7 +53,8 @@ class VoiceTagsTest {
                         .voice())
                 .isEqualTo(VOICE);
         // 28 reply 이벤트 data: 목소리 줄은 화면에 안 나간다
-        assertThat(com.capsule.dialogue.client.LlmJson.write(new DialogueService.Partial("왔어?", null, "속삭임")))
+        assertThat(com.capsule.dialogue.client.LlmJson.write(
+                        new DialogueService.Partial("왔어?", null, "속삭임", List.of())))
                 .doesNotContain("voice")
                 .doesNotContain("속삭임");
     }
@@ -87,12 +88,17 @@ class VoiceTagsTest {
     void theSchemaLimitsExpressionVoiceAndSoundToTheListsInGenerationOrder() {
         // 구조화 출력 (ADR 0050): 목록 밖은 공급자가 막는다. 목소리가 말보다, 말이 지문보다 먼저 만들어진다
         tools.jackson.databind.JsonNode s = MateScene.schema(mate(VOICE), true);
-        assertThat(s.path("properties").propertyNames())
-                .containsExactly("expression", "voice", "sound", "line", "narration");
+        assertThat(s.path("properties").propertyNames()).containsExactly("voice", "sound", "lines", "narration");
         assertThat(s.path("required").valueStream().map(v -> v.asString()).toList())
-                .containsExactly("expression", "voice", "sound", "line", "narration");
+                .containsExactly("voice", "sound", "lines", "narration");
         assertThat(s.path("additionalProperties").asBoolean()).isFalse();
-        assertThat(s.path("properties")
+        // 문장마다 표정 → 말 (표정이 그 문장보다 먼저 만들어진다)
+        tools.jackson.databind.JsonNode sentence =
+                s.path("properties").path("lines").path("items");
+        assertThat(sentence.path("properties").propertyNames()).containsExactly("expression", "line");
+        assertThat(sentence.path("required").size()).isEqualTo(2);
+        assertThat(sentence.path("additionalProperties").asBoolean()).isFalse();
+        assertThat(sentence.path("properties")
                         .path("expression")
                         .path("enum")
                         .valueStream()
@@ -115,15 +121,15 @@ class VoiceTagsTest {
                 .containsExactly("", "[chuckles]");
         // 태그가 없는 메이트는 목소리 칸이 없다. 지문을 안 쓰는 턴도 칸 순서는 같다 (빈 값만 허용, ADR 0053)
         assertThat(MateScene.schema(mate(Voice.NONE), true).path("properties").propertyNames())
-                .containsExactly("expression", "line", "narration");
+                .containsExactly("lines", "narration");
         assertThat(MateScene.schema(mate(VOICE), false).path("properties").propertyNames())
-                .containsExactly("expression", "voice", "sound", "line", "narration");
+                .containsExactly("voice", "sound", "lines", "narration");
         assertThat(MateScene.schema(mate(VOICE), false)
                         .path("required")
                         .valueStream()
                         .map(v -> v.asString())
                         .toList())
-                .containsExactly("expression", "voice", "sound", "line", "narration");
+                .containsExactly("voice", "sound", "lines", "narration");
     }
 
     @Test
@@ -164,7 +170,7 @@ class VoiceTagsTest {
     void deliveryGoesOnEveryPieceAndTheSoundOnlyOnTheFirst() {
         VoiceStreamTest.EchoTts tts = new VoiceStreamTest.EchoTts();
         VoiceStream v = new VoiceStream(tts, "v", null, 1.0, null, VOICE, 6, c -> true);
-        v.onText("알지.", "피식, 속삭임");
+        v.onText("알지.", "피식, 속삭임", List.of());
         v.finish("알지. 그 녀석 맞아!");
         v.await(Duration.ofSeconds(5));
         assertThat(tts.asked).extracting(s -> s.tags()).containsExactly("[chuckles] [whispers]", "[whispers]");
@@ -172,7 +178,7 @@ class VoiceTagsTest {
         // 첫 조각이 읽을 게 없으면(ㅋㅋ) 소리 태그는 다음 조각으로
         VoiceStreamTest.EchoTts laugh = new VoiceStreamTest.EchoTts();
         VoiceStream u = new VoiceStream(laugh, "v", null, 1.0, null, VOICE, 6, c -> true);
-        u.onText("ㅋㅋㅋ.", "피식");
+        u.onText("ㅋㅋㅋ.", "피식", List.of());
         u.finish("ㅋㅋㅋ. 진짜 그랬어?");
         u.await(Duration.ofSeconds(5));
         assertThat(laugh.asked).extracting(s -> s.tags()).containsExactly("[chuckles]");

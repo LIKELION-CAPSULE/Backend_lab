@@ -1,14 +1,18 @@
 package com.capsule.dialogue.service;
 
+import com.capsule.content.api.ContentTypes.ExpressionRef;
 import com.capsule.dialogue.client.TtsClient;
 import com.capsule.dialogue.client.TtsClient.Speech;
 import com.capsule.dialogue.dto.CharacterContent;
+import com.capsule.dialogue.dto.ChatOutcome;
 import java.time.Duration;
 import java.util.Base64;
+import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Function;
 import java.util.function.Predicate;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -23,8 +27,8 @@ public class VoiceStream {
     private static final Logger log = LoggerFactory.getLogger(VoiceStream.class);
     private static final ExecutorService THREADS = Executors.newVirtualThreadPerTaskExecutor();
 
-    /** SSE audio 이벤트 data */
-    public record AudioChunk(int seq, String format, String data) {}
+    /** SSE audio 이벤트 data. expression = 이 조각이 읽는 문장의 표정 (명세 28, 없으면 null = 앞 표정 그대로) */
+    public record AudioChunk(int seq, String format, String data, ExpressionRef expression) {}
 
     /** SSE audio_end 이벤트 data */
     public record AudioEnd(int chunks, boolean complete) {}
@@ -54,6 +58,19 @@ public class VoiceStream {
     private volatile int generation;
 
     private CompletableFuture<Void> tail = CompletableFuture.completedFuture(null);
+
+    /** 감정 이름 → 표정 파일 (명세 28 audio expression). 기본은 표정 없음 */
+    private Function<String, ExpressionRef> faceOf = e -> null;
+    /** 지금 글의 문장들 (문장마다 표정) · 그 글에서 이미 조각으로 넘긴 자리. this 안에서만 */
+    private List<ChatOutcome.Line> lines = List.of();
+
+    private int at;
+
+    /** 조각마다 그 문장의 표정을 붙인다 */
+    public VoiceStream faces(Function<String, ExpressionRef> faceOf) {
+        this.faceOf = faceOf;
+        return this;
+    }
 
     public VoiceStream(
             TtsClient tts,
@@ -99,22 +116,41 @@ public class VoiceStream {
 
     /** 지금까지의 답장 글 전체 (28 reply). 끝난 문장이 있으면 음성으로 넘긴다 */
     public synchronized void onText(String soFar) {
-        for (String piece : segmenter.feed(soFar)) enqueue(piece);
+        for (String piece : segmenter.feed(soFar)) enqueue(piece, soFar);
     }
 
-    /** @param voiceLine 답의 '목소리:' 줄 (ADR 0045). 표정 줄처럼 말보다 먼저 온다. 없으면 null(태그 없음) */
-    public synchronized void onText(String soFar, String voiceLine) {
+    /**
+     * @param voiceLine 답의 '목소리:' 줄 (ADR 0045). 표정 줄처럼 말보다 먼저 온다. 없으면 null(태그 없음)
+     * @param lines 지금까지의 문장들 (ReplyStream.lines): 이어 붙이면 soFar. 조각마다 그 문장의 표정을 붙인다
+     */
+    public synchronized void onText(String soFar, String voiceLine, List<ChatOutcome.Line> lines) {
         // 대사가 처음 온 때 한 번 정한다: 목소리 줄이 대사 뒤에 오면(순서를 어김) 한 답 안에서 말투가 바뀌지 않게 태그 없음
         if (!tagsPicked) {
             picked = tags.pick(voiceLine);
             tagsPicked = true;
         }
-        onText(soFar);
+        this.lines = lines;
+        onText(lines.isEmpty() ? soFar : spokenText(lines));
+    }
+
+    /**
+     * 음성으로 자를 글: 문장 사이를 줄바꿈으로 (줄바꿈은 조각 끝이라 마침표 없는 문장도 제 조각 = 제 표정을 갖는다).
+     * 화면 글(공백으로 이음)과 구분자 길이가 같아 ReplyStream.faceAt 자리 계산은 그대로
+     */
+    private static String spokenText(List<ChatOutcome.Line> lines) {
+        return String.join("\n", lines.stream().map(ChatOutcome.Line::content).toList());
     }
 
     /** 최종 답장(done.content): 남은 글을 넘긴다. 대체 대사 · 거절 대사처럼 reply 없이 온 글도 여기서 전부 */
     public synchronized void finish(String finalText) {
-        for (String piece : segmenter.flush(finalText)) enqueue(piece);
+        finish(finalText, List.of());
+    }
+
+    /** @param lines 최종 문장들 (done.lines): 이어 붙이면 finalText */
+    public synchronized void finish(String finalText, List<ChatOutcome.Line> lines) {
+        this.lines = lines;
+        String text = lines.isEmpty() ? finalText : spokenText(lines);
+        for (String piece : segmenter.flush(text)) enqueue(piece, text);
     }
 
     /**
@@ -128,6 +164,7 @@ public class VoiceStream {
         picked = CharacterContent.Voice.Picked.NONE; // 원래 답이 고른 목소리는 대체 대사에 맞지 않는다
         tagsPicked = true;
         segmenter.restart();
+        at = 0;
         finish(fallbackText);
     }
 
@@ -158,7 +195,15 @@ public class VoiceStream {
         }
     }
 
-    private void enqueue(String piece) {
+    /** @param text 조각을 자른 글 (조각이 어느 문장인지 찾는다) */
+    private void enqueue(String piece, String text) {
+        // 조각이 시작하는 자리의 문장 표정. 스트리밍 글과 최종 글이 달라(*…* 지문을 뗌) 못 찾으면 null(앞 표정 그대로)
+        int start = text.indexOf(piece, at);
+        String emotion = null;
+        if (start >= 0) {
+            at = start + piece.length();
+            emotion = ReplyStream.faceAt(lines, start);
+        }
         String spoken = SpeechText.clean(piece); // 지문 · 이모지 · ㅋㅋ 등은 음성에서만 뺀다 (글은 그대로)
         if (spoken == null) return; // 읽을 게 없는 조각은 첫 조각(소리 태그)을 쓰지 않는다
         int round = generation;
@@ -166,17 +211,25 @@ public class VoiceStream {
         String t = ((firstPiece ? picked.sound() : "") + " " + picked.delivery()).strip();
         firstPiece = false;
         String pieceTags = t.isEmpty() ? null : t;
-        tail = tail.thenRunAsync(() -> speak(spoken, round, pieceTags), THREADS);
+        String face = emotion;
+        tail = tail.thenRunAsync(() -> speak(spoken, round, pieceTags, face), THREADS);
     }
 
-    /** @param spoken 읽기용으로 다듬은 조각 */
-    private void speak(String spoken, int round, String pieceTags) {
+    /** @param spoken 읽기용으로 다듬은 조각 @param emotion 그 문장의 표정 이름 (파일은 여기서 찾는다: 잠금 · LLM 스레드 밖) */
+    private void speak(String spoken, int round, String pieceTags, String emotion) {
         synchronized (sendLock) {
             if (closed) return; // 남은 조각은 TTS를 부르지 않는다 (비용)
             if (round != generation) return; // 대체 대사로 바뀌기 전에 줄 서 있던 원래 답 조각은 버린다
         }
+        ExpressionRef face = null;
         try {
-            tts.speak(new Speech(spoken, voice, speed, instructions, model, pieceTags), this::send);
+            if (emotion != null) face = faceOf.apply(emotion);
+        } catch (RuntimeException e) {
+            log.warn("음성 조각 표정 찾기 실패 ({}): {}", emotion, e.toString()); // 표정 없이 음성은 보낸다
+        }
+        ExpressionRef shown = face;
+        try {
+            tts.speak(new Speech(spoken, voice, speed, instructions, model, pieceTags), bytes -> send(bytes, shown));
         } catch (RuntimeException e) {
             synchronized (sendLock) {
                 failed = true;
@@ -186,12 +239,12 @@ public class VoiceStream {
         }
     }
 
-    private void send(byte[] bytes) {
+    private void send(byte[] bytes, ExpressionRef face) {
         if (bytes.length == 0) return;
         String data = Base64.getEncoder().encodeToString(bytes);
         synchronized (sendLock) {
             if (closed) return;
-            if (!sink.test(new AudioChunk(seq, TtsClient.FORMAT, data))) {
+            if (!sink.test(new AudioChunk(seq, TtsClient.FORMAT, data, face))) {
                 // 받을 사람이 없다 (연결 끊김): 남은 음성은 만들지 않는다
                 closed = true;
                 failed = true;

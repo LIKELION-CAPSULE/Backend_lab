@@ -73,7 +73,13 @@ class MateSceneTest {
         // 고를 값은 스키마가 막는다). 지문 정의는 속마음 · 상황 한 줄: "소설처럼" · "왜 이렇게 말하는지"(메타 지문) · 앞 지문 금지(코드가
         // 간격을 둔다) · 영상통화 전제(mate.system 첫 줄과 중복)는 뺐다 (독립 심사 2026-12-01)
         assertThat(MateScene.systemVars(CHAERIN, 1).get("format"))
-                .contains("expression: 지금 네 표정", "- 삐짐\n", "- 집중\n", "line:", "narration: 이 말을 하는 지금 네 속마음")
+                .contains(
+                        "lines:",
+                        "expression: 이 문장을 말할 때 네 표정",
+                        "- 삐짐\n",
+                        "- 집중\n",
+                        "line: 그 문장",
+                        "narration: 이 말을 하는 지금 네 속마음")
                 .doesNotContain("서운하거나", "하던 일을", "쌀쌀맞게 받을 때", "한두 문장")
                 .doesNotContain("소설처럼", "왜 이렇게 말하는지", "앞 지문", "영상통화");
         // 표정 줄이 없거나 목록 밖이면 null (얼굴 그대로): 첫 표정('삐짐')으로 바꾸지 않는다 (A1, 명세 19 · 20)

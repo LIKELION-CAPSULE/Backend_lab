@@ -56,8 +56,12 @@ public class FakeProvider implements LlmProvider {
                 false);
     }
 
-    /** 구조화 출력 (ADR 0050): 스키마 칸 순서대로, enum 칸은 첫 값, line은 용도별 가짜 대사, 다른 글 칸은 빈 값 */
+    /** 구조화 출력 (ADR 0050): 스키마 칸 순서대로, enum 칸은 첫 값, line은 용도별 가짜 대사, 배열은 한 칸, 다른 글 칸은 빈 값 */
     private static String bySchema(tools.jackson.databind.JsonNode schema, String line) {
+        return LlmJson.write(fill(schema, line));
+    }
+
+    private static Map<String, Object> fill(tools.jackson.databind.JsonNode schema, String line) {
         Map<String, Object> out = new java.util.LinkedHashMap<>();
         schema.path("properties").properties().forEach(p -> {
             tools.jackson.databind.JsonNode e = p.getValue().path("enum");
@@ -65,9 +69,11 @@ public class FakeProvider implements LlmProvider {
                     p.getKey(),
                     e.isArray() && !e.isEmpty()
                             ? e.get(0).asString()
-                            : p.getKey().equals("line") ? line : "");
+                            : "array".equals(p.getValue().path("type").asString())
+                                    ? List.of(fill(p.getValue().path("items"), line))
+                                    : p.getKey().equals("line") ? line : "");
         });
-        return LlmJson.write(out);
+        return out;
     }
 
     /** 결정: 질문마다 첫 보기를 확신도 0.9로 (신호 질문이면 첫 보기 NEUTRAL → 호감도 0) */

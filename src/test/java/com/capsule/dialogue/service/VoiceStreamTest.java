@@ -2,7 +2,9 @@ package com.capsule.dialogue.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.capsule.content.api.ContentTypes.ExpressionRef;
 import com.capsule.dialogue.client.TtsClient;
+import com.capsule.dialogue.dto.ChatOutcome;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Base64;
@@ -54,6 +56,31 @@ class VoiceStreamTest {
                 .extracting(c -> new String(Base64.getDecoder().decode(c.data()), StandardCharsets.UTF_8))
                 .containsExactly("알지.", "그리핀도르 그 녀석!", "퀴디치에서 맨날 붙는 애.");
         assertThat(tts.asked).allSatisfy(s -> assertThat(s.voice()).isEqualTo("coral"));
+    }
+
+    @Test
+    void eachPieceCarriesTheFaceOfItsSentence() {
+        VoiceStream v = new VoiceStream(new EchoTts(), "coral", 1.0, null, 6, sent::add)
+                .faces(e -> new ExpressionRef(e, e + ".exp3.json"));
+        // 스트리밍 중: 첫 문장만 끝남. 최종: 둘째 문장은 다른 표정
+        v.onText("알지. 그리", null, List.of(new ChatOutcome.Line("웃음", "알지."), new ChatOutcome.Line("삐짐", "그리")));
+        v.finish(
+                "알지. 그리핀도르 그 녀석!",
+                List.of(new ChatOutcome.Line("웃음", "알지."), new ChatOutcome.Line("삐짐", "그리핀도르 그 녀석!")));
+        v.await(Duration.ofSeconds(5));
+        assertThat(sent).extracting(c -> c.expression().name()).containsExactly("웃음", "삐짐");
+
+        // 마침표 없는 문장도 제 조각 · 제 표정 (문장 사이를 줄바꿈으로 자른다)
+        sent.clear();
+        EchoTts tts = new EchoTts();
+        VoiceStream u = new VoiceStream(tts, "coral", 1.0, null, 6, sent::add)
+                .faces(e -> new ExpressionRef(e, e + ".exp3.json"));
+        List<ChatOutcome.Line> lines = List.of(new ChatOutcome.Line("웃음", "그래"), new ChatOutcome.Line("삐짐", "진짜 그랬어?"));
+        u.onText("그래 진짜", null, List.of(lines.get(0), new ChatOutcome.Line("삐짐", "진짜")));
+        u.finish("그래 진짜 그랬어?", lines);
+        u.await(Duration.ofSeconds(5));
+        assertThat(tts.asked).extracting(TtsClient.Speech::text).containsExactly("그래", "진짜 그랬어?");
+        assertThat(sent).extracting(c -> c.expression().name()).containsExactly("웃음", "삐짐");
     }
 
     @Test
