@@ -477,14 +477,14 @@ public final class MateScene {
         if (in.summary() != null && !in.summary().isBlank()) L.add(PAST + in.summary());
         // 이번 턴 사실 줄 (v10, ADR 0057): 넘겨진 질문 · 먼저 건 말 · 꺼내 둔 얘기 · 방금 생긴 일 · 지금 하는 일. 정책(PolicyService)이
         // 조건이 맞는 턴에만 한 줄씩 넣는다. "이번 답: 묻지 않고 받는다" 같은 지시 줄(v5 힌트)과 "할 말 없어 보이면 꺼낼 얘기" 줄은 뺐다:
-        // 지시는 답을 평균으로 누르고, 소재는 '방금 있었던 일' 사실로 간다
+        // 지시는 답을 평균으로 누르고, 소재는 '네 쪽 얘기' 사실로 간다
         L.addAll(in.policy().facts());
         L.add("</상황>");
         return String.join("\n", L);
     }
 
     /** 사실 줄 머리 (품질 측정 materials가 소재를 세는 데 쓴다) */
-    static final String HAPPENED = "방금 있었던 일: ";
+    static final String OWN = "네 쪽 얘기: ";
 
     static final String DOING = "지금 너는 ";
 
@@ -503,8 +503,8 @@ public final class MateScene {
                 else if (line.startsWith("<하다 만 이야기")) out.add("하다 만 이야기");
                 else if (line.startsWith("<방금 말에 떠오른")) out.add("떠오른 기억");
                 else if (line.startsWith("<지난 만남")) out.add("지난 만남");
-            } else if (line.startsWith(HAPPENED))
-                out.add("소재: " + line.substring(HAPPENED.length()).strip());
+            } else if (line.startsWith(OWN))
+                out.add("소재: " + line.substring(OWN.length()).strip());
             else if (line.startsWith(DOING))
                 out.add("소재: " + line.substring(DOING.length()).strip());
             else if (section.startsWith("<방금 나온 얘기에 대해") && line.startsWith("- ") && line.contains(":"))

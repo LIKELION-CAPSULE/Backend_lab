@@ -400,7 +400,9 @@ public final class DialoguePolicy {
         if (th != null
                 && (move.equals("follow") || move.equals("ask") || move.equals("empathize"))
                 && (sig.shortText() || sig.laugh())) rows.add("상대가 아까 꺼낸 얘기: '" + th.text() + "'");
-        if (material != null) rows.add(move.equals("initiate") ? "지금 너는 " + material : "방금 있었던 일: " + material);
+        // 화제 전환 소재는 '네 쪽 얘기'로: "방금 있었던 일"이라 쓰니 옛 일("어릴 때 …")이 지금 일로, 또 상대가 한 말("이겼다며")로 읽혔다
+        // (v10 채린 측정 EP02 장면 · 안전). topics엔 방금 일 · 옛 일 · 버릇이 섞여 있다
+        if (material != null) rows.add(move.equals("initiate") ? MateScene.DOING + material : MateScene.OWN + material);
         else if (st.beats >= AMBIENT
                 && (move.equals("follow") || move.equals("answer") || move.equals("ask"))
                 && ep != null) {

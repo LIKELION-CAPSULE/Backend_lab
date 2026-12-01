@@ -70,13 +70,13 @@ flowchart TD
 | 상황 카드 | 이번 턴에만 들어가는 사실 묶음. 사용자 말 바로 앞에 `<상황> … </상황>`으로 붙는다. 끝에 정책의 사실 줄 | `MateScene.card` |
 | 대화 상태 | 연결마다 한 행. 화제 상태 · 메이트의 마지막 질문과 그 상태(답 기다림 · 답 받음 · 넘겨짐) · 그만 꺼낼 낱말 · 최근 행동 · 쓴 소재 · 상대 기분 · 상대가 꺼내 둔 얘기 · 턴 수. 모델에는 가지 않는다. 연결이 끝나면 지운다 | `dialogue_states`, `PolicyState`, `PolicyService` |
 | 행동(move) | 이번 답에서 메이트가 할 것: follow(받아 넓힘) · ask · answer · tease · laugh_along · empathize · switch(화제 전환) · initiate(먼저 뭔가 함). 코드 또는 결정 모델이 정하고, 모델에는 안 간다. 어떤 사실 줄을 넣을지 · 후보 검사에만 쓴다 | `DialoguePolicy.MOVES` |
-| 사실 줄 | 카드 끝의 한 줄짜리 사실. "네가 물은 '…'에 상대는 답 대신 웃기만 했다" · "방금 네가 먼저 말을 걸었다: '…'" · "상대가 아까 꺼낸 얘기: '…'" · "방금 있었던 일: …" · "지금 너는 …". 조건이 맞을 때만, 지시문("~해라")은 없다 | `DialoguePolicy.facts`, `ChatInput.Policy.facts` |
+| 사실 줄 | 카드 끝의 한 줄짜리 사실. "네가 물은 '…'에 상대는 답 대신 웃기만 했다" · "방금 네가 먼저 말을 걸었다: '…'" · "상대가 아까 꺼낸 얘기: '…'" · "네 쪽 얘기: …" · "지금 너는 …". 조건이 맞을 때만, 지시문("~해라")은 없다 | `DialoguePolicy.facts`, `ChatInput.Policy.facts` |
 | 후보 검사 | 답이 온 뒤 코드가 매기는 탈락 · 벌점. 되묻기 · 3-gram 겹침 0.5 이상 · 존댓말은 탈락 | `DialoguePolicy.check` |
 | 반응 | 사용자가 말하지 않았는데 메이트가 먼저 하는 말. 자리 비움 · 복귀 · 말 걸기(19)와 연결 첫마디(16). 대화에 저장되지만 대화방 목록(32)에는 안 나온다 | `chat_messages.reaction` |
 | 지문 | 말풍선 위에 보이는 짧은 글. 메이트의 속마음 · 처한 상황. 눈에 보이는 동작 · 표정 · 옷 · 배경은 쓰지 않는다(화면이 보여 줌). 코드가 정한 턴에만, 많아야 세 답에 한 번 | 응답 `narration`, `MateScene.narrate` |
 | 표정 | 메이트 Live2D 얼굴. 메이트마다 정해진 8개 중 LLM이 하나 고른다 | 답 칸 `expression` → 응답 `emotion` · `expression` |
 | 목소리 태그 | 화면에 안 나오고 음성에만 붙는 말투 · 소리 표시. 예: `[curtly]`(퉁명), `[chuckles]`(피식). ElevenLabs v3 · v4 모델만 읽는다 | 답 칸 `voice` · `sound`, `profile.yml`의 `voice` |
-| 소재 | 메이트 쪽에서 일어난 일 한 줄. 장면마다 90개 남짓. 정책이 화제 전환(switch) · 말 걸기(initiate)로 정한 턴에 안 쓴 것부터 하나를 사실 줄("방금 있었던 일: …" · "지금 너는 …")로 넣는다 | `episodes[].topics`, `DialoguePolicy.material` |
+| 소재 | 메이트 쪽에서 일어난 일 한 줄. 장면마다 90개 남짓. 정책이 화제 전환(switch) · 말 걸기(initiate)로 정한 턴에 안 쓴 것부터 하나를 사실 줄("네 쪽 얘기: …" · "지금 너는 …")로 넣는다. "방금 있었던 일"이라 쓰면 옛 일 · 상대 말로 읽혔다(v10 채린 측정) | `episodes[].topics`, `DialoguePolicy.material` |
 | 로어북 | 대화에 특정 낱말이 나오면 그때만 넣는 설정 카드. 한 턴 최대 3장 | `lore`, `episodes[].lore`, `CharacterContent.loreFor` |
 | 기억 | 메이트가 사용자에 대해 아는 사실. 최대 20줄. 늘 아는 것(PROFILE) · 있었던 일(EVENT) · 하다 만 이야기(THREAD) | `character_memories`, `MemoryKeeper` |
 | 지난 만남 카드 | 연결이 끝날 때 LLM이 쓰는 한두 문장 요약. 최근 2장만 남긴다 | `conversation_recaps`, `ClosingWriter.recap` |
@@ -473,14 +473,14 @@ sequenceDiagram
 | 7-1 | `방금 네가 먼저 말을 걸었다: '…'` | 직전 메이트 줄이 먼저 건 말(첫마디 · 반응: 숨긴 칸이 `상황: `으로 시작)일 때 | `PolicyService.opened` |
 | 7-2 | `네가 물은 '…'에 상대는 답 대신 웃기만 했다.` / `딴 얘기를 했다.` | 답 기다리는 질문이 있는데 이번 말이 넘김(웃음만, 또는 결정 모델이 '넘겼다')일 때 | `PolicyState.lastQuestion` |
 | 7-3 | `상대가 아까 꺼낸 얘기: '…'` | 상대가 2~8턴 전에 꺼낸 자기 얘기가 있고, 행동이 follow · ask · empathize이고, 이번 말이 짧거나 웃음일 때 | `PolicyState.userThread` |
-| 7-4 | `방금 있었던 일: …` | 행동이 switch(화제 전환)일 때. 지금 장면 소재 중 안 쓴 것 하나 | `episodes[].topics`, `DialoguePolicy.material`, `MateScene.HAPPENED` |
+| 7-4 | `네 쪽 얘기: …` | 행동이 switch(화제 전환)일 때. 지금 장면 소재 중 안 쓴 것 하나 (소재엔 방금 일 · 옛 일 · 버릇이 섞여 있어 '네 쪽'으로만 묶는다) | `episodes[].topics`, `DialoguePolicy.material`, `MateScene.OWN` |
 | 7-5 | `지금 너는 …` | 행동이 initiate일 때 소재 하나. 또는 5턴 동안 새 일이 없고 행동이 follow · answer · ask면 배경으로 하나(그 뒤 '하는 일'로 남음) | `MateScene.DOING`, `DialoguePolicy.AMBIENT` |
 
 - 기억 · 로어북 문장의 "사용자"는 상대 이름으로 바꾼다. 조사도 받침에 맞춘다("사용자는 고2" → "민준은 고2", `PromptVars.subject`).
 - 날짜가 있는 기억은 오늘과의 거리를 붙인다: "12/1(오늘) 실기 모의고사"(`MemoryKeeper.dated`).
 - 로어북 키는 띄어쓰기 · 영문 대소문자를 가리지 않는다. 한 글자 키('쌤' · '집')는 낱말로 홀로 있거나 조사가 붙었을 때만 걸린다(`CharacterContent.hit`).
 - 카드를 시스템이 아니라 사용자 말 앞에 두는 이유: 매 턴 바뀌는 글이 시스템에 있으면 그 뒤 대화 전체가 캐시되지 않는다(ADR 0047).
-- 카드에는 대화 예시 · 지시문 · 행동 이름 · 대화 상태가 없다. 사실만(ADR 0053 · 0056). 품질 측정은 `HAPPENED` · `DOING` 줄을 '소재: …'로 센다(`MateScene.materials`).
+- 카드에는 대화 예시 · 지시문 · 행동 이름 · 대화 상태가 없다. 사실만(ADR 0053 · 0057). 품질 측정은 `OWN` · `DOING` 줄을 '소재: …'로 센다(`MateScene.materials`).
 
 예시 (값은 지어낸 것):
 ```
