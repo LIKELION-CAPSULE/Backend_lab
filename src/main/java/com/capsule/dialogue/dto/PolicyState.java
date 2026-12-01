@@ -30,6 +30,8 @@ public class PolicyState {
     public Thread userThread;
     public LastMate lastMate;
     public String mateDoing;
+    public List<String> attitudes = new ArrayList<>(); // 최근 상대 태도 (호감도 되풀이 상한, ADR 0058)
+    public boolean confided; // 고민 털어놓음 +2는 연결당 한 번
 
     public PolicyState() {}
 

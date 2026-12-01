@@ -217,7 +217,7 @@ LLM · TTS가 닿는 API만 적는다. 요청 · 응답 필드 전체는 [`docs/
 2. 안전 판정(`SafetyGuard.violation`). 위반이면 LLM 없이 거절 대사. 지금 기본 판정은 아무것도 잡지 않는다(`PassingSafetyChecker`, J-17).
 3. 정책 계획(`PolicyService.plan`, v10). 위반 턴은 건너뛴다. 대화 상태(`dialogue_states`)를 읽고:
    - 신호(`DialoguePolicy.signals`): 웃음만 · 맞장구("ㅇㅇ" · "응") · 짧음 · 질문 · 피곤 · 간다는 말.
-   - 읽기: 신호가 뚜렷하면 코드가 바로 정한다(`fastRead`. 예: 답 기다리는 질문에 웃음만 → tease, 단답 두 번 → switch, 피곤 → empathize). 아니면 결정 모델(`Decider`, 용도 DECIDE, Jev → 실패하면 Haiku)에 객관식 다섯: move(행동) · topic_status(화제 상태) · user_act(상대가 한 것) · user_mood(상대 기분) · pending(내 질문에 답했나, 답 기다리는 질문이 있을 때만). 확신이 낮으면(행동 0.5 · 기분 · 넘겨짐 0.6 미만) 그 답은 버린다. 읽기가 실패하면 follow로 계속한다.
+   - 읽기: 신호가 뚜렷하면 코드가 바로 정한다(`fastRead`. 예: 답 기다리는 질문에 웃음만 → tease, 단답 두 번 → switch, 피곤 → empathize). 아니면 결정 모델(`Decider`, 용도 DECIDE, Jev → 실패하면 Haiku)에 객관식 여섯: move(행동) · topic_status(화제 상태) · user_act(상대가 한 것) · user_mood(상대 기분) · pending(내 질문에 답했나, 답 기다리는 질문이 있을 때만). 확신이 낮으면(행동 0.5 · 기분 · 넘겨짐 0.6 미만) 그 답은 버린다. 읽기가 실패하면 follow로 계속한다.
    - 가드(`guard`): 답 안 받은 질문 위에 또 묻지 않는다 · 최근 6답 중 질문 2개 이상이면 묻지 않는다 · 화제가 다 됐으면 switch · 상대가 꺼내 둔 얘기가 있으면 switch 대신 follow · 가라앉은 상대(속상 · 불안 · 피곤)에는 tease · switch 금지 · 같은 행동 3연속이면 바꿈 · 간다는 말에는 새 얘기 금지.
    - 사실 줄(`facts`): 조건이 맞는 줄만 카드 끝에(4-3). switch · initiate면 장면 소재 중 안 쓴 것 하나를 고른다(`material`).
 4. LLM을 한 번 부른다(`SceneChatPipeline.reply`). DB 트랜잭션은 열지 않는다. 20은 다 받고, 28은 스트리밍으로.
@@ -538,7 +538,7 @@ sequenceDiagram
 |---|---|---|
 | 이번 연결의 장면 · 배경 · 의상 | 코드 (친밀도 단계 · 51 선택) | `EpisodeService.open` |
 | 넣을 기억 · 로어북 카드 | 코드 (종류 · 키워드) | `MateScene.card` |
-| 행동(move) | 코드 (신호가 뚜렷할 때) 또는 결정 모델 (Jev → Haiku, 객관식 다섯) | `DialoguePolicy.fastRead` · `Decider` |
+| 행동(move) | 코드 (신호가 뚜렷할 때) 또는 결정 모델 (Jev → Haiku, 객관식 여섯) | `DialoguePolicy.fastRead` · `Decider` |
 | 가드 (흐름과 어긋나는 행동 바꾸기) | 코드 | `DialoguePolicy.guard` |
 | 사실 줄 · 어떤 소재 | 코드 (행동 · 상태 · 안 쓴 것부터) | `DialoguePolicy.facts` · `material` |
 | 후보 검사 · 고르기 | 코드 (탈락 · 벌점) | `DialoguePolicy.check` · `pick` |
@@ -571,7 +571,7 @@ sequenceDiagram
 | REACTION | smart → `claude-sonnet-5-5` | 800 | 19 반응 (#337부터 smart) |
 | SUMMARY | fast → `claude-haiku-5-5` | 600 | 지난 만남 카드 |
 | MEMORY | fast → `claude-haiku-5-5` | 300 | 기억 한 줄 · 연결 끝 회고 |
-| DECIDE | fast → `claude-haiku-5-5` (또는 Jev `jev-1.13.0`) | 200 | 정책 읽기(객관식 다섯) · 기억 정리 결정 |
+| DECIDE | fast → `claude-haiku-5-5` (또는 Jev `jev-1.13.0`) | 200 | 정책 읽기(객관식 여섯) · 기억 정리 결정 |
 | EVAL_JUDGE | judge → `claude-opus-5-5` | 600 (품질 심사는 코드가 1500으로 덮음) | 품질 테스트 · 실험실 평가 |
 
 - OpenAI로 넘어가면 smart = `gpt-5`, fast = `gpt-5-mini`.

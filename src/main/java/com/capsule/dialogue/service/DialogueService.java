@@ -633,9 +633,11 @@ public class DialogueService {
                     status.setRollbackOnly(); // 답하는 사이 연결이 끝났다: 정산·요약이 끝난 세션에 남기지 않는다
                     return null;
                 }
-                // 메이트는 점수를 매기지 않는다 (I-1, ADR 0039 · 0051). 0점이어도 부른다: 그날 대화 턴 +1(친밀도) · 잠금 순서
+                // 호감도 (ADR 0058): 정책 읽기가 고른 상대 태도의 점수. 대체 대사 · 위반 · 읽기 실패 턴은 0.
+                // 0점이어도 부른다: 그날 대화 턴 +1(친밀도) · 잠금 순서
+                ChatScore score = plan != null && outcome.isPresent() ? plan.score() : ChatScore.none();
                 AffinityChange affinity =
-                        relationCommands.applyChatScore(userId, characterId, sessionId, requestId, ChatScore.none());
+                        relationCommands.applyChatScore(userId, characterId, sessionId, requestId, score);
                 ChatMessage saved = messages.save(ChatMessage.reply(
                                 conversation.getId(), sessionId, requestId, reply, mode.name(), Instant.now(clock))
                         .withAside(aside));

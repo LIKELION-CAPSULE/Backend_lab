@@ -131,7 +131,9 @@ public class RelationService implements RelationQuery, RelationCommands {
             LocalDate day = IntimacyPolicy.dayOf(endedAt);
             int creditedToday = relations.creditedOn(rel.getId(), day).orElse(0);
             boolean chatted = relations.chatTurnsOn(rel.getId(), day).orElse(0) > 0;
-            int credited = IntimacyPolicy.credit(connectedSeconds, creditedToday, chatted);
+            // 대화 보너스 (ADR 0058): 그날 대화로 오른 호감도(relation_logs CHAT 합)
+            int gain = logs.chatGainSince(rel.getId(), day.atStartOfDay(ClockConfig.KST).toInstant());
+            int credited = IntimacyPolicy.credit(connectedSeconds, creditedToday, chatted, gain);
             int stageBefore = rel.getStage();
             int stageAfter = Math.max(stageBefore, IntimacyPolicy.stageOf(rel.getCreditedSeconds() + credited));
             // 레벨 · 함께한 시간 누적은 호감도 화면(대화 · 실험실)이 아직 써서 같이 갱신한다. 연결 시간 누적은 addIntimacy
@@ -197,13 +199,14 @@ public class RelationService implements RelationQuery, RelationCommands {
     @Transactional(readOnly = true)
     public int previewStage(long userId, long characterId, Instant at, int connectedSeconds) {
         Optional<Relation> found = relations.findByUserIdAndCharacterId(userId, characterId);
-        if (found.isEmpty()) return IntimacyPolicy.stageOf(IntimacyPolicy.credit(connectedSeconds, 0, false));
+        if (found.isEmpty()) return IntimacyPolicy.stageOf(IntimacyPolicy.credit(connectedSeconds, 0, false, 0));
         Relation rel = found.get();
         // settleIntimacy와 같은 계산 (잠그지 않고 읽기만: 미리보기라 그사이 바뀌어도 22에서 다시 정산)
         LocalDate day = IntimacyPolicy.dayOf(at);
         int creditedToday = relations.creditedOn(rel.getId(), day).orElse(0);
         boolean chatted = relations.chatTurnsOn(rel.getId(), day).orElse(0) > 0;
-        int credited = IntimacyPolicy.credit(connectedSeconds, creditedToday, chatted);
+        int gain = logs.chatGainSince(rel.getId(), day.atStartOfDay(ClockConfig.KST).toInstant());
+        int credited = IntimacyPolicy.credit(connectedSeconds, creditedToday, chatted, gain);
         return Math.max(rel.getStage(), IntimacyPolicy.stageOf(rel.getCreditedSeconds() + credited));
     }
 

@@ -657,8 +657,8 @@ class DialogueTest {
 
     @Test
     void mateIsNeverScoredAndTheCallKeepsTheDailyTurnCount() throws Exception {
-        // 메이트는 말의 종류 · 점수를 매기지 않는다 (I-1, ADR 0039 · 0051). 그래도 applyChatScore는 0점으로 부른다:
-        // 그날 대화 턴 +1(친밀도)과 잠금 순서(연결 → relation → 대화)를 지키려고. 결정 모델도 답장에는 부르지 않는다
+        // 호감도는 정책 읽기의 태도 문항에서 온다 (ADR 0058). 이 테스트의 결정 모델 mock은 null을 돌려 읽기가 fail-open → 태도 없음 → 0점.
+        // 0점이어도 applyChatScore는 부른다: 그날 대화 턴 +1(친밀도)과 잠금 순서(연결 → relation → 대화)를 지키려고
         UUID requestId = UUID.randomUUID();
         when(relationCommands.applyChatScore(userId, CHARACTER_ID, sessionId, requestId, ChatScore.none()))
                 .thenReturn(change(0, 80));
