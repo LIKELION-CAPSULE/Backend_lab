@@ -117,7 +117,10 @@ class DialoguePolicyTest {
         DialoguePolicy.Read confide =
                 DialoguePolicy.fromDecisions(Map.of("attitude", new Decider.Decision("CONFIDE", 0.8)), st2);
         assertThat(DialoguePolicy.score(confide, st2).points()).isEqualTo(2);
+        // 태도는 답이 나간 뒤(점수가 들어간 턴만) 적는다 — 읽기(applyRead)는 적지 않는다
         DialoguePolicy.applyRead(st2, confide, "요즘 너무 힘들어", DialoguePolicy.signals("요즘 너무 힘들어", null));
+        assertThat(st2.confided).isFalse();
+        DialoguePolicy.recordAttitude(st2, confide.attitude);
         assertThat(st2.confided).isTrue();
         assertThat(st2.attitudes).containsExactly("CONFIDE");
         assertThat(DialoguePolicy.score(confide, st2).points()).isZero();
@@ -215,6 +218,11 @@ class DialoguePolicyTest {
         st.stale = new java.util.ArrayList<>(List.of("떡볶이"));
         st.userThread = new PolicyState.Thread("면접", 2);
         st.turns = 3;
+        // 옛 상태(태도 칸이 없는 jsonb, ADR 0058 전)도 읽힌다
+        PolicyState old = PolicyService.read("{\"turns\":3,\"topicStatus\":\"open\"}");
+        assertThat(old.attitudes).isEmpty();
+        assertThat(old.confided).isFalse();
+        assertThat(old.turns).isEqualTo(3);
         PolicyState back = PolicyService.read(com.capsule.dialogue.client.LlmJson.write(st));
         assertThat(back.lastQuestion).isEqualTo(st.lastQuestion);
         assertThat(back.stale).containsExactly("떡볶이");

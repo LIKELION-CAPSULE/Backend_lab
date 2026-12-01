@@ -42,6 +42,7 @@ public class PolicyService {
             String material,
             String ambient,
             ChatScore score,
+            String attitude,
             Map<String, Object> debug) {}
 
     /** 답장(20 · 28) 앞: 신호 → 읽기 → 가드 → 사실 줄. episode는 이 연결의 장면 코드 (없으면 stage로 열린 장면) */
@@ -104,16 +105,32 @@ public class PolicyService {
         ChatInput.Policy policy = new ChatInput.Policy(
                 f.rows(), g.move(), st, DialoguePolicy.userWords(history, text, st), sig.question(), banmal);
         return new TurnPlan(
-                policy, st, g.move(), material, f.ambient(), score, DialoguePolicy.debug(rd, g, f, material));
+                policy,
+                st,
+                g.move(),
+                material,
+                f.ambient(),
+                score,
+                rd.attitude,
+                DialoguePolicy.debug(rd, g, f, material));
     }
 
-    /** 답장이 저장된 뒤: 상태를 적는다 */
-    public void commit(long sessionId, TurnPlan plan, String line) {
-        commit(plan, line);
+    /** 답장이 저장된 뒤: 상태를 적는다. scored = 이번 턴 점수가 실제로 들어갔나 (대체 대사 턴은 false → 태도를 적지 않는다, ADR 0058) */
+    public void commit(long sessionId, TurnPlan plan, String line, boolean scored) {
+        commit(plan, line, scored);
         save(sessionId, plan.state());
     }
 
+    public void commit(long sessionId, TurnPlan plan, String line) {
+        commit(sessionId, plan, line, true);
+    }
+
     public void commit(TurnPlan plan, String line) {
+        commit(plan, line, true);
+    }
+
+    public void commit(TurnPlan plan, String line, boolean scored) {
+        if (scored) DialoguePolicy.recordAttitude(plan.state(), plan.attitude());
         DialoguePolicy.commit(plan.state(), plan.move(), line, plan.material(), plan.ambient());
     }
 

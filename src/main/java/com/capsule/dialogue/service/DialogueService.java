@@ -732,7 +732,7 @@ public class DialogueService {
         // 대화 상태 (v10): 나간 말로 상태를 적는다 (질문이면 답 기다림, 행동 · 소재 · 턴 수)
         if (plan != null) {
             try {
-                policy.commit(sessionId, plan, reply);
+                policy.commit(sessionId, plan, reply, outcome.isPresent()); // 대체 대사 턴은 태도를 안 적는다 (0점이었으니)
             } catch (RuntimeException e) {
                 log.warn("대화 상태 저장 실패 (다음 턴은 지난 상태로): {}", e.toString());
             }

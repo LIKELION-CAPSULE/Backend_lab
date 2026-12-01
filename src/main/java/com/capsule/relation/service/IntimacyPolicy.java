@@ -48,7 +48,10 @@ public final class IntimacyPolicy {
         return (int) Math.min(100, Math.max(0, (long) (creditedSeconds - from) * 100 / (to - from)));
     }
 
-    /** 그날 호감도가 이만큼 올랐으면 대화 보너스가 최대 (relation `chat-daily-gain-cap` 기본값과 같다). 확정 필요 */
+    /**
+     * 그날 호감도가 이만큼 올랐으면 대화 보너스가 최대. 하루 오름 상한(`chat-daily-gain-cap`, 지금 25)과는 별개의 값: 상한까지 다 안 올라도
+     * 보너스는 가득 찬다. 확정 필요
+     */
     public static final int CHAT_GAIN_FULL = 15;
 
     /**

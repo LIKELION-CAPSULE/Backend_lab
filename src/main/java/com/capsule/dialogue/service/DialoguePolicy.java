@@ -230,7 +230,7 @@ public final class DialoguePolicy {
         return m;
     }
 
-    /** 결정 모델에 보낼 객관식 (열린 질문이 있으면 다섯, 없으면 넷) */
+    /** 결정 모델에 보낼 객관식 (열린 질문이 있으면 여섯, 없으면 다섯. 태도 문항은 호감도, ADR 0058) */
     public static Map<String, Decider.Question> questions(PolicyState st, String speaker) {
         Map<String, Decider.Question> q = new LinkedHashMap<>();
         q.put("move", new Decider.Question("방금 상대 말에 " + speaker + "가 이번에 할 행동", MOVE_CRITERIA));
@@ -327,10 +327,6 @@ public final class DialoguePolicy {
             st.userMood = rd.userMood;
             st.moodTurn = st.turns;
         }
-        if (rd.attitude != null) { // 호감도 되풀이 상한 · 연결당 한 번은 다음 턴의 score가 본다
-            st.attitudes = new ArrayList<>(PromptVars.tail(append(st.attitudes, rd.attitude), REPEAT_WINDOW));
-            if (SignalType.CONFIDE.name().equals(rd.attitude)) st.confided = true;
-        }
         String act = sig.bye()
                 ? "farewell"
                 : rd.userAct != null ? rd.userAct : sig.laugh() ? "laugh" : sig.ack() ? "short" : null;
@@ -363,7 +359,14 @@ public final class DialoguePolicy {
     static final int REPEAT_WINDOW = 10; // 최근 이만큼의 턴에서
     static final int REPEAT_LIMIT = 2; // 같은 종류가 이미 이만큼 있으면 오르는 쪽은 0 (칭찬 연타 방지)
 
-    /** 이번 턴의 호감도 점수. 읽기 전 상태(st.attitudes · confided)를 본다: applyRead가 이번 태도를 적기 전에 부른다 */
+    /** 점수가 실제로 들어간 턴의 태도를 상태에 적는다 (되풀이 창 · 고민 1회). 대체 대사 턴은 적지 않는다: 그 턴은 0점이라 1회를 쓰지 않은 것 */
+    public static void recordAttitude(PolicyState st, String attitude) {
+        if (attitude == null) return;
+        st.attitudes = new ArrayList<>(PromptVars.tail(append(st.attitudes, attitude), REPEAT_WINDOW));
+        if (SignalType.CONFIDE.name().equals(attitude)) st.confided = true;
+    }
+
+    /** 이번 턴의 호감도 점수. 지난 턴들의 태도(st.attitudes · confided)만 본다 — 이번 태도는 답이 나간 뒤 recordAttitude가 적는다 */
     public static ChatScore score(Read rd, PolicyState st) {
         if (rd.attitude == null) return ChatScore.none();
         SignalType type = SignalType.valueOf(rd.attitude);
