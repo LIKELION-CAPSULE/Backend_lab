@@ -96,6 +96,7 @@ public class ProfileService {
                 user.onboardingRequired(),
                 activeSessions.find(user.getId()).orElse(null),
                 profileImage,
+                user.getAvatarId(),
                 user.getBirthDate(),
                 user.isMinor(Age.today(clock)),
                 user.getHonorific(),

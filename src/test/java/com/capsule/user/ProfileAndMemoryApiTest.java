@@ -50,7 +50,8 @@ class ProfileAndMemoryApiTest extends UserApiTestSupport {
                 .andExpect(jsonPath("$.data.email").value(email))
                 .andExpect(jsonPath("$.data.onboardingRequired").value(true))
                 .andExpect(jsonPath("$.data.activeConnection").value(nullValue()))
-                .andExpect(jsonPath("$.data.profileImage").value(nullValue()));
+                .andExpect(jsonPath("$.data.profileImage").value(nullValue()))
+                .andExpect(jsonPath("$.data.avatarId").value(nullValue()));
 
         patchMe(auth, "{\"nickname\":\"\"}").andExpect(jsonPath("$.code").value("INVALID_NICKNAME"));
         patchMe(auth, "{\"nickname\":\"새닉\",\"avatarId\":99}")
@@ -71,7 +72,8 @@ class ProfileAndMemoryApiTest extends UserApiTestSupport {
                 .andExpect(jsonPath("$.data.activeConnection.mateId").value(1))
                 .andExpect(jsonPath("$.data.activeConnection.mateName").value("채린"))
                 .andExpect(jsonPath("$.data.activeConnection.startedAt").value("2026-11-07T05:00:02Z"))
-                .andExpect(jsonPath("$.data.profileImage").value(AVATAR.thumbnailUrl()));
+                .andExpect(jsonPath("$.data.profileImage").value(AVATAR.thumbnailUrl()))
+                .andExpect(jsonPath("$.data.avatarId").value(1)); // = AVATAR.id(). 8 (2026-12-02): 프론트가 읽는 값
 
         assertThat(userQuery.find(userId)).hasValueSatisfying(p -> {
             assertThat(p.nickname()).isEqualTo("새닉");
