@@ -122,7 +122,7 @@ public class DialogueController {
             } catch (RuntimeException e) {
                 if (voice != null) voice.cancel();
                 log.error("스트리밍 답장 실패", e);
-                events.publishEvent(new DialogueEvents.ReplyFailed("stream"));
+                events.publishEvent(new DialogueEvents.ReplyFailed("stream", e));
                 send(emitter, "error", ErrorResponse.of(CommonErrorCode.INTERNAL_ERROR));
             } finally {
                 emitter.complete();
@@ -138,7 +138,7 @@ public class DialogueController {
             dialogue.refundVoiceIfCut(accepted, end);
         } catch (RuntimeException e) {
             log.error("보이스 환불 실패 (사용자에게 보낸 글 · 음성은 그대로)", e);
-            events.publishEvent(new DialogueEvents.ReplyFailed("refund"));
+            events.publishEvent(new DialogueEvents.ReplyFailed("refund", e));
         }
     }
 

@@ -26,6 +26,7 @@ import org.springframework.test.context.ActiveProfiles;
             "capsule.ops.mixpanel.token=test-token",
             "capsule.ops.slack.alerts=http://127.0.0.1:9/alerts",
             "capsule.ops.slack.voices=http://127.0.0.1:9/voices",
+            "capsule.ops.slack.activity=http://127.0.0.1:9/activity",
             "capsule.ops.send-interval=PT1H", // 배치가 테스트 도중 집지 않게
             "capsule.ops.async=false" // 셈 · 알림을 그 자리에서 (운영은 커밋 뒤 따로)
         })
@@ -97,6 +98,56 @@ class OpsTest {
 
         for (int i = 0; i < 20; i++) signals.count("server-error"); // 45 / 2000 > 2%
         assertThat(slackTargets()).containsExactly("alerts");
+    }
+
+    @Test
+    void signupsFirstChatsAndTheBetaCapGoToActivity() {
+        // analytics.md #운영-실시간: 새 가입마다 · 새 가입자의 첫 대화 한 번 · 정원 90% 한 번
+        signals.signedUp(41, "KAKAO", () -> 899, 1000);
+        signals.signedUp(42, "EMAIL", () -> 900, 1000);
+        signals.signedUp(43, "EMAIL", () -> 950, 1000); // 90% 알림은 이미 보냄
+        MessageAnswered first = new MessageAnswered(
+                41, 70, 4, "BASIC", "TEXT", false, false, false, 0, "v9", 12, 2, 1500, Instant.now());
+        events.publishEvent(first);
+        events.publishEvent(first); // 둘째 답장부터는 안 옴
+        events.publishEvent(answered(false, 0)); // 이 알림을 켜기 전 가입자(7)는 안 옴
+
+        assertThat(slackTexts("activity"))
+                .containsExactly(
+                        ":tada: 새 가입 · 카카오 · 오늘 1번째 · 전체 899 / 1000명 (사용자 41)",
+                        ":tada: 새 가입 · 이메일 · 오늘 2번째 · 전체 900 / 1000명 (사용자 42)",
+                        ":warning: 베타 정원의 90%: 900 / 1000명",
+                        ":tada: 새 가입 · 이메일 · 오늘 3번째 · 전체 950 / 1000명 (사용자 43)",
+                        ":speech_balloon: 첫 대화 · 사용자 41 · 메이트 4 · 가입 0분 뒤");
+    }
+
+    @Test
+    void eachKindOfServerErrorAlertsOnceWithoutItsMessage() {
+        // 예외 메시지에는 대화 글이 섞일 수 있어 보내지 않는다. 같은 종류(예외 + 코드 위치)는 10분에 한 번
+        signals.serverError("500 POST /api/connections/{id}/messages", boom("사용자가 한 말"));
+        signals.serverError("500 POST /api/connections/{id}/messages", boom("또"));
+        signals.serverError("28 스트림 도중", new IllegalArgumentException("다른 종류"));
+
+        List<String> texts = slackTexts("alerts");
+        assertThat(texts).hasSize(2);
+        assertThat(texts.get(0))
+                .startsWith(
+                        ":x: 서버 오류 · 500 POST /api/connections/{id}/messages · IllegalStateException @ OpsTest.java:")
+                .doesNotContain("사용자가 한 말");
+        assertThat(com.capsule.ops.service.OpsSignals.path(
+                        "/api/connections/512/messages/9f1c2b3a-1111-2222-3333-444455556666"))
+                .isEqualTo("/api/connections/{id}/messages/{id}");
+    }
+
+    static Throwable boom(String message) {
+        return new IllegalStateException(message);
+    }
+
+    List<String> slackTexts(String channel) {
+        return jdbc.queryForList(
+                "SELECT payload->>'text' FROM ops_outbox WHERE sink = 'SLACK' AND target = ? ORDER BY id",
+                String.class,
+                channel);
     }
 
     List<String> slackTargets() {

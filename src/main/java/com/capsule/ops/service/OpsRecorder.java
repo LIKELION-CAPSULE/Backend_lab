@@ -40,11 +40,16 @@ public class OpsRecorder {
     private final OutboxRepository outbox;
     private final OpsSignals signals;
     private final OpsProperties props;
+    private final com.capsule.user.api.UserQuery users;
+
+    /** 베타 정원 (명세 4 · 6, user 모듈과 같은 설정) */
+    @org.springframework.beans.factory.annotation.Value("${capsule.beta.max-users:100}")
+    long betaMaxUsers;
 
     @EventListener
     public void on(UserSignedUpEvent e) {
         track("signup_completed", e.userId(), e.at(), Map.of("method", e.method()));
-        signals.addToday("signups", 1);
+        signals.signedUp(e.userId(), e.method(), users::activeUserCount, betaMaxUsers);
     }
 
     @EventListener
@@ -81,6 +86,7 @@ public class OpsRecorder {
         }
         signals.addToday("messages", 1);
         signals.total("messages"); // 대체 대사 비율의 분모
+        signals.answered(e.userId(), e.mateId()); // 새 가입자의 첫 대화면 #운영-실시간
         if (e.voice()) signals.addToday("voice_messages", 1);
         if (e.fallback()) {
             signals.addToday("fallbacks", 1);
@@ -157,6 +163,7 @@ public class OpsRecorder {
     @EventListener
     public void on(com.capsule.dialogue.api.DialogueEvents.ReplyFailed e) {
         signals.count("server-error"); // 스트림 도중 · 환불 실패는 200 뒤라 ServerErrorFilter가 못 센다
+        signals.serverError("28 " + ("refund".equals(e.where()) ? "보이스 환불" : "스트림 도중"), e.error());
     }
 
     @EventListener

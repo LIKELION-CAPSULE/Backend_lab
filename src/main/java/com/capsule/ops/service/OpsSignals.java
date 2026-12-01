@@ -6,6 +6,7 @@ import com.capsule.ops.repository.OutboxRepository;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDate;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -149,6 +150,97 @@ public class OpsSignals {
     private long window(String name) {
         String v = redis.opsForValue().get("ops:sig:" + name + ":" + clock.millis() / WINDOW.toMillis());
         return v == null ? 0 : Long.parseLong(v);
+    }
+
+    /** 첫 대화 알림을 기다리는 새 가입자 (가입 7일 안만: 이 알림을 켜기 전 가입자에게 한꺼번에 오지 않게) */
+    private static final Duration NEW_USER = Duration.ofDays(7);
+
+    /**
+     * 새 가입 (#운영-실시간, analytics.md): 오늘 몇 번째 · 전체 / 정원. 정원 90% · 100%에 닿으면 한 번씩.
+     * 전체 수는 커밋 뒤 따로 센다 (가입 트랜잭션에서 DB를 더 읽지 않게)
+     */
+    public void signedUp(long userId, String method, java.util.function.LongSupplier activeUsers, long cap) {
+        later(() -> {
+            long today = add("signups", 1);
+            redis.opsForValue().set(newUserKey(userId), Long.toString(clock.millis()), NEW_USER);
+            if (!props.slack().on(OpsProperties.ACTIVITY)) return;
+            long total = activeUsers.getAsLong();
+            post(
+                    OpsProperties.ACTIVITY,
+                    ":tada: 새 가입 · " + ("KAKAO".equals(method) ? "카카오" : "이메일") + " · 오늘 " + today + "번째 · 전체 " + total
+                            + (cap > 0 ? " / " + cap : "") + "명 (사용자 " + userId + ")");
+            if (cap <= 0) return;
+            if (total >= cap)
+                once(
+                        OpsProperties.ACTIVITY,
+                        "beta-full:" + cap,
+                        Duration.ofDays(30),
+                        ":no_entry: 베타 정원 " + cap + "명이 찼습니다. 새 가입은 403 BETA_FULL (늘리려면 CAPSULE_BETA_MAX_USERS)");
+            else if (total * 10 >= cap * 9)
+                once(
+                        OpsProperties.ACTIVITY,
+                        "beta-90:" + cap,
+                        Duration.ofDays(30),
+                        ":warning: 베타 정원의 90%: " + total + " / " + cap + "명");
+        });
+    }
+
+    /** 답장 하나 (#운영-실시간): 7일 안에 가입한 사용자의 첫 답장이면 한 번 */
+    public void answered(long userId, long mateId) {
+        if (!props.slack().on(OpsProperties.ACTIVITY)) return;
+        later(() -> {
+            String joined = redis.opsForValue().getAndDelete(newUserKey(userId));
+            if (joined == null) return;
+            long minutes = (clock.millis() - Long.parseLong(joined)) / 60_000;
+            post(
+                    OpsProperties.ACTIVITY,
+                    ":speech_balloon: 첫 대화 · 사용자 " + userId + " · 메이트 " + mateId + " · 가입 " + ago(minutes) + " 뒤");
+        });
+    }
+
+    private static String ago(long minutes) {
+        if (minutes < 60) return minutes + "분";
+        if (minutes < 60 * 24) return minutes / 60 + "시간";
+        return minutes / (60 * 24) + "일";
+    }
+
+    private static String newUserKey(long userId) {
+        return "ops:new-user:" + userId;
+    }
+
+    /**
+     * 서버 오류 한 건 (#장애, analytics.md): 종류(예외 + 우리 코드 위치)마다 처음 한 번, 같은 종류 10분 쉼.
+     * 예외 메시지는 보내지 않는다 (LLM 답 글 같은 대화 내용이 섞일 수 있다)
+     *
+     * @param where "500 POST /api/connections/{id}/messages" · "stream" 같은 자리
+     */
+    public void serverError(String where, Throwable error) {
+        if (!props.slack().on(OpsProperties.ALERTS)) return;
+        String kind = error == null ? "상태만 5xx" : error.getClass().getSimpleName() + " @ " + origin(error);
+        alertOnce(
+                OpsProperties.ALERTS,
+                "error:" + kind,
+                Duration.ofMinutes(10),
+                ":x: 서버 오류 · " + where + " · " + kind + " (같은 오류는 10분 동안 다시 안 보냄, 자세한 건 Railway 로그)");
+    }
+
+    /** 맨 안쪽 원인에서 처음 나오는 우리 코드 자리 (파일:줄). 없으면 "?" */
+    static String origin(Throwable e) {
+        Throwable root = e;
+        while (root.getCause() != null && root.getCause() != root) root = root.getCause();
+        for (Throwable t : List.of(root, e))
+            for (StackTraceElement f : t.getStackTrace())
+                if (f.getClassName().startsWith("com.capsule.")) return f.getFileName() + ":" + f.getLineNumber();
+        return "?";
+    }
+
+    /** 경로의 숫자 · UUID는 {id}로 (같은 종류로 묶고, 사용자 id가 길게 남지 않게) */
+    public static String path(String uri) {
+        return uri.replaceAll("/[0-9a-fA-F-]{36}(?=/|$)", "/{id}").replaceAll("/\\d+(?=/|$)", "/{id}");
+    }
+
+    private void post(String channel, String text) {
+        if (props.slack().on(channel)) outbox.add("SLACK", channel, com.capsule.ops.client.SlackClient.payload(text));
     }
 
     /** 오늘(KST) 셈에 더한다. 어제 요약(OpsDigest)이 읽는다. 3일 뒤 사라짐 */

@@ -16,9 +16,15 @@ import org.springframework.stereotype.Component;
 public class UserQueryAdapter implements UserQuery {
 
     private final ProfileService profiles;
+    private final com.capsule.user.repository.UserRepository users;
 
     @Override
     public Optional<UserProfile> find(long userId) {
         return profiles.find(userId);
+    }
+
+    @Override
+    public long activeUserCount() {
+        return users.countByWithdrawnAtIsNull();
     }
 }
