@@ -531,7 +531,7 @@ CREATE TABLE user_character_relations (
     last_severe_at        timestamptz,                       -- 심한 말(HATE_OR_SEXUAL)을 받은 마지막 시각. 그 한국 날짜에는 대화로 오르지 않음
     first_met_at          timestamptz NOT NULL DEFAULT now(),
     last_met_at           timestamptz NOT NULL DEFAULT now(),
-    -- 친밀도 (2026-11-23 5단계): 인정된 함께한 시간 누적으로 오르고 내려가지 않음. 호감도(relation_points)는 대화용으로 따로 남음
+    -- 친밀도 (2026-11-23 5단계): 인정된 연결 시간(2026-12-01, 옛: 함께한 시간) 누적으로 오르고 내려가지 않음. 호감도(relation_points)는 대화용으로 따로 남음
     stage                 int         NOT NULL DEFAULT 1 CHECK (stage BETWEEN 1 AND 5),
     credited_seconds      int         NOT NULL DEFAULT 0 CHECK (credited_seconds >= 0),  -- 인정된 시간 누적 (하루 2시간 한도)
     total_connected_seconds int       NOT NULL DEFAULT 0 CHECK (total_connected_seconds >= 0),  -- 연결 시간 누적 (내 메이트 화면)

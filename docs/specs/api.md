@@ -1337,7 +1337,7 @@ H02에서 아바타를 저장하면 `onboardingRequired`가 false가 되고 H03 
 | serverTime | String | 서버 시각 |
 | stageUp | Object | 이번 heartbeat로 친밀도 단계가 오를 만큼 함께했으면 `{ stage, stageName, unlocked[] }`, 아니면 null. 연결 중 '새 표정이 열렸어요' 알림 (SCR-56). 연결마다 단계당 한 번만 (2026-11-24 (화면 대조)) |
 
-> 2026-11-24 (화면 대조): `stageUp` 추가. 미리보기: 이번 연결의 `presentSeconds`를 22와 같은 규칙(하루 2시간 · 대화 없으면 절반)으로 인정했을 때의 단계. 실제 정산 · 해금 기록은 22에서 (그래서 연결 중 알림을 본 표정도 22 `unlocked`에 다시 나옴). 알려진 한계: 미리보기는 heartbeat 시각, 22는 끝난 시각으로 "그날"(오전 5시 기준)을 정해서, 연결이 오전 5시를 넘기면 22 정산이 알림보다 낮을 수 있음(다음 날 대화가 없으면 절반) — 확정 필요
+> 2026-11-24 (화면 대조): `stageUp` 추가. 미리보기: 이번 연결의 `connectedSeconds`(2026-12-01, 옛 `presentSeconds`)를 22와 같은 규칙(하루 2시간 · 대화 없으면 절반)으로 인정했을 때의 단계. 실제 정산 · 해금 기록은 22에서 (그래서 연결 중 알림을 본 표정도 22 `unlocked`에 다시 나옴). 알려진 한계: 미리보기는 heartbeat 시각, 22는 끝난 시각으로 "그날"(오전 5시 기준)을 정해서, 연결이 오전 5시를 넘기면 22 정산이 알림보다 낮을 수 있음(다음 날 대화가 없으면 절반) — 확정 필요
 
 > ✅ **200 OK**
 
@@ -1429,7 +1429,9 @@ H02에서 아바타를 저장하면 `onboardingRequired`가 false가 되고 H03 
 
 #### 친밀도 규칙 (PRD 8장, 숫자는 추천값)
 
-- 인정 시간 = min(이번 `presentSeconds`, 오늘(0시 기준) 남은 인정 한도). 하루 한도 2시간(7200초)
+- 인정 시간 = min(이번 `connectedSeconds`, 오늘(0시 기준) 남은 인정 한도). 하루 한도 2시간(7200초). 카메라를 꺼도 연결해 있는 동안 오른다
+
+> 2026-12-01: 친밀도 인정 기준을 함께한 시간(`presentSeconds`, 카메라 켬 + 얼굴) → 연결 시간(`connectedSeconds`)으로. 21 `stageUp` 미리보기도 같음
 - 그날(연결이 끝난 날, 0시 기준) 이 메이트와 대화가 한 턴도 없으면(`relation_daily.chat_turns` = 0) 이번 인정 시간은 절반
 - 단계 = 누적 인정 시간 기준 1 (0) · 2 (1시간) · 3 (5시간) · 4 (15시간) · 5 (40시간). 내려가지 않고, 결제 · 확률로 오르지 않음
 - 단계가 오르면 그 사이 단계의 해금 콘텐츠(`character_contents`의 `unlock_stage`)가 열림 (`user_unlocked_contents`)
@@ -1439,7 +1441,7 @@ H02에서 아바타를 저장하면 `onboardingRequired`가 false가 되고 H03 
 json
 
 ```json
-{  "connectionId": 512,  "startedAt": "2026-11-07T05:00:02Z", "endedAt": "2026-11-07T06:05:10Z", "endType": "NORMAL",  "connectedSeconds": 3300, "presentSeconds": 2880, "awaySeconds": 300, "messageCount": 18,  "returnCount": 2,  "mate": { "id": 1, "name": "채린", "illustrationUrl": "https://cdn.../chaerin/full.png", "myRole": "같은 반 친구" },  "relation": { "stageBefore": 2, "stageAfter": 3, "stageName": "친구", "stageUp": true, "creditedSeconds": 2880, "nextStageSeconds": 36000, "unlocked": [ { "type": "EXPRESSION", "title": "수줍은 웃음", "unlockStage": 3, "expressionName": "shy", "assetUrl": null } ] },  "closingLine": "내일도 늦으면 딸기우유 쏘는 거다. …조심히 가.",  "referralReward": null}
+{  "connectionId": 512,  "startedAt": "2026-11-07T05:00:02Z", "endedAt": "2026-11-07T06:05:10Z", "endType": "NORMAL",  "connectedSeconds": 3300, "presentSeconds": 2880, "awaySeconds": 300, "messageCount": 18,  "returnCount": 2,  "mate": { "id": 1, "name": "채린", "illustrationUrl": "https://cdn.../chaerin/full.png", "myRole": "같은 반 친구" },  "relation": { "stageBefore": 2, "stageAfter": 3, "stageName": "친구", "stageUp": true, "creditedSeconds": 3300, "nextStageSeconds": 36000, "unlocked": [ { "type": "EXPRESSION", "title": "수줍은 웃음", "unlockStage": 3, "expressionName": "shy", "assetUrl": null } ] },  "closingLine": "내일도 늦으면 딸기우유 쏘는 거다. …조심히 가.",  "referralReward": null}
 ```
 
 > ✅ **200 OK** (이미 끝난 연결도 200 + 같은 결과)
