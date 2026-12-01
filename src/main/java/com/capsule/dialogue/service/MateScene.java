@@ -150,11 +150,41 @@ public final class MateScene {
      */
     public static Reply reply(Llm.Result r) {
         JsonNode json = r.text() == null ? null : LlmJson.objectIn(r.text());
+        if (json != null && json.has("a")) json = json.get("a"); // 후보 둘이면 a가 기본 (ADR 0057)
         if (json != null && isReply(json)) return fromJson(json);
         // 토큰 한도에서 잘린 긴 답: 끝까지 온 문장만 살린다. 대체 대사로 바꾸면 이미 화면에 흘러간 답이 엉뚱한 말로 바뀐다
         Reply cut = "max_tokens".equals(r.stopReason()) ? cut(r.text()) : null;
         if (cut != null) return cut;
         throw new IllegalStateException("메이트 답이 JSON이 아님 (stop_reason=" + r.stopReason() + "): " + r.text());
+    }
+
+    /**
+     * 후보 둘 {a, b}(ADR 0057)이면 둘 다(b가 잘렸으면 a만), 하나면 하나. 부르는 쪽(SceneChatPipeline)이 검사해 고른다.
+     * 대사 없는 후보는 뺀다
+     */
+    public static List<Reply> candidates(Llm.Result r) {
+        JsonNode json = r.text() == null ? null : LlmJson.objectIn(r.text());
+        if (json != null && json.has("a")) {
+            List<Reply> out = new ArrayList<>();
+            for (String k : List.of("a", "b")) {
+                JsonNode c = json.get(k);
+                if (c == null || !isReply(c)) continue;
+                Reply reply = fromJson(c);
+                if (!reply.line().isBlank()) out.add(reply);
+            }
+            if (!out.isEmpty()) return out;
+        }
+        return List.of(reply(r));
+    }
+
+    /** 답장 스키마: 후보 둘 {a, b} (ADR 0057). 코드가 검사해 하나를 고른다. 반응(19)은 하나(2인자) */
+    public static JsonNode schema(CharacterContent c, boolean withNarration, boolean two) {
+        JsonNode one = schema(c, withNarration);
+        if (!two) return one;
+        Map<String, Object> props = new LinkedHashMap<>();
+        props.put("a", one);
+        props.put("b", one);
+        return LlmJson.JSON.valueToTree(object(props));
     }
 
     /** 잘린 JSON에서 다 쓴 문장들. 문장 칸이 닫히기 전에 잘렸으면 마지막 문장은 버린다. 하나도 없으면 null */

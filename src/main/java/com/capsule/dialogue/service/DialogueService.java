@@ -803,10 +803,23 @@ public class DialogueService {
         // 0 = 첫 대사 전, 1 = 흘려 보내는 중, 2 = 대체 대사로 넘어감 (넘어간 뒤 온 글은 보내지 않는다)
         AtomicInteger state = new AtomicInteger();
         Partial[] last = {null};
+        // 후보 둘 (v10, ADR 0057): a가 다 오기 전엔 화면 · 음성에 안 보낸다 (a가 검사에 걸리면 b로 바꾸는데, 나간 글은 못 바꾼다).
+        // a가 통과하면 그때부터 흘리고(조기 확정: 파이프라인은 shown이면 a로 간다), 걸리면 끝까지 기다려 고른 답만 최종으로 보낸다
+        boolean two = props.current().replyCandidates();
+        boolean[] held = {false};
         // 화면에 나간 게 있는지(대사 · 지문)를 게이트웨이에 알린다: 나간 뒤 실패하면 다시 부르지 않고, 숨긴 칸만 온 때는 대체 공급자로
         Llm.TextSink onText = new Llm.TextSink() {
             @Override
             public void accept(String raw) {
+                if (two && last[0] == null) {
+                    if (held[0] || !ReplyStream.firstDone(raw)) return;
+                    List<ChatOutcome.Line> a = ReplyStream.lines(raw);
+                    DialoguePolicy.Check c = SceneChatPipeline.check(input, a == null ? "" : ChatOutcome.joined(a));
+                    if (c.drop() || c.penalty() >= DialoguePolicy.ACCEPT) {
+                        held[0] = true; // b를 기다린다: 최종 답(20과 같은 길)만 나간다
+                        return;
+                    }
+                }
                 List<ChatOutcome.Line> lines = ReplyStream.lines(raw);
                 Partial part = new Partial(
                         lines == null ? "" : ChatOutcome.joined(lines),

@@ -19,7 +19,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
 /**
@@ -30,7 +29,6 @@ import org.springframework.stereotype.Component;
  */
 @Component
 @RequiredArgsConstructor
-@Slf4j
 public class SceneChatPipeline {
 
     /** 파이프라인 이름: llm_lab_sessions.pipeline · llm_eval_runs.pipeline 값 */
@@ -80,35 +78,24 @@ public class SceneChatPipeline {
                 messages,
                 ctx.withPrompts(List.of(system.getId())),
                 onText,
-                MateScene.schema(c, MateScene.narrate(in.history())));
+                MateScene.schema(c, MateScene.narrate(in.history()), now.replyCandidates()));
 
         // 표정 · 지문 · 말: 말은 말풍선, 지문은 그 위에, 표정은 답이 고른 것 (없거나 목록 밖이면 null = 얼굴 그대로)
-        MateScene.Reply parsed = MateScene.reply(r); // JSON이 아니면(잘림 · 공급자 오류) 예외 → 대체 대사
+        List<MateScene.Reply> cands = MateScene.candidates(r); // JSON이 아니면(잘림 · 공급자 오류) 예외 → 대체 대사
+        MateScene.Reply parsed = cands.get(0);
         // 대사가 없는 답(표정 · 지문만)은 실패로: 서비스가 대체 대사로 넘긴다 (칸 이름이 화면 · 음성으로 나가지 않게)
         if (parsed.line().isBlank()) throw new IllegalStateException("메이트 답에 대사가 없음: " + r.text());
-        // 후보 검사 (v10, ADR 0057): 되묻기 · 큰 겹침 · 존댓말이면 탈락. 스트리밍은 이미 화면에 나갔으니 기록만 하고(trace),
-        // 스트리밍이 아닐 때(20)는 한 번 더 받아 벌점이 낮은 쪽을 쓴다 (후보 둘 + 조기 확정은 다음 단계)
+        // 후보 둘 (v10, ADR 0057): a가 기본, 코드 검사(되묻기 · 겹침 · 존댓말 탈락, 말끝 · 말버릇 · 조언 벌점)로 b가 뚜렷이 나으면 b.
+        // 스트리밍(28)에서 a가 이미 화면 · 음성으로 나갔으면(shown) a로 간다 — 나간 글은 못 바꾼다 (DialogueService.streamed가 a 통과 뒤에만 흘림)
         DialoguePolicy.Check check = check(in, parsed.line());
-        if (check.drop() && onText == null && now.replyRetry()) {
-            try {
-                Llm.Result again = llm.complete(
-                        LlmPurpose.CHAT,
-                        blocks,
-                        messages,
-                        ctx.withPrompts(List.of(system.getId())),
-                        null,
-                        MateScene.schema(c, MateScene.narrate(in.history())));
-                MateScene.Reply second = MateScene.reply(again);
-                if (!second.line().isBlank()) {
-                    DialoguePolicy.Check c2 = check(in, second.line());
-                    if (DialoguePolicy.pick(check, c2) == 1) {
-                        parsed = second;
-                        r = again;
-                        check = c2;
-                    }
-                }
-            } catch (RuntimeException e) { // 탈락한 답도 모델이 쓴 멀쩡한 말: 재시도가 실패하면 그대로 쓴다 (고정 대사로 떨어지지 않게)
-                log.warn("답장 재시도 실패, 첫 후보 그대로: {}", e.toString());
+        boolean shown = onText instanceof Llm.TextSink sink && sink.shown();
+        String picked = "a";
+        if (cands.size() > 1 && !shown) {
+            DialoguePolicy.Check c2 = check(in, cands.get(1).line());
+            if (DialoguePolicy.pick(check, c2) == 1) {
+                parsed = cands.get(1);
+                check = c2;
+                picked = "b";
             }
         }
         // 문장마다 표정 (명세 20 lines): 말에 섞인 *…* 지문은 문장마다 떼고, 표정이 목록 밖이면 null
@@ -126,6 +113,8 @@ public class SceneChatPipeline {
         trace.put(SCENE_CARD, card);
         trace.put("raw", r.text());
         trace.put("check", check);
+        trace.put("candidates", cands.size());
+        trace.put("picked", picked);
         trace.put("move", in.policy().move());
         return ChatOutcome.of(lines, trace);
     }

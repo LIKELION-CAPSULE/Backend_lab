@@ -589,7 +589,8 @@ class DialogueTest {
                     java.util.function.Consumer<String> onText = invocation.getArgument(4);
                     if (invocation.getArgument(0) != LlmPurpose.CHAT || onText == null)
                         return invocation.callRealMethod();
-                    onText.accept("{\"expression\":\"웃음\",\"line\":\"잠깐만");
+                    // 후보 둘 (ADR 0057): a가 다 오면(b 칸이 시작되면) 그때부터 흘린다
+                    onText.accept("{\"a\":{\"expression\":\"웃음\",\"line\":\"잠깐만\"},\"b\":{\"expression\":\"");
                     Object result = invocation.callRealMethod(); // 게이트웨이는 시작할 때만 마감을 본다
                     Thread.sleep(8_000); // 스트림이 늦게 끝남
                     return result;

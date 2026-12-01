@@ -37,7 +37,7 @@ flowchart TD
   TS --> TTS["RoutingTtsClient<br/>ElevenLabs · OpenAI · 가짜"]
   TTS -->|"SSE audio (mp3)"| FE
   G --> PARSE["MateScene.reply: JSON 칸 나누기"]
-  PARSE --> CHK["DialoguePolicy.check: 후보 검사<br/>28은 기록만 · 20은 탈락이면 한 번 더"]
+  PARSE --> CHK["DialoguePolicy.check · pick: 후보 a/b 검사<br/>28은 a가 통과한 뒤에만 흘림 · 20은 나은 쪽"]
   CHK --> SAVE["저장 트랜잭션<br/>대화 수 · 답장 · 크레딧"]
   REF --> SAVE
   SAVE -->|"SSE done"| FE
@@ -223,7 +223,8 @@ LLM · TTS가 닿는 API만 적는다. 요청 · 응답 필드 전체는 [`docs/
 4. LLM을 한 번 부른다(`SceneChatPipeline.reply`). DB 트랜잭션은 열지 않는다. 20은 다 받고, 28은 스트리밍으로.
 5. 답을 칸으로 나눈다(`MateScene.reply`): 말 → `content`, 지문 → `narration`, 표정 → `emotion`, 나머지는 숨긴 칸.
 6. 후보 검사(`DialoguePolicy.check`, v10). 탈락: 되묻기(답 기다림 · 넘겨진 질문과 겹치는 질문) · 최근 6답과 3-gram 겹침 0.5 이상 · 반말 메이트의 존댓말 문장. 벌점: 지친 낱말(넘겨진 질문의 낱말) · 말머리 · 말끝(최근 3답과 앞뒤 두 글자 같음) · 행동 밖 질문 · 80자 넘음 · 말버릇(최근 답에 되풀이된 구절, 상대가 꺼낸 낱말은 제외) · 또 인사 · 묻지 않은 조언.
-   - 20(비스트리밍)에서 탈락이고 `capsule.dialogue.reply-retry`가 true면 한 번 더 받아 고른다(`pick`: 탈락 아닌 쪽, 둘 다 탈락이면 벌점 낮은 쪽).
+   - 답은 후보 둘 `{a, b}`로 받는다(`capsule.dialogue.reply-candidates`, `MateScene.schema(c, narrate, true)`). a가 기본이고 `pick`: a가 탈락이 아니고 벌점이 `ACCEPT`(0.5) 아래면 a, 아니면 탈락 아닌 쪽 · 벌점 낮은 쪽(b가 `A_MARGIN` 0.1 이상 나을 때만). 20은 둘을 다 보고 고른다.
+   - 28(스트리밍)은 a가 다 올 때까지(`ReplyStream.firstDone`: b 칸이 시작됨) 화면 · 음성에 아무것도 보내지 않는다 — 나간 글은 못 바꾸니까. a가 검사를 통과하면(`DialogueService.streamed`) 그때부터 a의 문장을 흘리고 끝에서도 a로 간다(조기 확정, 파이프라인은 `TextSink.shown()`을 본다). a가 걸리면 끝까지 기다려 고른 답만 최종(`done`)으로 보낸다. 첫 글자까지의 시간은 a 한 후보 길이만큼 늦어진다(안 잼).
    - 28(스트리밍)은 이미 화면에 나갔으니 trace(`check` · `move`)에 기록만 한다.
 7. 실패하면 대체 대사(아래 표).
 8. 저장 트랜잭션 하나. 잠금 순서는 연결 → 관계 → 대화 → 크레딧(끊기와 같아 교착이 없다).
@@ -311,7 +312,7 @@ sequenceDiagram
   end
   G-->>P: 끝, 사용량을 llm_usages에 기록
   P->>P: MateScene.reply로 JSON 칸 나누기
-  P->>P: DialoguePolicy.check 후보 검사 (28은 trace에 기록만)
+  P->>P: DialoguePolicy.check · pick 후보 a/b (28은 a가 통과한 뒤에만 흘림)
   P-->>S: 말 · 표정 · 숨긴 칸
   S->>DB: 트랜잭션: 대화 수 +1, 대화 턴 +1, 답장 저장, 크레딧 20/30/50
   S->>DB: PolicyService.commit: dialogue_states (마지막 질문 · 행동 · 쓴 소재 · 턴 수)
@@ -741,7 +742,7 @@ sequenceDiagram
 | 용도별 모델 등급 · 출력 한도 · 용도별 공급자 | `application.yml` `capsule.llm.routes` | 실험실 '운영 설정'에서 배포 없이 덮어씀 (ADR 0026) |
 | 등급 → 실제 모델 이름 · 생각 설정 | `capsule.llm.anthropic.models` · `thinking` | yml |
 | 7초 마감 · 대화 줄 수 · 기억 크기 · 반응 LLM trigger | `capsule.dialogue.*` | 실험실 '운영 설정' |
-| 20 답장이 후보 검사에서 탈락하면 한 번 더 받기 | `capsule.dialogue.reply-retry` (기본 true, 테스트는 false) | 〃 |
+| 답장을 후보 둘 {a, b}로 받아 코드가 고르기 | `capsule.dialogue.reply-candidates` (기본 true. 끄면 하나, 출력 토큰 절반) | 〃 |
 | 기본 · 대체 LLM 공급자 | 환경변수 `CAPSULE_LLM_PROVIDER` · `CAPSULE_LLM_FALLBACK_PROVIDER` (키 없으면 앱이 안 뜸) | 재시작 |
 | 결정 모델 공급자 | 환경변수 `CAPSULE_LLM_DECIDE_PROVIDER` (`jev`면 Jev) | 재시작, 실험실이 덮을 수 있음 |
 | 고급 모드 모델 | `capsule.llm.advanced-model` (환경변수) | 재시작 (J-16) |

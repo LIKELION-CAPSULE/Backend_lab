@@ -32,6 +32,8 @@ public final class DialoguePolicy {
     public static final double MIN_CONF_MOVE = 0.5;
     public static final double MIN_CONF = 0.6; // 기분 · 넘겨짐
     public static final double A_MARGIN = 0.1;
+    /** 이 벌점 아래면 a가 '멀쩡한 답': 스트리밍은 b를 기다리지 않고 a를 바로 흘린다 (조기 확정), 20도 b가 A_MARGIN 이상 나을 때만 b */
+    public static final double ACCEPT = 0.5;
 
     public static final List<String> MOVES =
             List.of("follow", "ask", "answer", "tease", "laugh_along", "empathize", "switch", "initiate");
@@ -560,7 +562,7 @@ public final class DialoguePolicy {
 
     /** 후보 둘 중 하나: 이미 흘린 a는 b가 A_MARGIN 이상 낫지 않으면 지킨다 */
     public static int pick(Check a, Check b) {
-        if (!a.drop() && a.penalty() < 0.5 && a.penalty() <= b.penalty() + A_MARGIN) return 0;
+        if (!a.drop() && a.penalty() < ACCEPT && a.penalty() <= b.penalty() + A_MARGIN) return 0;
         if (a.drop() != b.drop()) return a.drop() ? 1 : 0;
         return a.penalty() <= b.penalty() ? 0 : 1;
     }
