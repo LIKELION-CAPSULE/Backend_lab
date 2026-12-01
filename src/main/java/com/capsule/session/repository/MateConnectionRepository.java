@@ -79,12 +79,14 @@ public interface MateConnectionRepository extends JpaRepository<MateConnection, 
 
     /**
      * 내 메이트 (api.md 37): 끝난 연결을 메이트별로 모은 값, 마지막 연결 시작이 최근인 순. 취소한 연결은 빼고.
-     * 연결 수는 연결 시간 minSeconds 이상만 센다(짧은 연결 제외), 시간 합계는 전부
+     * 연결 수 · 시간 합계는 연결 시간 minSeconds 이상만 (짧은 연결 제외, 2026-12-01). 짧은 연결만 있는 메이트도 행은 남는다
      */
     @Query("select s.characterId as mateId, min(s.startedAt) as firstMetAt, max(s.startedAt) as lastConnectedAt,"
             + " sum(case when s.connectedSeconds >= :minSeconds then 1L else 0L end) as connectionCount,"
-            + " coalesce(sum(s.presentSeconds), 0) as presentSeconds,"
-            + " coalesce(sum(s.connectedSeconds), 0) as connectedSeconds"
+            + " coalesce(sum(case when s.connectedSeconds >= :minSeconds then s.presentSeconds else 0 end), 0)"
+            + " as presentSeconds,"
+            + " coalesce(sum(case when s.connectedSeconds >= :minSeconds then s.connectedSeconds else 0 end), 0)"
+            + " as connectedSeconds"
             + " from MateConnection s where s.userId = :userId and s.endedAt is not null and s.endType <> 'CANCELLED'"
             + " group by s.characterId order by max(s.startedAt) desc, s.characterId")
     List<MateTotals> mateTotals(long userId, int minSeconds);

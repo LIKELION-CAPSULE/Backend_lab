@@ -439,10 +439,10 @@ class RecordApiTest {
         return mvc.perform(get("/api/connections?" + query).with(jwt().jwt(j -> j.subject(String.valueOf(userId)))));
     }
 
-    // ---- 짧은 연결 (api.md 37 '짧은 연결'): 60초 미만은 횟수 · 함께한 날 · 목록에서 빠지고 시간 합계에는 들어간다
+    // ---- 짧은 연결 (api.md 37 '짧은 연결'): 60초 미만은 횟수 · 함께한 날 · 목록 · 시간 합계에서 모두 빠진다 (2026-12-01)
 
     @Test
-    void shortConnectionsCountOnlyInTimeTotals() throws Exception {
+    void shortConnectionsAreLeftOutOfEveryValue() throws Exception {
         connection(1, "2026-11-04T10:00:00Z", 1200, 1000); // 11/4 셈
         connection(1, "2026-11-04T11:00:00Z", 0, 0); // 바로 끊은 0초: 안 셈
         connection(1, "2026-11-05T10:00:00Z", 59, 50); // 11/5엔 짧은 연결뿐 → 함께한 날 아님
@@ -452,11 +452,13 @@ class RecordApiTest {
         records("range=WEEK&date=2026-11-04")
                 .andExpect(jsonPath("$.data.connectionCount").value(2))
                 .andExpect(jsonPath("$.data.connectedDays").value(2))
-                .andExpect(jsonPath("$.data.totalConnectedSeconds").value(1349))
+                .andExpect(jsonPath("$.data.totalConnectedSeconds").value(1260)) // 54 목록 합 (1200 + 60)
+                .andExpect(jsonPath("$.data.totalPresentSeconds").value(1060))
                 .andExpect(jsonPath("$.data.buckets[2].connectionCount").value(1))
                 .andExpect(jsonPath("$.data.buckets[2].connectedSeconds").value(1200))
                 .andExpect(jsonPath("$.data.buckets[3].connectionCount").value(0))
-                .andExpect(jsonPath("$.data.buckets[3].connectedSeconds").value(59))
+                .andExpect(jsonPath("$.data.buckets[3].connectedSeconds").value(0))
+                .andExpect(jsonPath("$.data.mates[0].connectedSeconds").value(1260))
                 .andExpect(jsonPath("$.data.mates[0].connectionCount").value(2))
                 .andExpect(jsonPath("$.data.recent", hasSize(2)))
                 .andExpect(jsonPath("$.data.recent[0].connectionId").value(sixty));
@@ -466,19 +468,21 @@ class RecordApiTest {
 
         myMates()
                 .andExpect(jsonPath("$.data.mates[0].connectionCount").value(2))
-                .andExpect(jsonPath("$.data.mates[0].totalConnectedSeconds").value(1349))
+                .andExpect(jsonPath("$.data.mates[0].totalConnectedSeconds").value(1260))
+                .andExpect(jsonPath("$.data.mates[0].totalPresentSeconds").value(1060))
                 .andExpect(jsonPath("$.data.mates[0].recent", hasSize(2)))
                 .andExpect(jsonPath("$.data.mates[0].recent[0].connectionId").value(sixty));
     }
 
-    /** 짧은 연결만 있는 메이트도 37 목록에는 나온다 (횟수 0) */
+    /** 짧은 연결만 있는 메이트도 37 목록에는 나온다 (횟수 · 시간 0) */
     @Test
     void mateWithOnlyShortConnectionsStaysWithZeroCount() throws Exception {
         connection(2, "2026-11-04T10:00:00Z", 10, 10);
         myMates()
                 .andExpect(jsonPath("$.data.mates", hasSize(1)))
                 .andExpect(jsonPath("$.data.mates[0].connectionCount").value(0))
-                .andExpect(jsonPath("$.data.mates[0].totalConnectedSeconds").value(10))
+                .andExpect(jsonPath("$.data.mates[0].totalConnectedSeconds").value(0))
+                .andExpect(jsonPath("$.data.mates[0].totalPresentSeconds").value(0))
                 .andExpect(jsonPath("$.data.mates[0].recent", hasSize(0)));
     }
 

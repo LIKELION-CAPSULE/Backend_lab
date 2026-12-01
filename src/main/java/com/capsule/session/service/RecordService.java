@@ -46,8 +46,8 @@ public class RecordService {
     private static final Set<String> RANGES = Set.of("DAY", "WEEK", "MONTH", "YEAR");
 
     /**
-     * 짧은 연결 기준 (api.md 37 '짧은 연결', 2026-12-01 프론트 요청): 연결 시간이 이보다 짧으면 횟수 · 함께한 날 · 목록에서 뺀다.
-     * 시간 합계에는 넣는다. 프론트는 60초 미만 연결을 목록에 보이지 않고 캡슐도 주지 않는다
+     * 짧은 연결 기준 (api.md 37 '짧은 연결', 2026-12-01 프론트 요청): 연결 시간이 이보다 짧으면 횟수 · 함께한 날 · 목록 ·
+     * 시간 합계에서 뺀다 (합계 = 54 목록 합). 프론트는 60초 미만 연결을 목록에 보이지 않고 캡슐도 주지 않는다
      */
     public static final int COUNTED_MIN_SECONDS = 60;
 
@@ -168,7 +168,7 @@ public class RecordService {
                 .endedStartedBetween(userId, ConnectionDay.startOf(from), ConnectionDay.startOf(to.plusDays(1)))
                 .stream()
                 .filter(s -> mateId == null || s.characterId() == mateId)
-                .filter(s -> s.getConnectedSeconds() > 0) // 0초 연결은 이 화면에서 뺌 (2026-12-01 확정)
+                .filter(RecordService::counted) // 짧은 연결은 이 화면의 모든 값에서 뺌 (api.md 37 '짧은 연결')
                 .toList();
 
         // 빈 칸도 0으로: 기간의 칸을 먼저 다 만든다 (present · connected · count)
@@ -189,19 +189,18 @@ public class RecordService {
         int count = 0;
         for (MateConnection s : list) {
             LocalDate day = ConnectionDay.dayOf(s.getStartedAt());
-            boolean counted = counted(s); // 짧은 연결은 시간 합계에만 (api.md 37 '짧은 연결')
-            if (counted) days.add(day);
+            days.add(day);
             int[] b = buckets.get(byMonth ? YearMonth.from(day).toString() : day.toString());
             b[0] += s.getPresentSeconds();
             b[1] += s.getConnectedSeconds();
-            if (counted) b[2]++;
+            b[2]++;
             int[] m = byMate.computeIfAbsent(s.characterId(), k -> new int[3]);
             m[0] += s.getPresentSeconds();
             m[1] += s.getConnectedSeconds();
-            if (counted) m[2]++;
+            m[2]++;
             present += s.getPresentSeconds();
             connected += s.getConnectedSeconds();
-            if (counted) count++;
+            count++;
         }
 
         Map<Long, String> names = new HashMap<>();
@@ -222,7 +221,6 @@ public class RecordService {
                         .thenComparingLong(RecordsResponse.MateSummary::mateId))
                 .toList();
         List<RecordsResponse.Recent> recent = list.stream()
-                .filter(RecordService::counted) // 짧은 연결이 최근 5개 자리를 차지하지 않게
                 .sorted(Comparator.comparing(MateConnection::getEndedAt)
                         .thenComparing(MateConnection::getId)
                         .reversed())
