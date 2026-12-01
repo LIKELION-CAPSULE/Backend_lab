@@ -237,7 +237,7 @@ public final class DialoguePolicy {
         q.put("topic_status", new Decider.Question("지금 화제는", TOPIC_CRITERIA));
         q.put("user_act", new Decider.Question("방금 상대는", ACT_CRITERIA));
         q.put("user_mood", new Decider.Question("상대 지금 기분은", MOOD_CRITERIA));
-        q.put("attitude", new Decider.Question("방금 상대 말은 " + speaker + "에게 어떤 태도인가", ATTITUDE_CRITERIA));
+        q.putAll(attitudeQuestion(speaker));
         if (st.questionOpen())
             q.put(
                     "pending",
@@ -294,14 +294,9 @@ public final class DialoguePolicy {
         Decider.Decision mood = d.get("user_mood");
         if (mood != null && mood.confidence() >= MIN_CONF) r.userMood = mood.choice();
         else if (mood != null) dropped.add("user_mood");
-        // 태도 (호감도, ADR 0058): 확신 0.6 미만은 버림(0점). 혐오 · 성적은 비율 감점이라 오탐이 비싸서 0.8 미만이면 무례로 (옛 규칙 그대로)
         Decider.Decision attitude = d.get("attitude");
-        if (attitude != null && attitude.confidence() >= MIN_CONF && ATTITUDE_CRITERIA.containsKey(attitude.choice())) {
-            r.attitude =
-                    SignalType.HATE_OR_SEXUAL.name().equals(attitude.choice()) && attitude.confidence() < HATE_MIN_CONF
-                            ? SignalType.RUDE.name()
-                            : attitude.choice();
-        } else if (attitude != null) dropped.add("attitude");
+        r.attitude = attitudeOf(attitude);
+        if (attitude != null && r.attitude == null) dropped.add("attitude");
         Decider.Decision pending = d.get("pending");
         if (pending != null && pending.confidence() >= MIN_CONF) {
             r.pending = pending.choice();
@@ -358,6 +353,28 @@ public final class DialoguePolicy {
     static final double HATE_MIN_CONF = 0.8;
     static final int REPEAT_WINDOW = 10; // 최근 이만큼의 턴에서
     static final int REPEAT_LIMIT = 2; // 같은 종류가 이미 이만큼 있으면 오르는 쪽은 0 (칭찬 연타 방지)
+
+    /**
+     * 태도 답 → SignalType 이름. 확신 0.6 미만 · 목록 밖은 null(0점). 혐오 · 성적은 비율 감점이라 오탐이 비싸서 0.8 미만이면 무례로 (옛 규칙
+     * 그대로)
+     */
+    public static String attitudeOf(Decider.Decision attitude) {
+        if (attitude == null || attitude.confidence() < MIN_CONF || !ATTITUDE_CRITERIA.containsKey(attitude.choice()))
+            return null;
+        return SignalType.HATE_OR_SEXUAL.name().equals(attitude.choice()) && attitude.confidence() < HATE_MIN_CONF
+                ? SignalType.RUDE.name()
+                : attitude.choice();
+    }
+
+    /**
+     * 태도 문항 하나만. 빠른 길 중 '피곤하다는 말'은 결정 모델을 안 부르는데, 피곤 낱말("힘들")이 고민 털어놓음(+2)의 대표 예와 겹친다
+     * ("요즘 너무 힘들어"). 그 턴만 이 문항을 따로 묻는다(0.2초). 웃음만 · 맞장구는 옛 표에서도 0점이라 묻지 않는다
+     */
+    public static Map<String, Decider.Question> attitudeQuestion(String speaker) {
+        Map<String, Decider.Question> q = new LinkedHashMap<>();
+        q.put("attitude", new Decider.Question("방금 상대 말은 " + speaker + "에게 어떤 태도인가", ATTITUDE_CRITERIA));
+        return q;
+    }
 
     /** 점수가 실제로 들어간 턴의 태도를 상태에 적는다 (되풀이 창 · 고민 1회). 대체 대사 턴은 적지 않는다: 그 턴은 0점이라 1회를 쓰지 않은 것 */
     public static void recordAttitude(PolicyState st, String attitude) {
