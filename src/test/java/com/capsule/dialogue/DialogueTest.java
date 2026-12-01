@@ -656,9 +656,32 @@ class DialogueTest {
     }
 
     @Test
-    void mateIsNeverScoredAndTheCallKeepsTheDailyTurnCount() throws Exception {
-        // 메이트는 말의 종류 · 점수를 매기지 않는다 (I-1, ADR 0039 · 0051). 그래도 applyChatScore는 0점으로 부른다:
-        // 그날 대화 턴 +1(친밀도)과 잠금 순서(연결 → relation → 대화)를 지키려고. 결정 모델도 답장에는 부르지 않는다
+    void complimentRaisesAffinityThroughThePolicyRead() throws Exception {
+        // ADR 0058: 결정 모델이 태도를 COMPLIMENT로 읽으면 2026-11-04 점수표의 +1이 relation으로 간다 (기억 정리 질문은 그대로 가짜 결정 모델)
+        doAnswer(invocation -> {
+                    java.util.Map<String, ?> q = invocation.getArgument(1);
+                    if (q.containsKey("attitude"))
+                        return java.util.Map.of(
+                                "attitude", new com.capsule.dialogue.client.Decider.Decision("COMPLIMENT", 0.9));
+                    return invocation.callRealMethod();
+                })
+                .when(decider)
+                .decide(anyString(), any(), any());
+        UUID requestId = UUID.randomUUID();
+        ChatScore plusOne = new ChatScore(com.capsule.relation.api.RelationTypes.SignalType.COMPLIMENT, 1, 0);
+        when(relationCommands.applyChatScore(userId, CHARACTER_ID, sessionId, requestId, plusOne))
+                .thenReturn(change(1, 81));
+        send(requestId, "오늘 설명 진짜 잘했어, 너 똑똑하다")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.fallback").value(false))
+                .andExpect(jsonPath("$.data.affinity.delta").value(1));
+        verify(relationCommands).applyChatScore(userId, CHARACTER_ID, sessionId, requestId, plusOne);
+    }
+
+    @Test
+    void neutralTalkScoresZeroAndTheCallKeepsTheDailyTurnCount() throws Exception {
+        // 호감도는 정책 읽기의 태도 문항에서 온다 (ADR 0058). 가짜 결정 모델은 첫 보기(NEUTRAL)를 고르니 0점 (= ChatScore.none()).
+        // 0점이어도 applyChatScore는 부른다: 그날 대화 턴 +1(친밀도)과 잠금 순서(연결 → relation → 대화)를 지키려고
         UUID requestId = UUID.randomUUID();
         when(relationCommands.applyChatScore(userId, CHARACTER_ID, sessionId, requestId, ChatScore.none()))
                 .thenReturn(change(0, 80));

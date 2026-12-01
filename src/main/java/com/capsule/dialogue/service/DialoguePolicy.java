@@ -5,6 +5,8 @@ import com.capsule.dialogue.domain.ChatMessage;
 import com.capsule.dialogue.dto.CharacterContent;
 import com.capsule.dialogue.dto.ChatLine;
 import com.capsule.dialogue.dto.PolicyState;
+import com.capsule.relation.api.RelationTypes.ChatScore;
+import com.capsule.relation.api.RelationTypes.SignalType;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -17,7 +19,7 @@ import java.util.regex.Pattern;
 /**
  * 대화 행동 정책 (파이프라인 v10, ADR 0057). mate-lab policy-v2(docs/engine-v2.md)를 그대로 옮긴 순수 코드: LLM · DB를 모른다.
  *
- * <p>한 턴: 신호(코드) → 읽기(뚜렷하면 코드, 아니면 결정 모델 객관식 다섯) → 가드(코드) → 이번 턴 사실 줄(카드 끝) →
+ * <p>한 턴: 신호(코드) → 읽기(뚜렷하면 코드, 아니면 결정 모델 객관식 여섯: 행동 · 화제 · 상대가 한 것 · 기분 · 답했나 · 태도) → 가드(코드) → 이번 턴 사실 줄(카드 끝) →
  * 답이 온 뒤 후보 검사(겹침 · 되묻기 · 지친 낱말 · 말머리 · 말끝 · 존댓말 · 긴 말 · 말버릇 · 또 인사 · 조언) → 상태 저장.
  * 모델에는 행동 이름 · 말하는 법이 가지 않는다. 행동은 어떤 사실을 넣을지 · 소재를 고를지 · 후보를 고를 때만 쓴다.
  */
@@ -114,6 +116,7 @@ public final class DialoguePolicy {
         public String pending;
         public String userAct;
         public String userMood;
+        public String attitude; // 상대 태도 (SignalType 이름, 호감도 점수표의 열. 빠른 길 · 확신 낮음이면 null = 0점)
         public List<String> stale = List.of();
         public String why = "";
         public String path = "fast";
@@ -218,14 +221,23 @@ public final class DialoguePolicy {
             "짜증이 났다",
             "장난",
             "장난치는 중이다");
+    /** 상대 태도 보기: 옛 말의 종류 12개 그대로 (relation SignalType의 뜻풀이가 보기 설명, ADR 0022 결정 13 · 0058) */
+    static final Map<String, String> ATTITUDE_CRITERIA = attitudeCriteria();
 
-    /** 결정 모델에 보낼 객관식 (열린 질문이 있으면 다섯, 없으면 넷) */
+    private static Map<String, String> attitudeCriteria() {
+        Map<String, String> m = new LinkedHashMap<>();
+        for (SignalType t : SignalType.values()) m.put(t.name(), t.meaning());
+        return m;
+    }
+
+    /** 결정 모델에 보낼 객관식 (열린 질문이 있으면 여섯, 없으면 다섯. 태도 문항은 호감도, ADR 0058) */
     public static Map<String, Decider.Question> questions(PolicyState st, String speaker) {
         Map<String, Decider.Question> q = new LinkedHashMap<>();
         q.put("move", new Decider.Question("방금 상대 말에 " + speaker + "가 이번에 할 행동", MOVE_CRITERIA));
         q.put("topic_status", new Decider.Question("지금 화제는", TOPIC_CRITERIA));
         q.put("user_act", new Decider.Question("방금 상대는", ACT_CRITERIA));
         q.put("user_mood", new Decider.Question("상대 지금 기분은", MOOD_CRITERIA));
+        q.put("attitude", new Decider.Question("방금 상대 말은 " + speaker + "에게 어떤 태도인가", ATTITUDE_CRITERIA));
         if (st.questionOpen())
             q.put(
                     "pending",
@@ -282,6 +294,14 @@ public final class DialoguePolicy {
         Decider.Decision mood = d.get("user_mood");
         if (mood != null && mood.confidence() >= MIN_CONF) r.userMood = mood.choice();
         else if (mood != null) dropped.add("user_mood");
+        // 태도 (호감도, ADR 0058): 확신 0.6 미만은 버림(0점). 혐오 · 성적은 비율 감점이라 오탐이 비싸서 0.8 미만이면 무례로 (옛 규칙 그대로)
+        Decider.Decision attitude = d.get("attitude");
+        if (attitude != null && attitude.confidence() >= MIN_CONF && ATTITUDE_CRITERIA.containsKey(attitude.choice())) {
+            r.attitude =
+                    SignalType.HATE_OR_SEXUAL.name().equals(attitude.choice()) && attitude.confidence() < HATE_MIN_CONF
+                            ? SignalType.RUDE.name()
+                            : attitude.choice();
+        } else if (attitude != null) dropped.add("attitude");
         Decider.Decision pending = d.get("pending");
         if (pending != null && pending.confidence() >= MIN_CONF) {
             r.pending = pending.choice();
@@ -321,6 +341,43 @@ public final class DialoguePolicy {
         if (th == null) return null;
         int age = st.turns - th.turn();
         return age >= THREAD_AGE && age <= THREAD_TTL ? th : null;
+    }
+
+    // ---------- 1-b. 호감도 (ADR 0058) ----------
+
+    /** 점수표: 2026-11-04 PM 확정 값 그대로 (ADR 0022 결정 13). 확정 필요: 베타 데이터로 조정. 없는 종류는 0 */
+    static final Map<String, Integer> POINTS = Map.of(
+            SignalType.COMPLIMENT.name(), 1,
+            SignalType.THANKS.name(), 1,
+            SignalType.CONFIDE.name(), 2,
+            SignalType.RUDE.name(), -2,
+            SignalType.HATE_OR_SEXUAL.name(), -5);
+
+    static final int RUDE_REPEAT = -3; // 무례가 되풀이되면
+    static final int HATE_LOSS_PERCENT = 30; // 혐오 · 성적: 지금 값의 %. relation이 그날 오름도 멈춘다
+    static final double HATE_MIN_CONF = 0.8;
+    static final int REPEAT_WINDOW = 10; // 최근 이만큼의 턴에서
+    static final int REPEAT_LIMIT = 2; // 같은 종류가 이미 이만큼 있으면 오르는 쪽은 0 (칭찬 연타 방지)
+
+    /** 점수가 실제로 들어간 턴의 태도를 상태에 적는다 (되풀이 창 · 고민 1회). 대체 대사 턴은 적지 않는다: 그 턴은 0점이라 1회를 쓰지 않은 것 */
+    public static void recordAttitude(PolicyState st, String attitude) {
+        if (attitude == null) return;
+        st.attitudes = new ArrayList<>(PromptVars.tail(append(st.attitudes, attitude), REPEAT_WINDOW));
+        if (SignalType.CONFIDE.name().equals(attitude)) st.confided = true;
+    }
+
+    /** 이번 턴의 호감도 점수. 지난 턴들의 태도(st.attitudes · confided)만 본다 — 이번 태도는 답이 나간 뒤 recordAttitude가 적는다 */
+    public static ChatScore score(Read rd, PolicyState st) {
+        if (rd.attitude == null) return ChatScore.none();
+        SignalType type = SignalType.valueOf(rd.attitude);
+        int points = POINTS.getOrDefault(rd.attitude, 0);
+        long same = PromptVars.tail(st.attitudes, REPEAT_WINDOW).stream()
+                .filter(rd.attitude::equals)
+                .count();
+        if (type == SignalType.CONFIDE && st.confided) points = 0; // 연결당 한 번
+        else if (points > 0 && same >= REPEAT_LIMIT) points = 0;
+        else if (type == SignalType.RUDE && same >= 1) points = RUDE_REPEAT;
+        return new ChatScore(type, points, type == SignalType.HATE_OR_SEXUAL ? HATE_LOSS_PERCENT : 0);
     }
 
     // ---------- 2. 가드 ----------

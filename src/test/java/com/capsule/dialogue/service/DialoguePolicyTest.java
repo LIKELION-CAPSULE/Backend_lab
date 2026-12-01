@@ -7,6 +7,8 @@ import com.capsule.dialogue.config.CharacterContentSeeder;
 import com.capsule.dialogue.dto.CharacterContent;
 import com.capsule.dialogue.dto.ChatLine;
 import com.capsule.dialogue.dto.PolicyState;
+import com.capsule.relation.api.RelationTypes.ChatScore;
+import com.capsule.relation.api.RelationTypes.SignalType;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
@@ -100,6 +102,55 @@ class DialoguePolicyTest {
     }
 
     @Test
+    void attitudeScoresLikeTheOldTable() {
+        // 호감도 (ADR 0058): 결정 모델이 고른 상대 태도 → 2026-11-04 점수표. 되풀이 상한 · 연결당 한 번 · 확신 규칙
+        PolicyState st = new PolicyState();
+        DialoguePolicy.Read rd =
+                DialoguePolicy.fromDecisions(Map.of("attitude", new Decider.Decision("COMPLIMENT", 0.9)), st);
+        assertThat(rd.attitude).isEqualTo("COMPLIMENT");
+        assertThat(DialoguePolicy.score(rd, st)).isEqualTo(new ChatScore(SignalType.COMPLIMENT, 1, 0));
+        // 같은 종류가 최근 10턴에 이미 2번이면 0 (칭찬 연타)
+        st.attitudes = new java.util.ArrayList<>(List.of("COMPLIMENT", "NEUTRAL", "COMPLIMENT"));
+        assertThat(DialoguePolicy.score(rd, st).points()).isZero();
+        // 고민 털어놓음 +2는 연결당 한 번: applyRead가 적은 뒤엔 0
+        PolicyState st2 = new PolicyState();
+        DialoguePolicy.Read confide =
+                DialoguePolicy.fromDecisions(Map.of("attitude", new Decider.Decision("CONFIDE", 0.8)), st2);
+        assertThat(DialoguePolicy.score(confide, st2).points()).isEqualTo(2);
+        // 태도는 답이 나간 뒤(점수가 들어간 턴만) 적는다 — 읽기(applyRead)는 적지 않는다
+        DialoguePolicy.applyRead(st2, confide, "요즘 너무 힘들어", DialoguePolicy.signals("요즘 너무 힘들어", null));
+        assertThat(st2.confided).isFalse();
+        DialoguePolicy.recordAttitude(st2, confide.attitude);
+        assertThat(st2.confided).isTrue();
+        assertThat(st2.attitudes).containsExactly("CONFIDE");
+        assertThat(DialoguePolicy.score(confide, st2).points()).isZero();
+        // 무례는 되풀이면 -3. 혐오 · 성적은 확신 0.8 미만이면 무례로, 이상이면 -5 · 지금 값의 -30%
+        PolicyState st3 = new PolicyState();
+        DialoguePolicy.Read rude =
+                DialoguePolicy.fromDecisions(Map.of("attitude", new Decider.Decision("RUDE", 0.9)), st3);
+        assertThat(DialoguePolicy.score(rude, st3)).isEqualTo(new ChatScore(SignalType.RUDE, -2, 0));
+        st3.attitudes = new java.util.ArrayList<>(List.of("RUDE"));
+        assertThat(DialoguePolicy.score(rude, st3).points()).isEqualTo(-3);
+        assertThat(DialoguePolicy.fromDecisions(Map.of("attitude", new Decider.Decision("HATE_OR_SEXUAL", 0.7)), st3)
+                        .attitude)
+                .isEqualTo("RUDE");
+        DialoguePolicy.Read hate = DialoguePolicy.fromDecisions(
+                Map.of("attitude", new Decider.Decision("HATE_OR_SEXUAL", 0.9)), new PolicyState());
+        assertThat(DialoguePolicy.score(hate, new PolicyState()))
+                .isEqualTo(new ChatScore(SignalType.HATE_OR_SEXUAL, -5, 30));
+        // 확신 낮음(버림) · 점수표에 없는 종류 · 빠른 길(태도 없음)은 0
+        assertThat(DialoguePolicy.fromDecisions(Map.of("attitude", new Decider.Decision("COMPLIMENT", 0.4)), st3)
+                        .attitude)
+                .isNull();
+        assertThat(DialoguePolicy.score(
+                        DialoguePolicy.fromDecisions(Map.of("attitude", new Decider.Decision("SHARE", 0.9)), st3), st3))
+                .isEqualTo(new ChatScore(SignalType.SHARE, 0, 0));
+        assertThat(DialoguePolicy.score(new DialoguePolicy.Read(), st3)).isEqualTo(ChatScore.none());
+        // 결정 모델 객관식에 태도 문항이 들어간다 (같은 호출, 추가 지연 없음)
+        assertThat(DialoguePolicy.questions(st3, "채린")).containsKey("attitude");
+    }
+
+    @Test
     void checkerPenalizesHabitsAdviceAndRegreeting() {
         PolicyState st = new PolicyState();
         List<String> recent = List.of("열쇠 갖다줘야 해서 바빠.", "나 열쇠 갖다줘야 한다니까.", "밥 먹어, 민준.", "알았어, 민준.", "됐어 민준.");
@@ -167,6 +218,11 @@ class DialoguePolicyTest {
         st.stale = new java.util.ArrayList<>(List.of("떡볶이"));
         st.userThread = new PolicyState.Thread("면접", 2);
         st.turns = 3;
+        // 옛 상태(태도 칸이 없는 jsonb, ADR 0058 전)도 읽힌다
+        PolicyState old = PolicyService.read("{\"turns\":3,\"topicStatus\":\"open\"}");
+        assertThat(old.attitudes).isEmpty();
+        assertThat(old.confided).isFalse();
+        assertThat(old.turns).isEqualTo(3);
         PolicyState back = PolicyService.read(com.capsule.dialogue.client.LlmJson.write(st));
         assertThat(back.lastQuestion).isEqualTo(st.lastQuestion);
         assertThat(back.stale).containsExactly("떡볶이");

@@ -10,6 +10,7 @@ import com.capsule.dialogue.dto.ChatLine;
 import com.capsule.dialogue.dto.LlmContext;
 import com.capsule.dialogue.dto.PolicyState;
 import com.capsule.dialogue.repository.DialogueStateRepository;
+import com.capsule.relation.api.RelationTypes.ChatScore;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
@@ -40,6 +41,8 @@ public class PolicyService {
             String move,
             String material,
             String ambient,
+            ChatScore score,
+            String attitude,
             Map<String, Object> debug) {}
 
     /** 답장(20 · 28) 앞: 신호 → 읽기 → 가드 → 사실 줄. episode는 이 연결의 장면 코드 (없으면 stage로 열린 장면) */
@@ -89,6 +92,7 @@ public class PolicyService {
                 log.warn("정책 읽기 실패, 받기로 계속: {}", e.toString());
             }
         }
+        ChatScore score = DialoguePolicy.score(rd, st); // 호감도 (ADR 0058): 이번 태도를 상태에 적기 전에
         DialoguePolicy.applyRead(st, rd, text, sig);
         List<String> recent = DialoguePolicy.recentMate(history);
         DialoguePolicy.Guarded g = DialoguePolicy.guard(rd.move, st, sig, recent, rd.userAct);
@@ -100,16 +104,33 @@ public class PolicyService {
                 || (c.bible().contains("반말") && !c.bible().contains("존댓말"));
         ChatInput.Policy policy = new ChatInput.Policy(
                 f.rows(), g.move(), st, DialoguePolicy.userWords(history, text, st), sig.question(), banmal);
-        return new TurnPlan(policy, st, g.move(), material, f.ambient(), DialoguePolicy.debug(rd, g, f, material));
+        return new TurnPlan(
+                policy,
+                st,
+                g.move(),
+                material,
+                f.ambient(),
+                score,
+                rd.attitude,
+                DialoguePolicy.debug(rd, g, f, material));
     }
 
-    /** 답장이 저장된 뒤: 상태를 적는다 */
-    public void commit(long sessionId, TurnPlan plan, String line) {
-        commit(plan, line);
+    /** 답장이 저장된 뒤: 상태를 적는다. scored = 이번 턴 점수가 실제로 들어갔나 (대체 대사 턴은 false → 태도를 적지 않는다, ADR 0058) */
+    public void commit(long sessionId, TurnPlan plan, String line, boolean scored) {
+        commit(plan, line, scored);
         save(sessionId, plan.state());
     }
 
+    public void commit(long sessionId, TurnPlan plan, String line) {
+        commit(sessionId, plan, line, true);
+    }
+
     public void commit(TurnPlan plan, String line) {
+        commit(plan, line, true);
+    }
+
+    public void commit(TurnPlan plan, String line, boolean scored) {
+        if (scored) DialoguePolicy.recordAttitude(plan.state(), plan.attitude());
         DialoguePolicy.commit(plan.state(), plan.move(), line, plan.material(), plan.ambient());
     }
 

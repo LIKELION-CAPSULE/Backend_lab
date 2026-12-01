@@ -149,17 +149,17 @@ class RelationServiceTest {
         assertThat(query.intimacyNow(userId, CHARACTER)).isEqualTo(new IntimacyNow(1, 0, 3600, 0)); // 안 만났으면 1단계
         Instant now = Instant.now(clock);
         long first = newSession();
-        chat(first, PLUS_ONE); // 그날 대화 있음 → 절반 아님
+        chat(first, PLUS_ONE); // 그날 대화 있음 → 절반 아님. 호감도 +1 → 대화 보너스 × (1 + 1/15 × 0.5) (ADR 0058)
         IntimacySettlement s1 = commands.settleIntimacy(userId, CHARACTER, first, now, 4000, 5000);
-        // 연결 시간 5000초가 인정 (함께한 4000초가 아님, 2026-12-01). 1시간 넘어 2단계, 2단계(1~5시간) 안 9%
-        assertThat(s1).isEqualTo(new IntimacySettlement(1, 2, 5000, 5000, 13000, 9));
+        // 연결 시간 5000초가 기준 (함께한 4000초가 아님, 2026-12-01) × 보너스 = 5166. 1시간 넘어 2단계, 2단계(1~5시간) 안 10%
+        assertThat(s1).isEqualTo(new IntimacySettlement(1, 2, 5166, 5166, 12834, 10));
         assertThat(s1.stageUp()).isTrue();
         assertThat(commands.settleIntimacy(userId, CHARACTER, first, now, 4000, 5000))
                 .isEqualTo(s1); // 같은 연결은 한 번만
 
         long second = newSession();
         IntimacySettlement s2 = commands.settleIntimacy(userId, CHARACTER, second, now, 5000, 5000);
-        assertThat(s2.creditedSeconds()).isEqualTo(2200); // 하루 한도 7200 − 5000
+        assertThat(s2.creditedSeconds()).isEqualTo(2034); // 하루 한도 7200 − 5166 (보너스 뒤에도 한도 안)
         assertThat(s2.stageUp()).isFalse();
         assertThat(query.intimacyOf(userId, CHARACTER, first)).isEqualTo(s1); // 뒤 연결이 쌓여도 처음 정산 그대로
         assertThat(query.intimacyOf(userId, CHARACTER, second)).isEqualTo(s2);
