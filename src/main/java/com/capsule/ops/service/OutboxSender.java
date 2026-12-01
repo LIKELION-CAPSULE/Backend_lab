@@ -12,6 +12,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
+import org.springframework.web.client.HttpClientErrorException;
 
 /**
  * 보낼 표를 비운다 (ADR 0056). 집기는 SKIP LOCKED라 서버가 여러 대여도 한 행은 한 번만 보낸다.
@@ -58,12 +59,24 @@ public class OutboxSender {
             try {
                 mixpanel.track(batch.stream().map(Row::payload).toList());
                 outbox.sent(ids(batch));
+            } catch (HttpClientErrorException e) {
+                // 형식 오류(strict=1의 400)는 다시 보내도 같다: 포기하고 이유를 남긴다. 너무 잦으면(429)만 다시
+                if (e.getStatusCode().value() == 429) {
+                    outbox.later(ids(batch), backoff(batch.get(0).attempts()));
+                } else {
+                    log.warn(
+                            "Mixpanel이 {}개를 거절해 포기: {} {}",
+                            batch.size(),
+                            e.getStatusCode(),
+                            e.getResponseBodyAsString());
+                    outbox.giveUp(ids(batch));
+                }
             } catch (RuntimeException e) {
                 log.warn(
                         "Mixpanel 보내기 실패 ({}개, {}번째 시도): {}",
                         batch.size(),
                         batch.get(0).attempts(),
-                        e.toString());
+                        e.getClass().getSimpleName());
                 outbox.later(ids(batch), backoff(batch.get(0).attempts()));
             }
         }
@@ -79,7 +92,12 @@ public class OutboxSender {
             slack.post(webhook, row.payload());
             outbox.sent(List.of(row.id()));
         } catch (RuntimeException e) {
-            log.warn("Slack 보내기 실패 ({}, {}번째 시도): {}", row.target(), row.attempts(), e.toString());
+            // 예외 글에는 웹훅 주소(비밀)가 들어갈 수 있어 종류만 남긴다
+            log.warn(
+                    "Slack 보내기 실패 ({}, {}번째 시도): {}",
+                    row.target(),
+                    row.attempts(),
+                    e.getClass().getSimpleName());
             outbox.later(List.of(row.id()), backoff(row.attempts()));
         }
     }

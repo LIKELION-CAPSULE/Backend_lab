@@ -464,7 +464,7 @@ public class SessionService {
         if (s.cancelled()) {
             // 전화 받기 연출 중 취소 (api.md 22 '취소'): 끝난 것으로만 저장. 친밀도 정산 · 해금 · 알림 · 완료 대사 · 초대 보상 없음
             IntimacySettlement kept = relationQuery.intimacyOf(s.getUserId(), characterId, s.getId());
-            int stage = kept == null ? 0 : kept.stageAfter();
+            int stage = relationQuery.stage(s.getUserId(), characterId); // 정산 기록이 없어도 지금 단계 (1~5)
             publishEnded(s, endedAt, stage, stage);
             return toReport(s, kept, Optional.empty());
         }

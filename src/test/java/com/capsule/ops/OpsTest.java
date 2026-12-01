@@ -26,7 +26,8 @@ import org.springframework.test.context.ActiveProfiles;
             "capsule.ops.mixpanel.token=test-token",
             "capsule.ops.slack.alerts=http://127.0.0.1:9/alerts",
             "capsule.ops.slack.voices=http://127.0.0.1:9/voices",
-            "capsule.ops.send-interval=PT1H" // 배치가 테스트 도중 집지 않게
+            "capsule.ops.send-interval=PT1H", // 배치가 테스트 도중 집지 않게
+            "capsule.ops.async=false" // 셈 · 알림을 그 자리에서 (운영은 커밋 뒤 따로)
         })
 @ActiveProfiles("test")
 @Import(TestcontainersConfiguration.class)
@@ -43,6 +44,9 @@ class OpsTest {
 
     @Autowired
     StringRedisTemplate redis;
+
+    @Autowired
+    org.springframework.transaction.support.TransactionTemplate transactions;
 
     @BeforeEach
     void clean() {
@@ -93,6 +97,27 @@ class OpsTest {
         outbox.sent(List.of(first.get(0).id()));
         outbox.later(List.of(first.get(0).id()), Duration.ZERO);
         assertThat(outbox.claim(10)).isEmpty(); // 보낸 행은 다시 안 집는다
+    }
+
+    @Test
+    void insideABusinessTransactionTheOutboxRowCommitsWithIt() {
+        // 업무 트랜잭션 안(답장 저장처럼)에서는 savepoint로 쌓고, 셈 · 알림은 커밋 뒤에
+        transactions.executeWithoutResult(s -> {
+            for (int i = 0; i < 10; i++) events.publishEvent(answered(true, 0));
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM ops_outbox WHERE sink = 'SLACK'", Integer.class))
+                    .isZero(); // 아직 커밋 전: 급증 알림 없음
+        });
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM ops_outbox WHERE sink = 'MIXPANEL'", Integer.class))
+                .isEqualTo(10);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM ops_outbox WHERE sink = 'SLACK'", Integer.class))
+                .isEqualTo(1);
+        // 롤백된 일은 쌓지도 세지도 않는다
+        transactions.executeWithoutResult(s -> {
+            events.publishEvent(answered(false, 0));
+            s.setRollbackOnly();
+        });
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM ops_outbox WHERE sink = 'MIXPANEL'", Integer.class))
+                .isEqualTo(10);
     }
 
     @Test

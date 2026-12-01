@@ -7,21 +7,27 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.util.Map;
-import lombok.RequiredArgsConstructor;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /**
  * 셈과 Slack 알림 (ADR 0056, analytics.md 'Slack 알림'). 셈은 Redis라 서버가 여러 대여도 하나로 센다.
- * Redis · DB가 안 돼도 업무를 막지 않는다: 실패는 로그만 (이벤트를 받는 쪽이 업무 트랜잭션 안이라)
+ * 모든 일은 업무가 커밋된 뒤 따로(가상 스레드) 돈다: Redis가 느리거나 죽어도 업무 트랜잭션 · 요청 스레드를 붙잡지 않고,
+ * 롤백된 일은 세지 않는다 (리뷰 2026-12-01: 트랜잭션 안의 Redis 호출이 잠금 · DB 연결을 쥔 채 기다릴 수 있었다)
  */
 @Service
-@RequiredArgsConstructor
 public class OpsSignals {
 
     private static final Logger log = LoggerFactory.getLogger(OpsSignals.class);
+
+    private static final ExecutorService THREADS = Executors.newVirtualThreadPerTaskExecutor();
 
     /** 급증을 세는 창 */
     static final Duration WINDOW = Duration.ofMinutes(5);
@@ -45,38 +51,98 @@ public class OpsSignals {
     private final OutboxRepository outbox;
     private final OpsProperties props;
     private final Clock clock;
+    /** false면 그 자리에서 바로 (테스트) */
+    private final boolean async;
+
+    public OpsSignals(
+            StringRedisTemplate redis,
+            OutboxRepository outbox,
+            OpsProperties props,
+            Clock clock,
+            @Value("${capsule.ops.async:true}") boolean async) {
+        this.redis = redis;
+        this.outbox = outbox;
+        this.props = props;
+        this.clock = clock;
+        this.async = async;
+    }
+
+    /** 커밋 뒤에 (트랜잭션 밖이면 바로) 따로 돈다. 롤백되면 안 돈다 */
+    void later(Runnable work) {
+        Runnable safe = () -> {
+            try {
+                work.run();
+            } catch (RuntimeException e) {
+                log.warn("운영 신호 실패 (업무에는 영향 없음): {}", e.toString());
+            }
+        };
+        // 늘 다른 스레드에서: 커밋 직후(afterCommit)엔 끝난 트랜잭션 자원이 아직 묶여 있어 그 자리에서 쓴 행은 커밋되지 않는다.
+        // 테스트(async=false)는 끝날 때까지 기다린다
+        Runnable start = () -> {
+            var f = THREADS.submit(safe);
+            if (!async) {
+                try {
+                    f.get();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                } catch (java.util.concurrent.ExecutionException e) {
+                    log.warn("운영 신호 실패: {}", e.toString());
+                }
+            }
+        };
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    start.run();
+                }
+            });
+        } else start.run();
+    }
 
     /** 급증 신호 하나. 5분 창 안에서 기준에 닿는 순간 한 번 #장애 (쉬는 시간 30분) */
     public void count(String signal) {
         Integer threshold = THRESHOLDS.get(signal);
         if (threshold == null) return;
-        try {
+        later(() -> {
             long bucket = clock.millis() / WINDOW.toMillis();
             String key = "ops:sig:" + signal + ":" + bucket;
             Long n = redis.opsForValue().increment(key);
             if (n != null && n == 1) redis.expire(key, WINDOW.multipliedBy(2));
             if (n != null && n == threshold.longValue())
-                alertOnce(
+                once(
                         OpsProperties.ALERTS,
                         "surge:" + signal,
                         COOLDOWN,
                         ":rotating_light: " + TITLES.get(signal) + ": 5분 동안 " + n + "번 이상");
-        } catch (RuntimeException e) {
-            log.warn("운영 신호 셈 실패 ({}): {}", signal, e.toString());
-        }
+        });
     }
 
     /** 오늘(KST) 셈에 더한다. 어제 요약(OpsDigest)이 읽는다. 3일 뒤 사라짐 */
-    public long addToday(String metric, long amount) {
-        try {
-            String key = dayKey(LocalDate.now(clock.withZone(ClockConfig.KST)), metric);
-            Long n = redis.opsForValue().increment(key, amount);
-            if (n != null && n == amount) redis.expire(key, Duration.ofDays(3));
-            return n == null ? 0 : n;
-        } catch (RuntimeException e) {
-            log.warn("운영 신호 하루 셈 실패 ({}): {}", metric, e.toString());
-            return 0;
-        }
+    public void addToday(String metric, long amount) {
+        later(() -> add(metric, amount));
+    }
+
+    /** LLM 비용(마이크로 달러) · 실패. 오늘 합이 기준을 넘는 순간 #운영-매일에 하루 한 번 */
+    public void addCost(long micros, boolean failed) {
+        later(() -> {
+            long today = add("llm_cost_micros", micros);
+            if (failed) add("llm_failed", 1);
+            double limit = props.dailyCostAlertUsd() * 1_000_000;
+            if (limit > 0 && today >= limit && today - micros < limit)
+                once(
+                        OpsProperties.DAILY,
+                        "cost:" + LocalDate.now(clock.withZone(ClockConfig.KST)),
+                        Duration.ofDays(1),
+                        String.format(":money_with_wings: 오늘 LLM 비용이 $%.2f를 넘었습니다", props.dailyCostAlertUsd()));
+        });
+    }
+
+    private long add(String metric, long amount) {
+        String key = dayKey(LocalDate.now(clock.withZone(ClockConfig.KST)), metric);
+        Long n = redis.opsForValue().increment(key, amount);
+        if (n != null && n == amount) redis.expire(key, Duration.ofDays(3));
+        return n == null ? 0 : n;
     }
 
     public long day(LocalDate day, String metric) {
@@ -91,21 +157,18 @@ public class OpsSignals {
     /** 채널에 알림 한 줄 (웹훅이 비면 안 보냄) */
     public void alert(String channel, String text) {
         if (!props.slack().on(channel)) return;
-        try {
-            outbox.add("SLACK", channel, com.capsule.ops.client.SlackClient.payload(text));
-        } catch (RuntimeException e) {
-            log.warn("Slack 알림 쌓기 실패 ({}): {}", channel, e.toString());
-        }
+        later(() -> outbox.add("SLACK", channel, com.capsule.ops.client.SlackClient.payload(text)));
     }
 
     /** key마다 cooldown 안에 한 번만 */
     public void alertOnce(String channel, String key, Duration cooldown, String text) {
         if (!props.slack().on(channel)) return;
-        try {
-            if (Boolean.TRUE.equals(redis.opsForValue().setIfAbsent("ops:cool:" + key, "1", cooldown)))
-                alert(channel, text);
-        } catch (RuntimeException e) {
-            log.warn("Slack 알림 쉬는 시간 확인 실패 ({}): {}", key, e.toString());
-        }
+        later(() -> once(channel, key, cooldown, text));
+    }
+
+    private void once(String channel, String key, Duration cooldown, String text) {
+        if (!props.slack().on(channel)) return;
+        if (Boolean.TRUE.equals(redis.opsForValue().setIfAbsent("ops:cool:" + key, "1", cooldown)))
+            outbox.add("SLACK", channel, com.capsule.ops.client.SlackClient.payload(text));
     }
 }

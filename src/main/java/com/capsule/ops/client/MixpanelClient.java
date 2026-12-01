@@ -52,7 +52,7 @@ public class MixpanelClient {
                 })
                 .toList();
         http.post()
-                .uri(props.mixpanel().host() + "/track?strict=1")
+                .uri(props.mixpanel().host() + "/track?strict=1&ip=0") // ip=0: 서버(Railway) 위치로 찍히지 않게
                 .contentType(MediaType.APPLICATION_JSON)
                 .accept(MediaType.APPLICATION_JSON)
                 .body(JSON.writeValueAsString(events))

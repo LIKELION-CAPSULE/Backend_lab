@@ -150,16 +150,7 @@ public class OpsRecorder {
 
     @EventListener
     public void on(LlmCalled e) {
-        long micros = Math.round(e.costUsd() * 1_000_000);
-        long today = signals.addToday("llm_cost_micros", micros);
-        if (e.failed()) signals.addToday("llm_failed", 1);
-        double limit = props.dailyCostAlertUsd();
-        if (limit > 0 && today >= limit * 1_000_000 && today - micros < limit * 1_000_000)
-            signals.alertOnce(
-                    OpsProperties.DAILY,
-                    "cost:" + java.time.LocalDate.now(com.capsule.common.time.ClockConfig.KST),
-                    Duration.ofDays(1),
-                    String.format(":money_with_wings: 오늘 LLM 비용이 $%.2f를 넘었습니다", limit));
+        signals.addCost(Math.round(e.costUsd() * 1_000_000), e.failed());
     }
 
     @EventListener
