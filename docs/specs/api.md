@@ -844,13 +844,15 @@ H02에서 아바타를 저장하면 `onboardingRequired`가 false가 되고 H03 
 | serverTime | String | 서버 시각 (타이머 보정) |
 | firstMeet | Boolean | 이 메이트와 처음 연결이면 true (SCR-49 첫 만남) |
 | relation | Object | 친밀도 `stage`(1~5) · `stageName` (상단 바, 5단계 · 2026-11-23) |
-| greeting | Object | 인사 반응 `trigger`(`GREETING`) · `intensity`(null) · `line` · `expression` · `audio`. `line`은 메이트의 첫마디: 이 연결 장면의 '최초 연결 시' 미리 쓴 대사(캐릭터 설정 `character_lines` GREETING 중 그 장면이 열리는 단계 묶음, 연결마다 돌려 씀. 에피소드가 없는 메이트는 친밀도 단계 묶음). 대사가 없으면 null. 프론트는 연결 화면 말풍선에 띄운다. 대화 기록(32)에는 남지 않는다(19 상태 반응과 같음). `expression`은 대사에 붙은 표정이 있으면 그 표정, 없으면 반응표의 GREETING 표정 (둘 다 없으면 null). `audio`는 null (2026-11-30) |
+| greeting | Object | 인사 반응 `trigger`(`GREETING`) · `intensity`(null) · `line` · `expression` · `audio`. `line`은 메이트의 첫마디: 이 연결 장면의 '최초 연결 시' 미리 쓴 대사(캐릭터 설정 `character_lines` GREETING 중 그 장면이 열리는 단계 묶음, 연결마다 돌려 씀. 에피소드가 없는 메이트는 친밀도 단계 묶음). 대사가 없으면 null. 프론트는 연결 화면 말풍선에 띄운다. 19 반응 대사처럼 대화(`chat_messages`, `reaction` = `GREETING`, 숨긴 칸에 "사용자와 영상통화가 막 연결됐다" 상황 줄 · 표정)에 저장돼 이번 연결의 다음 답장(20 · 28) · 반응(19)이 메이트가 방금 인사한 것을 안다(첫 답장에서 다시 인사하지 않게, 2026-12-01). 연결마다 한 줄이라 17 이어하기가 다시 저장하지 않는다. 대화방 기록(32)에는 나오지 않는다(19 반응과 같음). `expression`은 대사에 붙은 표정이 있으면 그 표정, 없으면 반응표의 GREETING 표정 (둘 다 없으면 null). `audio`는 null (2026-11-30) |
 | minorRemainingSeconds | Integer | 만 19세 미만이면 오늘(0시 기준) 남은 연결 시간(초), 아니면 null |
 | credits | Object | 상단 바 '오늘 남은 크레딧' (33의 `Credits`, 7단계 · 2026-11-23) |
 | backgrounds | Array | 이 메이트의 배경 전체 `code` · `name` · `imageUrl` (정렬 순서). 프론트가 미리 받아 두고 20 · 28의 `background`가 오면 바꿈. 배경이 없는 메이트면 빈 배열 |
 | background | String | 지금 배경 `code`. 에피소드에 배경이 붙은 메이트(채린 · 서도현)는 이 연결에 고정한 에피소드의 배경, 아니면 메이트 기본 배경. 배경이 없는 메이트면 null |
 | episode | String | 이 연결의 장면(에피소드) 코드(`EP01`). 연결이 끝날 때까지 그대로. 에피소드가 없는 메이트면 null (2026-11-29) |
 | outfit | Object | 이 장면의 의상 `code` · `name` · `imageUrl`(의상 그림, 없으면 null). 의상에 Live2D 모델이 등록돼 있으면 `mate`의 모델 칸(`format` · `modelJsonUrl` · … · `reactionsUrl`)이 그 의상 모델이다. 의상이 없는 메이트 · 장면이면 null (2026-11-29). **Aliving2D 모델(`format` `ALIVING2D_V2`)은 모델 하나 안에서 갈아입는다**: 플레이어 `player.outfits`에서 `label`이 `outfit.code`와 같은 의상을 찾아 `setOutfit(name)`, 없거나 `outfit`이 null이면 `setOutfit('default')` (2026-11-29 ADR 0041 추가) |
+
+> 2026-12-01: 첫마디(`greeting.line`)를 대화에 저장한다는 것을 적음 (ADR 0053에서 코드가 먼저 바뀜. 32에 안 나오는 것은 그대로)
 
 > 2026-11-30: `greeting.line`에 메이트 첫마디(그 장면의 '최초 연결 시' 미리 쓴 대사)를 넣음 (옛: 늘 null이라 연결해도 메이트가 먼저 말하지 않았음)
 
@@ -954,7 +956,10 @@ H02에서 아바타를 저장하면 `onboardingRequired`가 false가 되고 H03 
 
 #### 서버가 하는 일
 
-1. `last_heartbeat_at`만 지금으로 갱신 (자동 마감이 6시간 뒤로 밀림). 이벤트는 넣지 않음
+1. `last_heartbeat_at`을 지금으로 갱신 (자동 마감이 6시간 뒤로 밀림). 이벤트는 넣지 않음
+2. 장면 · 의상은 시작(16) 때 이 연결에 고정한 것을 다시 읽는다 (`episode` · `outfit`). 첫마디는 응답에 없다. 이 연결의 첫마디 줄(16 `greeting`)이 대화에 이미 있으면 그대로 두고, 없으면(첫마디를 저장하기 전에 시작한 연결) 이때 한 줄 저장한다
+
+> 2026-12-01: 2번을 적음 (옛: "`last_heartbeat_at`만 갱신". 코드는 장면을 다시 읽고 첫마디 줄이 없으면 저장하고 있었음)
 
 #### 이 API 다음에 할 일
 
@@ -1080,15 +1085,17 @@ H02에서 아바타를 저장하면 `onboardingRequired`가 false가 되고 H03 
 | requestId | String | 요청의 `requestId` 그대로 |
 | characters | Array | 이번에 말하는 캐릭터만 (1:1 룸이면 1개) |
 | characters[].characterId | Long | 캐릭터 id |
-| characters[].content | String | 말풍선 대사 (한두 문장) |
-| characters[].narration | String | 말풍선 위 지문 (20 `narration`과 같음, 2026-11-29). 미리 쓴 대사(`fallback` 포함)는 null |
-| characters[].emotion | String | 대사의 표정 이름. **목록은 캐릭터 설정(`character_profiles.expressions`)이 정한다** (채린 · 서도현 모두 모델 표정 8개 `삐짐` · `행복` · `경멸` · `하품` · `화남` · `웃음` · `수줍음` · `집중`, 단계별 해금 없음. 모델 반응 표(`live2d_reaction_maps`)의 감정 이름과 같아서 그대로 표정 파일로 이어진다. 2026-11-29: 시트의 '해금 표정 4개'(채린 기본 · 웃음 · 짜증 · 부끄러움, 서도현 기본 · 옅은 미소 · 어이없음 · 멋쩍음)는 반응 표에 없는 이름이 많아 화면 표정이 안 바뀌어서 8개로 되돌림). 메이트(에피소드가 있는 캐릭터)는 답의 표정 칸이 고른다(보기마다 언제 쓰는지 `character_profiles.expression_guide`가 답 형식에 같이 들어감). **2026-11-30 (ADR 0050): 메이트 답은 구조화 출력이라 표정 칸은 목록 안의 값만 나온다(LLM이 목록 밖을 쓸 수 없음).** 그래도 목록 밖 · 빈 값이 오면(구조화 출력을 못 하는 공급자로 넘어간 때 등) null(표정을 바꾸지 않음) — 19 반응과 20 답장이 같은 규칙. 모션은 숨쉬기 같은 기본 동작뿐이라 `motion`은 보통 null. (2026-11-30: 에피소드 설정이 없는 캐릭터의 공통 감정 후보 `HAPPY` · `SHY` … 는 그 경로와 함께 지움, ADR 0051) ⚠️ 고정 대사(`fallback: true`)일 때 값은 확정 필요 (지금 구현은 null) |
+| characters[].content | String | 말풍선 대사 (메신저처럼 짧게, 20 '규칙'. 2026-12-01: "한두 문장" 지시는 답 형식에서 빠짐) |
+| characters[].narration | String | 말풍선 위 지문 (뜻은 20 `narration`과 같음, 2026-11-29). LLM 반응은 늘 지문을 쓴다(20처럼 턴을 고르지 않음, 2026-12-01). 미리 쓴 대사(`fallback` 포함)는 null |
+| characters[].emotion | String | 대사의 표정 이름. **목록은 캐릭터 설정(`character_profiles.expressions`)이 정한다** (채린 · 서도현 모두 모델 표정 8개 `삐짐` · `행복` · `경멸` · `하품` · `화남` · `웃음` · `수줍음` · `집중`, 단계별 해금 없음. 모델 반응 표(`live2d_reaction_maps`)의 감정 이름과 같아서 그대로 표정 파일로 이어진다. 2026-11-29: 시트의 '해금 표정 4개'(채린 기본 · 웃음 · 짜증 · 부끄러움, 서도현 기본 · 옅은 미소 · 어이없음 · 멋쩍음)는 반응 표에 없는 이름이 많아 화면 표정이 안 바뀌어서 8개로 되돌림). 메이트(에피소드가 있는 캐릭터)는 답의 표정 칸이 고른다. 답 형식에는 표정 이름만 들어간다(2026-12-01 ADR 0053: 보기마다 언제 쓰는지 `character_profiles.expression_guide`는 답 형식에서 빠지고 실험실 메모로만 남음). **2026-11-30 (ADR 0050): 메이트 답은 구조화 출력이라 표정 칸은 목록 안의 값만 나온다(LLM이 목록 밖을 쓸 수 없음).** 그래도 목록 밖 · 빈 값이 오면 null(표정을 바꾸지 않음) — 19 반응과 20 답장이 같은 규칙. 답이 JSON이 아니면(구조화 출력을 못 하는 공급자 · 잘린 답) 표정을 고르지 않고 대체 대사로 간다(2026-12-01 ADR 0054: 옛 세 줄 글 읽기를 지움). 모션은 숨쉬기 같은 기본 동작뿐이라 `motion`은 보통 null. (2026-11-30: 에피소드 설정이 없는 캐릭터의 공통 감정 후보 `HAPPY` · `SHY` … 는 그 경로와 함께 지움, ADR 0051) ⚠️ 고정 대사(`fallback: true`)일 때 값은 확정 필요 (지금 구현은 null) |
 | characters[].motion | Object | `group`, `file` — 감정에 맞는 모션 (없으면 null → 18 동작 유지) |
 | characters[].expression | Object | `name`, `file` — 감정에 맞는 표정 (없으면 null) |
 | characters[].fallback | Boolean | LLM 7초 초과로 고정 대사를 썼는지 |
 | characters[].audioBase64 | String | 대사 음성 (mp3). 음성이 켜진 요청만(아래 '음성'), 아니면 null |
 | charged | Integer | 이번에 깎인 크레딧 (음성 20, 아니면 0) (2026-11-25) |
 | credits | Object | 차감 뒤 크레딧 (33의 `Credits`). `tts: true`로 보냈을 때만, 아니면 null (2026-11-25) |
+
+> 2026-12-01: 파이프라인 v5 · 측정 정리(ADR 0053 · 0054)에 맞춤: `emotion`의 답 형식 설명(표정 이름만) · JSON이 아닌 답은 대체 대사, `narration`은 반응마다, 대사 길이 문구, 예시 지문을 지금 정의(속마음 · 처한 상황, 보이는 동작 없음)로
 
 ```json
 {
@@ -1097,7 +1104,7 @@ H02에서 아바타를 저장하면 `onboardingRequired`가 false가 되고 H03 
     {
       "characterId": 4,
       "content": "…어디 갔다 온 거야. 말도 없이.",
-      "narration": "펜 끝으로 책상을 톡톡 두드리다가 멈춘다.",
+      "narration": "말도 없이 자리를 뜬 게 신경 쓰였다. 기다린 티는 내고 싶지 않다.",
       "emotion": "삐짐",
       "motion": null,
       "expression": { "name": "삐짐", "file": "…" },
@@ -1119,7 +1126,7 @@ H02에서 아바타를 저장하면 `onboardingRequired`가 false가 되고 H03 
 > 2026-11-30 (ADR 0051): 베타는 메이트(에피소드가 있는 캐릭터)만 쓴다. 에피소드가 없는 캐릭터의 옛 흐름(공통 프롬프트 `reaction.system` · 공통 감정 후보)은 지웠다. 그런 캐릭터는 LLM 없이 미리 쓴 대사(`character_lines` → 없으면 서버 공통 고정 대사, `fallback: false`)로 답한다
 
 1. 이벤트 타입으로 trigger 결정 (응답에는 넣지 않음): `AWAY` · `RETURN` 그대로, 말 걸기 `IDLE_TALK` = `IDLE` (2026-11-25). AI 대사를 쓰는 trigger는 운영 설정 `reaction-llm-triggers`(`GREETING` · `AWAY` · `RETURN` · `IDLE`)
-2. 메이트(에피소드가 있는 캐릭터, 2026-11-29): LLM 한 번이 답장(20)과 같은 고정 블록(`mate.system`, 2026-11-30 ADR 0047. 옛 `scene.reaction` 틀 · 말투 예시는 없앰)으로 답장과 같은 구조화 출력(표정 · 말투 · 소리 · 말 · 지문 칸, 2026-11-30 ADR 0050)을 쓴다. 넣는 것: 이번 연결 최근 대화 6줄(앞 반응 대사 포함) + 상대 이름 · 지난 연결 흐름 · "방금 일어난 일" 한 줄. 장면 · 말투는 이 연결에 고정한 에피소드, 표정 줄이 없거나 목록 밖이면 null (2026-11-30, 20과 같은 규칙). 말 걸기(`IDLE`)는 그 장면의 소재 목록에서 하나를 랜덤으로 꺼낸다 (2026-11-30, 20 '서버가 하는 일'). 7초 넘거나 실패하면 미리 쓴 대사(`fallback: true`)
+2. 메이트(에피소드가 있는 캐릭터, 2026-11-29): LLM 한 번이 답장(20)과 같은 고정 블록(`mate.system`, 2026-11-30 ADR 0047. 옛 `scene.reaction` 틀 · 말투 예시는 없앰)으로 답장과 같은 구조화 출력(표정 · 말투 · 소리 · 말 · 지문 칸, 2026-11-30 ADR 0050)을 쓴다. 넣는 것: 이번 연결 최근 대화 6줄(앞 반응 대사 · 16 첫마디 포함) + 상대 이름 · 지난 연결 흐름 · "방금 일어난 일" 한 줄. 장면 · 말투는 이 연결에 고정한 에피소드, 표정 칸이 비거나 목록 밖이면 null (2026-11-30, 20과 같은 규칙). 지문 칸은 반응마다 열린다(2026-12-01 ADR 0053, 20 `narration`의 지문 턴 규칙은 답장에만). 말 걸기(`IDLE`)는 그 장면의 소재 목록에서 하나를 랜덤으로 꺼낸다 (2026-11-30, 20 '서버가 하는 일'). 7초 넘거나 실패하면 미리 쓴 대사(`fallback: true`)
    - **반응 대사는 저장된다** (2026-11-30, ADR 0047): LLM이든 미리 쓴 대사든 `chat_messages`에 CHARACTER 줄로 남고(`reaction` = trigger 이름 `AWAY` · `AWAY_2` · `RETURN` · `IDLE`), 다음 답장(20) · 반응(19)의 이번 연결 대화와 22 흐름 카드에 들어간다. 그래서 말을 건 뒤 사용자가 "그게 뭔데?"라고 받으면 메이트가 자기가 꺼낸 얘기를 안다. 32 대화방 기록에는 나오지 않는다(프론트가 반응 말풍선을 따로 그림. 보일지는 확정 필요: PM). 같은 `requestId`로 다시 오면 처음 저장한 줄을 둔다
 3. 감정에 맞는 모션 · 표정을 `live2d_reaction_maps`에서 하나 고름 (같은 감정의 행이 여러 개면 같은 확률)
 4. `tts: true`면 음성 생성 (아래 '음성')
@@ -1199,7 +1206,7 @@ H02에서 아바타를 저장하면 `onboardingRequired`가 false가 되고 H03 
 | requestId | String | 요청 id 그대로 (늦게 온 답 걸러내기) |
 | characterId | Long | 요청의 `characterId` 그대로 |
 | content · emotion · motion · expression · fallback · audioBase64 | | 19번 `characters[]` 한 칸과 같음 |
-| narration | String | 말풍선 **위에** 보여 줄 지문 (제타처럼 짧은 서술). 2026-11-30부터 **이 연결에 고정한 에피소드(장면) 안에서 메이트의 속마음 · 처한 상황**을 쓴다(무슨 생각 · 기분인지, 왜 이렇게 말하는지, 장면에서 지금 무슨 일이 있는지). 길이 제한 없음. 눈에 보이는 모습 · 동작 · 표정 · 배경 · 의상은 화면이 보여 주므로 지문에 쓰지 않는다 (전엔 동작 · 소리 · 시선도 썼음). 음성으로 읽지 않는다. 대체 대사 · 안전 경고 · 지문 없는 답은 null (2026-11-29) |
+| narration | String | 말풍선 **위에** 보여 줄 지문 (제타처럼 짧은 서술). **이 연결에 고정한 에피소드(장면) 안에서 이 말을 하는 지금 메이트의 속마음과 처한 상황**이다. 근거는 지금 장면과 이 대화에 나온 것뿐. 눈에 보이는 것(손 · 시선 같은 동작, 표정, 옷, 배경)은 화면이 보여 주므로 쓰지 않는다. 길이 제한 없음. 음성으로 읽지 않는다. **지문은 코드가 정한 턴에만 있다** (2026-12-01, ADR 0053): 이번 연결에서 메이트가 아직 말하지 않았거나(첫 답), 메이트의 최근 말 두 개(16 첫마디 · 19 반응 포함)에 지문이 없을 때만. 그래서 많아야 세 답에 하나다. 다른 턴 · 대체 대사 · 안전 경고는 null (2026-11-29) |
 | affinity | Object | 옛 호감도 (화면에서 쓰지 않음): `delta`, `points`, `stage` · `stageName`, `level`, `levelUp`. 점수를 매기지 않아 `delta` 늘 0 (2026-11-30: 말의 종류 · 점수표 코드를 지움, ADR 0051) |
 | mode | String | 이 답장에 쓴 대화 모드 (`BASIC` · `ADVANCED`) |
 | charged | Integer | 이번에 깎인 크레딧 (기본 0 · 고급 30). `fallback`이면 0 |
@@ -1207,6 +1214,8 @@ H02에서 아바타를 저장하면 `onboardingRequired`가 false가 되고 H03 
 | safety | String | 안전 경고를 받은 턴이면 `WARNING`, 아니면 null. 이때 `content`는 정해진 거절 대사 |
 | background | Object | 늘 null (2026-11-30): 배경은 연결 시작(16)에서 정한 에피소드 배경으로 고정하고 답장마다 바꾸지 않는다 (아래 '배경'). 프론트 계약이라 칸은 둔다 |
 | voice | Boolean | 이번 턴에 음성을 보냈는지 (28 '음성'). 20 · 재전송은 늘 false (2026-11-24) |
+
+> 2026-12-01: `narration` 정의를 답 형식 문구에 맞춤("왜 이렇게 말하는지"를 뺌: 방금 한 말을 설명하는 지문이 나왔다) · 지문 턴 규칙 추가 · 예시 지문을 지금 정의로 (ADR 0053)
 
 > 2026-11-23 (12/1 베타): `mode` · `charged` · `credits` · `safety` 추가
 
@@ -1219,7 +1228,7 @@ H02에서 아바타를 저장하면 `onboardingRequired`가 false가 되고 H03 
   "requestId": "9c3a...",
   "characterId": 4,
   "content": "갑자기 그런 말 하지 마. …이상하잖아.",
-  "narration": "펜이 손에서 미끄러져 책상 위로 굴러간다. 줍는 척 고개를 숙인다.",
+  "narration": "칭찬 같은 말은 아직 어색하다. 창문 단속이나 마저 하고 싶다.",
   "emotion": "수줍음",
   "motion": null,
   "expression": { "name": "수줍음", "file": "…" },
@@ -1264,14 +1273,15 @@ H02에서 아바타를 저장하면 `onboardingRequired`가 false가 되고 H03 
 
 1. 사용자 메시지 저장 (`chat_messages`)
 2. 답장 전 결정 모델 없이 코드가 기억 · 로어북 카드를 키워드로 고른다 (2026-11-29, ADR 0037)
-3. LLM 한 번: 고정 블록(`mate.system`: 정체성 · 이 연결에 고정한 에피소드(51)의 장면 · 말투 · 규칙 · 답 형식) + 상황 카드(상대 이름 · 기억 · 로어북 · 지난 연결 흐름 최근 2장) + 이번 연결 대화 최근 30개(2026-11-30부터 19 반응 대사 포함, ADR 0047) → `표정 / 지문 / 말` 세 줄(표정 = `emotion`, 지문 = `narration`, 말 = `content`)
-4. 감정에 맞는 모션 · 표정을 `live2d_reaction_maps`에서 고름 (표정 줄이 없거나 목록 밖이면 null)
+3. LLM 한 번: 고정 블록(`mate.system`: 정체성 · 이 연결에 고정한 에피소드(51)의 장면 · 말투 · 규칙 · 답 형식) + 이번 연결 대화 최근 30개(19 반응 대사 · 16 첫마디 포함, ADR 0047 · 0053) + 이번 말 앞의 상황 카드(상대 이름 · 기억 · 로어북 · 지난 연결 흐름 최근 2장) → 구조화 출력 JSON `{expression, voice, sound, line, narration}` (표정 = `emotion`, 말 = `content`, 지문 = `narration`, 말투 · 소리는 음성 태그로만 28 '음성'). 답이 JSON이 아니거나 말 칸이 비면 대체 대사
+   - 코드가 세서 그 턴에만 넣는 것 (2026-12-01, ADR 0053): 지문 칸은 지문 턴에만 열린다(위 `narration`, 다른 턴은 빈 값만 허용). 최근 메이트 답 5개 중 질문으로 끝난 게 2개 이상이면 카드 끝에 "이번 답: 묻지 않고 받는다", 같은 말끝이 3개 이상이면 "이번 답: 말끝을 바꾼다". 장면 소재는 할 말이 없을 때만: 심심하다 · 아무 얘기나 해 달라는 말, 또는 자음 · 말줄임("ㅇㅇ" · "ㅋㅋ")만 두 번 연속이고 그 사이 메이트 말이 질문이 아닐 때 (한 번에 꺼내면 하던 얘기가 끊겼다)
+4. 감정에 맞는 모션 · 표정을 `live2d_reaction_maps`에서 고름 (표정 칸이 비거나 목록 밖이면 null)
 5. 7초 넘으면 대체 대사 + `fallback: true` (2026-11-06: 5초 → 7초). 호감도는 어느 턴이든 바뀌지 않는다 (0점으로 그날 대화 턴만 센다)
 6. 답장을 보낸 뒤 따로: 이번 말에서 기억할 것을 결정 모델이 고름 (무시 · 추가 · 고치기 · 지우기) → `character_memories`. 20개를 넘으면 가장 덜 중요한 하나를 버림. 전화번호 같은 긴 숫자는 저장하지 않음
 
 #### 규칙
 
-- 답 길이: 답 형식의 '말' 줄이 메신저처럼 한두 문장, 길어도 세 문장 (2026-11-30: 길이를 보여 주던 대화 예시를 뺌. 에피소드 없는 캐릭터용 운영 설정 `reply-min-sentences` · `reply-max-sentences`는 지움, ADR 0051)
+- 답 길이: 답 형식의 '말' 칸 설명이 "메신저처럼 짧게(따옴표 없이)"다. 문장 수는 정하지 않는다 (2026-12-01 ADR 0053: "한두 문장, 길어도 세 문장"을 뺌. 2026-11-30: 길이를 보여 주던 대화 예시를 뺌. 에피소드 없는 캐릭터용 운영 설정 `reply-min-sentences` · `reply-max-sentences`는 지움, ADR 0051)
 - 같은 `requestId`를 다시 보내면 저장된 답장을 그대로 돌려줌. 속도 제한(1분에 30번) 횟수에 세지 않음. 이때 `affinity.delta`는 0, `emotion` · `motion` · `expression`은 null (처음 응답의 값은 다시 주지 않음). 첫 요청이 아직 처리 중일 때 온 재전송은 첫 요청이 끝날 때까지 기다렸다가 같은 답장을 받음
 
 > 2026-11-29: 쉬는 시간 · 공부 중 수다 규칙(J-14) · 일시정지 줄을 지움 (베타에 쉬는 시간 · 일시정지가 없음)
@@ -1436,13 +1446,18 @@ json
 
 > ❌ **400** INVALID_CONNECTION_TIME (21과 같은 검사) · INVALID_REQUEST (모르는 `endType`) · **404** CONNECTION_NOT_FOUND
 
-##### 서버가 하는 일 (한 트랜잭션)
+##### 서버가 하는 일
+
+> 2026-12-01: 제목의 '한 트랜잭션'을 실제 순서로 고침(카드 LLM은 트랜잭션 밖에서 먼저), 4에 카드 대상(사용자가 말한 연결의 줄만)과 사용자 말이 없는 연결(취소 포함)의 줄 표시 추가
+
+순서: ① 짧은 트랜잭션으로 연결을 읽고 받은 값을 검증한다. 틀린 요청에는 LLM을 부르지 않는다 → ② 트랜잭션 밖에서 4의 흐름 카드(LLM, 7초)와 5의 마무리 한마디를 먼저 만든다. LLM을 기다리는 동안 DB 연결을 잡지 않으려고. 아직 DB에 쓰지 않는다 → ③ 한 트랜잭션에서 연결을 잠그고 아래 1~7을 저장한다. 그사이 다른 요청(연타 · 자동 마감)이 먼저 끊었으면 만든 초안은 버리고 이미 끝난 연결의 기록을 돌려준다
 
 1. `ended_at IS NULL`일 때만 종료 (두 번 눌러도 한 번만 정산)
 2. 받은 값 검증 → 통과하면 시간 칸 저장, 이벤트로 `away_seconds`, `RETURN` 이벤트 수로 `return_count` 저장
 3. 친밀도 정산(위 '친밀도 규칙') → `relation_daily` · `user_character_relations`(`credited_seconds` · `stage`) · `relation_settlements`(이 연결의 인정 시간 · 단계 전후) · 열린 해금 `user_unlocked_contents` (호감도는 바꾸지 않음)
-4. 이번 연결 대화를 흐름 카드 한 장으로 써서 `conversation_recaps`에 저장(최근 2장만 남김)하고 카드에 넣은 메시지에 `recapped_at` 표시 (2026-11-23부터 지우지 않음, 32). 카드 앞에 날짜 · 연결 시간을 붙임 (예: "11/03 55분, …")
-5. 완료 대사(`closingLine`)를 만들어 `connections.closing_line`에 저장
+4. 카드에 아직 안 넣은 줄 중 **사용자가 말한 연결의 줄만**(이번 연결 것 + 앞선 끊기에서 카드를 못 쓴 것) 흐름 카드 한 장으로 써서 `conversation_recaps`에 저장(최근 2장만 남김)하고 카드에 넣은 메시지에 `recapped_at` 표시 (2026-11-23부터 지우지 않음, 32). 카드 앞에 날짜 · 연결 시간을 붙임 (예: "11/03 55분, …"). 신고로 가린 답장 · 안전 위반 턴은 카드에 넣지 않음. 넣을 줄이 없으면 카드를 쓰지 않는다(LLM을 부르지 않음)
+   - 사용자 말이 없는 연결(말 걸기 · 첫마디만 있는 연결, 취소한 연결 포함)의 줄은 카드에 넣지 않고 넣은 것으로 표시(`recapped_at`)한다. 카드가 없어도(쓸 게 없거나 카드 쓰기가 실패해도) 표시하므로 다음 카드에 섞이지 않는다 (2026-12-01. 조용한 연결마다 카드가 생기면 진짜 대화 카드가 최근 2장에서 밀려나고, 다음 카드에 첫마디가 섞이면 인사를 두 번 한 것처럼 보였다, ADR 0047 · 0053)
+5. 마무리 한마디(`closingLine`, 위 응답 표: 미리 쓴 CLOSING 대사, LLM 아님)를 골라 `connections.closing_line`에 저장
 6. LLM이 실패하거나 7초를 넘겨도 종료는 성공 (2026-11-06: 5초 → 7초): 카드를 못 쓰면 표시하지 않고 남김 → 다음 연결 끊기 때 그 카드에 같이 들어감. 마무리 한마디는 고정 문구
 7. **초대 보상** (2026-11-23 8단계, 36 '초대 규칙'): 이 사용자가 초대 코드를 입력했고 아직 보상 전이면, 이 연결로 조건 충족(`referrals.qualified_at` · `qualified_connection_id`) → 받은 사람 1,000 · 초대한 사람 1,000(초대한 사람 보상 10명까지)
 
@@ -1452,9 +1467,10 @@ json
 
 - 연결은 끝난 것으로 저장(`end_type = CANCELLED`)해서 다른 메이트 연결이 막히지 않게 한다
 - 하지 않는 것: 친밀도 정산(위 3, 단계 · 해금 · 단계 상승 알림 없음), 흐름 카드 · 완료 대사(4 · 5, `closingLine` null), 초대 보상(7)
+- 카드 단계를 건너뛴다. 16이 대화에 저장한 이 연결의 첫마디 줄은 다음 종료 때 위 4의 규칙(사용자 말이 없는 연결)으로 표시된다 (2026-12-01)
 - **기록에서 빠짐**: 11 홈 오늘 시간 · 마지막 메이트, 16 첫 만남 판정, 37 내 메이트(연결 수 · 시간 · 처음 만난 날 · 마지막 연결 · `recent`), 38 내 기록(연결 수 · 연결한 날 · 기간 시간 · `recent`)
 - 응답: 23과 같은 모양. `relation`은 지금 단계 · 인정 0초, `closingLine` null. 23으로 다시 조회해도 같음
-- 연결 시작(16)에는 LLM 호출이 없고(인사 `greeting.line`은 null) 크레딧도 깎지 않는다. 그래서 취소해도 되돌릴 것이 없다. 취소 전에 보낸 메시지(20 · 28)가 있으면 그 대화 · 크레딧은 그대로 (보통 없음)
+- 연결 시작(16)에는 LLM 호출이 없고(인사 `greeting.line`은 미리 쓴 첫마디, 2026-12-01 고침: 옛 "null") 크레딧도 깎지 않는다. 그래서 취소해도 되돌릴 것이 없다. 취소 전에 보낸 메시지(20 · 28)가 있으면 그 대화 · 크레딧은 그대로 (보통 없음)
 
 ---
 
@@ -1699,21 +1715,26 @@ json
 
 | 이벤트 | 몇 번 | data |
 | --- | --- | --- |
-| `reply` | 0번 이상 | `{"content": "지금까지 만들어진 답장", "narration": "지금까지의 지문"}`. 둘 다 **지금까지의 글 전체**(조각이 아님). 받을 때마다 말풍선 글 · 지문을 이 값으로 바꿈. 2026-11-30 (ADR 0050)부터 **대사가 먼저 오고 지문은 뒤에 채워짐**: 처음 몇 번은 `narration`이 null이다가 대사가 다 온 뒤 늘어남 (전엔 지문이 먼저라 `content`가 `""`인 이벤트가 있었음). `narration`은 20 `narration`과 같고 없으면 null (2026-11-29) |
+| `reply` | 0번 이상 | `{"content": "지금까지 만들어진 답장", "narration": "지금까지의 지문"}`. 둘 다 **지금까지의 글 전체**(조각이 아님). 받을 때마다 말풍선 글 · 지문을 이 값으로 바꿈. 2026-11-30 (ADR 0050)부터 **대사가 먼저 오고 지문은 뒤에 채워짐**: 처음 몇 번은 `narration`이 null이다가 대사가 다 온 뒤 늘어남 (전엔 지문이 먼저라 `content`가 `""`인 이벤트가 있었음). `narration`은 20 `narration`과 같고 없으면 null (2026-11-29). 지문 턴이 아니면(20 `narration`) 끝까지 null (2026-12-01) |
 | `audio` | 0번 이상 | 음성 조각 `{"seq": 0, "format": "mp3", "data": "<base64>"}`. `seq` 순서대로 이어 붙여 재생. `reply` · `done` 사이사이와 `done` 뒤에도 옴 (2026-11-24) |
 | `audio_end` | 0 또는 1번, 맨 마지막 | `{"chunks": 12, "complete": true}`. 음성이 켜진 턴(`done.voice` true)에만. `complete` false면 음성이 중간에 끊김 (글은 `done` 그대로) |
-| `done` | 1번 (음성이 켜진 턴은 뒤에 `audio` · `audio_end`가 더 옴) | 20번 응답과 같은 JSON. `content`가 최종 답장이라 말풍선을 이 값으로 확정 (마지막 `reply`와 조금 다를 수 있음: 앞뒤 공백 · 따옴표 정리). 표정 · 호감도 · 배경(`background`, 2026-11-23)도 여기서 |
+| `done` | 1번 (음성이 켜진 턴은 뒤에 `audio` · `audio_end`가 더 옴) | 20번 응답과 같은 JSON. `content`가 최종 답장이라 말풍선을 이 값으로 확정 (마지막 `reply`와 조금 다를 수 있음: 말에 섞인 `*…*` 지문을 떼고, 줄바꿈을 공백으로, 앞뒤 공백 정리. 2026-12-01 고침: 옛 "따옴표 정리"는 하지 않음). 표정 · 호감도 · 배경(`background`, 2026-11-23)도 여기서 |
 | `error` | `done` 대신 1번 | 공통 에러 모양 `{"success": false, "code", "message", "detail"}`. 스트림을 연 뒤에 생긴 오류만 (예: 답하는 사이 연결이 끝남 → `CONNECTION_ENDED`) |
+
+> 2026-12-01: `reply`의 지문 턴(20 `narration`), `done`과 마지막 `reply`의 차이를 코드대로 고침. 예시의 지문을 지금 정의(속마음 · 처한 상황)로, 대사가 지문보다 먼저 오는 순서로
 
 ```
 event: reply
 data: {"content":"딸기우유? …사 오면,","narration":null}
 
 event: reply
-data: {"content":"딸기우유? …사 오면, 생각해 볼게.","narration":"창밖을 보던 고개가 천천히 돌아온다."}
+data: {"content":"딸기우유? …사 오면, 생각해 볼게.","narration":null}
+
+event: reply
+data: {"content":"딸기우유? …사 오면, 생각해 볼게.","narration":"딸기우유 얘기가 나오니 괜히 기분이 풀린다."}
 
 event: done
-data: {"requestId":"9c3a...","characterId":4,"content":"딸기우유? …사 오면, 생각해 볼게.","narration":"창밖을 보던 고개가 천천히 돌아온다.","emotion":"웃음","motion":null,"expression":{"name":"웃음","file":"…"},"affinity":{"delta":0,"points":50,"stage":1,"stageName":"처음 만남","level":1,"levelUp":false},"fallback":false,"audioBase64":null}
+data: {"requestId":"9c3a...","characterId":4,"content":"딸기우유? …사 오면, 생각해 볼게.","narration":"딸기우유 얘기가 나오니 괜히 기분이 풀린다.","emotion":"웃음","motion":null,"expression":{"name":"웃음","file":"…"},"affinity":{"delta":0,"points":50,"stage":1,"stageName":"처음 만남","level":1,"levelUp":false},"fallback":false,"audioBase64":null}
 ```
 
 > ❌ 스트림을 열기 전 오류는 20번과 같은 **보통 JSON 에러 응답**(HTTP 상태 그대로): **400** EMPTY_MESSAGE · INVALID_REQUEST · CHARACTER_NOT_IN_SESSION · **404** CONNECTION_NOT_FOUND · **409** CONNECTION_ENDED · **429** TOO_MANY_REQUESTS (20번과 횟수를 같이 셈)
@@ -1751,13 +1772,13 @@ data: {"requestId":"9c3a...","characterId":4,"content":"딸기우유? …사 오
 
 ```
 event: reply
-data: {"content":"딸기우유?","narration":"창밖을 보던 고개가 천천히 돌아온다."}
+data: {"content":"딸기우유?","narration":null}
+
+event: reply
+data: {"content":"딸기우유? …사 오면,","narration":null}
 
 event: audio
 data: {"seq":0,"format":"mp3","data":"SUQzBAAAAA..."}
-
-event: reply
-data: {"content":"딸기우유? …사 오면,","narration":"창밖을 보던 고개가 천천히 돌아온다."}
 
 event: done
 data: {"requestId":"9c3a...", ..., "voice":true, "charged":20}
