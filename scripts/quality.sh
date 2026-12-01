@@ -9,7 +9,9 @@
 #   docs/pipeline/quality/<버전>/<code>.json · .md 로 저장하고 이전 버전과 항목별 비교 표 → 서버 · DB 정리
 # 실제 키는 run-local.sh처럼 .env.local에서 환경변수로만 넘긴다 (값은 출력하지 않음). 기본 공급자는 anthropic(운영과 같게),
 #   .env.local의 provider/fallback은 쓰지 않는다 (대체 = 기본이면 앱이 안 뜸, ADR 0044)
-# 비용: 메이트당 약 $0.9 (답장 · 반응 Sonnet(#337부터 반응도) · 심사 Opus), 두 메이트 동시 약 10분
+# 비용: 메이트당 약 $0.9 (답장 · 반응 Sonnet(#337부터 반응도) · 심사 Opus), 두 메이트 동시 약 10분.
+#   두 메이트를 같이 돌리면 Anthropic 응답 시간 초과가 났다(ADR 0054): `scripts/quality.sh chaerin` · `scripts/quality.sh dohyun` 하나씩이 안전
+# 표의 '베낌'은 대화 예시의 메이트 말과 공백 · 문장부호를 뺀 10글자가 이어지는 답의 비율 (ADR 0055), 베낀 답은 .md 맨 끝에
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 
@@ -18,7 +20,7 @@ CODES=()
 for a in "$@"; do
   case "$a" in
     --keep) KEEP=1 ;;
-    -h|--help) sed -n '2,12p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,14p' "$0"; exit 0 ;;
     *) CODES+=("$a") ;;
   esac
 done
@@ -144,13 +146,20 @@ for code in codes:
     for k, v in d.get("judgeItems", {}).items():
         b = base.get("judgeItems", {}).get(k) if base else None
         lines.append(f"| {k} | " + (f"{num(b)} | " if base else "") + f"{num(v)} |")
-    lines += ["", "| 대본 | 턴 | 반응 | 질문 끝 | 심사 | 흐름 | 실패 |", "|---|---|---|---|---|---|---|"]
+    # 예시 베낌 (ADR 0055): 대화 예시의 메이트 말과 공백 · 문장부호를 뺀 10글자가 이어지는 답의 비율. 옛 결과엔 없다
+    pct = lambda v: "–" if v is None else f"{v*100:.0f}%"
+    lines.append("| 예시 베낌 | " + (f"{pct(base.get('exampleCopy'))} | " if base else "") + f"{pct(d.get('exampleCopy'))} |")
+    lines += ["", "| 대본 | 턴 | 반응 | 질문 끝 | 베낌 | 심사 | 흐름 | 실패 |", "|---|---|---|---|---|---|---|---|"]
     for r in d.get("rows", []):
         flow = (r.get("judgeScores") or {}).get("흐름")
+        copied = len(r.get("copied") or [])
         lines.append(f"| {r['name'].replace('품질 ', '')} | {r['turns']} | {r['reactions']} | {r['questionEnd']*100:.0f}% | "
-                     f"{num(r.get('judge'))} | {num(flow, '.0f')} | {' / '.join(r['fails'])} |")
+                     f"{copied / max(1, r['turns'])*100:.0f}% | {num(r.get('judge'))} | {num(flow, '.0f')} | {' / '.join(r['fails'])} |")
+    copies = [(r['name'].replace('품질 ', ''), s) for r in d.get("rows", []) for s in (r.get("copied") or [])]
+    if copies:
+        lines += ["", "예시를 베낀 답:"] + [f"- {n}: {s}" for n, s in copies]
     open(f"{out}/{code}.md", "w", encoding="utf-8").write("\n".join(lines) + "\n")
-    print("\n".join(lines[:4 + len(d.get('judgeItems', {}))]))
+    print("\n".join(lines[:5 + len(d.get('judgeItems', {}))]))
     print(f"→ {out}/{code}.md · {out}/{code}.json")
 EOF
 echo "끝. docs/pipeline/CHANGELOG.md 표에 점수를 적고 결과 파일을 PR에 넣는다 (ADR 0048)"

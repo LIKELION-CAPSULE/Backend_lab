@@ -58,9 +58,17 @@ class MateSceneTest {
         assertThat(later).contains("<방금 말에 떠오른 기억>\n- 민수는 강아지");
         // 공부 세션 개념 · 실제 날짜 · 근황은 카드에 없다 (장면 시간을 따른다, E-8. 근황은 LLM이 장면 안에서, ADR 0042)
         assertThat(first + later).doesNotContain("공부한 지", "쉬는 시간", "실제 날짜", "채린 오늘");
-        // 말투 · 대화 예시(few-shot)는 어디에도 넣지 않는다 (ADR 0042: 예시 문장 · 소품을 되풀이했다)
-        assertThat(MateScene.systemVars(CHAERIN, 1)).doesNotContainKey("samples");
-        assertThat(first + later).doesNotContain("예시");
+        // 대화 예시는 메이트당 한 벌, 고정 블록에만 (ADR 0055): 장면이 바뀌어도 같은 글이고 턴마다 바뀌는 카드엔 없다
+        String examples = MateScene.systemVars(CHAERIN, 1).get("examples");
+        // 예시 쪽 화자는 '상대'가 아니다: 카드의 "상대: 민수"와 섞여 예시 속 말을 이 사람이 한 말로 받았다 (v6 1차)
+        assertThat(examples)
+                .startsWith("A: ")
+                .contains("\n채린: ")
+                .doesNotContain("상대: ")
+                .isEqualTo(MateScene.systemVars(CHAERIN.at("EP05"), 5).get("examples"));
+        assertThat(examples.split("\n\n")).hasSize(CHAERIN.examples().size()).hasSizeGreaterThanOrEqualTo(6);
+        assertThat(first + later)
+                .doesNotContain("예시", CHAERIN.examples().getFirst().mate());
         // 답 형식은 답장 · 상태 반응이 같은 글 (표정은 단계와 상관없이 전부). 표정 · 목소리는 이름만 (ADR 0053: 설명 줄 없이.
         // 고를 값은 스키마가 막는다). 지문 정의는 속마음 · 상황 한 줄: "소설처럼" · "왜 이렇게 말하는지"(메타 지문) · 앞 지문 금지(코드가
         // 간격을 둔다) · 영상통화 전제(mate.system 첫 줄과 중복)는 뺐다 (독립 심사 2026-12-01)

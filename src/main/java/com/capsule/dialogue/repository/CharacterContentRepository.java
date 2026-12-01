@@ -31,6 +31,7 @@ public class CharacterContentRepository {
     private static final TypeReference<Map<String, String>> STRING_MAP = new TypeReference<>() {};
     private static final TypeReference<List<Lore>> LORE = new TypeReference<>() {};
     private static final TypeReference<List<CharacterContent.Episode>> EPISODES = new TypeReference<>() {};
+    private static final TypeReference<List<CharacterContent.Example>> EXAMPLES = new TypeReference<>() {};
 
     private final JdbcClient jdbc;
 
@@ -83,12 +84,15 @@ public class CharacterContentRepository {
                 String guide,
                 String lore,
                 String episodes,
-                String voice) {}
+                String voice,
+                String examples) {}
         // stage_tones 칸은 읽지 않는다 (ADR 0054: 장면 tone이 늘 이겨 안 쓰임. 지우는 마이그레이션은 따로)
+        // 대화 예시는 0042 뒤 비어 있던 samples 칸을 다시 쓴다 (ADR 0055, 마이그레이션 없음)
         Optional<Row> profile = jdbc.sql("""
                         SELECT code, content_version, speaker, bible, rules, safety, expressions,
                                expression_guide::text AS guide,
-                               lore::text AS lore, episodes::text AS episodes, voice::text AS voice
+                               lore::text AS lore, episodes::text AS episodes, voice::text AS voice,
+                               samples::text AS examples
                         FROM character_profiles WHERE character_id = ?""")
                 .param(characterId)
                 .query((rs, n) -> new Row(
@@ -102,7 +106,8 @@ public class CharacterContentRepository {
                         rs.getString("guide"),
                         rs.getString("lore"),
                         rs.getString("episodes"),
-                        rs.getString("voice")))
+                        rs.getString("voice"),
+                        rs.getString("examples")))
                 .optional();
         if (profile.isEmpty()) return Optional.empty();
         Row p = profile.get();
@@ -151,7 +156,8 @@ public class CharacterContentRepository {
                 habits,
                 LlmJson.JSON.readValue(p.lore(), LORE),
                 LlmJson.JSON.readValue(p.episodes(), EPISODES),
-                LlmJson.JSON.readValue(p.voice(), CharacterContent.Voice.class)));
+                LlmJson.JSON.readValue(p.voice(), CharacterContent.Voice.class),
+                LlmJson.JSON.readValue(p.examples(), EXAMPLES)));
     }
 
     /**
@@ -167,16 +173,16 @@ public class CharacterContentRepository {
         jdbc.sql("DELETE FROM character_profiles WHERE character_id = ? OR code = ?")
                 .params(id, c.code())
                 .update(); // 하위 행은 CASCADE
-        // 옛 칸 study_style · break_style은 NOT NULL이라 빈 값을 넣는다. stage_tones · samples · mate는 기본값
-        // (다섯 다 읽지 않음, 지우는 마이그레이션은 따로)
+        // 옛 칸 study_style · break_style은 NOT NULL이라 빈 값을 넣는다. stage_tones · mate는 기본값
+        // (넷 다 읽지 않음, 지우는 마이그레이션은 따로). samples는 대화 예시 (ADR 0055)
         jdbc.sql("""
                         INSERT INTO character_profiles
                             (character_id, code, content_version, speaker, bible, rules, safety, expressions,
-                             expression_guide, study_style, break_style, lore, episodes, voice,
+                             expression_guide, study_style, break_style, lore, episodes, voice, samples,
                              lab_edited_at, content_hash)
                         VALUES (?, ?, ?, ?, ?, ?, ?, ARRAY(SELECT jsonb_array_elements_text(CAST(? AS jsonb))),
                                 CAST(? AS jsonb), '', '', CAST(? AS jsonb), CAST(? AS jsonb),
-                                CAST(? AS jsonb), ?, ?)""")
+                                CAST(? AS jsonb), CAST(? AS jsonb), ?, ?)""")
                 .params(
                         id,
                         c.code(),
@@ -190,6 +196,7 @@ public class CharacterContentRepository {
                         LlmJson.write(c.lore()),
                         LlmJson.write(c.episodes()),
                         LlmJson.write(c.voice()),
+                        LlmJson.write(c.examples()),
                         labEditedAt == null ? null : java.sql.Timestamp.from(labEditedAt),
                         contentHash)
                 .update();

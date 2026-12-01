@@ -205,6 +205,9 @@ class CharacterContentTest {
         // 로어북 카드도 DB를 거쳐 그대로 (jsonb)
         assertThat(git.lore()).isNotEmpty();
         assertThat(repository.find(1).orElseThrow().lore()).isEqualTo(git.lore());
+        // 대화 예시도 (samples 칸을 다시 씀, ADR 0055)
+        assertThat(git.examples()).hasSize(6);
+        assertThat(repository.find(1).orElseThrow().examples()).isEqualTo(git.examples());
     }
 
     @Test
@@ -281,6 +284,7 @@ class CharacterContentTest {
                 c.habits(),
                 c.lore(),
                 c.episodes(),
-                c.voice());
+                c.voice(),
+                c.examples());
     }
 }

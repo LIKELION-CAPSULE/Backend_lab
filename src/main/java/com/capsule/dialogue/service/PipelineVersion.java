@@ -12,8 +12,9 @@ package com.capsule.dialogue.service;
 public final class PipelineVersion {
     private PipelineVersion() {}
 
-    public static final String CURRENT = "v5";
+    public static final String CURRENT = "v6";
 
     /** 한 줄 설명 (품질 보고서 · CHANGELOG의 제목) */
-    public static final String NOTE = "프롬프트 덜어내기 · 지문은 코드가 정한 턴에만 · 되묻기 · 말끝은 코드가 세서 그 턴에만 (ADR 0053)";
+    public static final String NOTE =
+            "대화 예시 메이트당 한 벌을 고정 블록에(상대 얘기를 받는 법만, 소품 없음) · 예시 베낌은 코드가 잰다 · 지시 문장 점검 (ADR 0055)";
 }

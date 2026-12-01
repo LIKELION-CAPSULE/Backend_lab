@@ -66,7 +66,8 @@ public class CharacterContentSeeder implements ApplicationRunner {
             List<CharacterContent.Lore> lore,
             List<CharacterContent.Episode> episodes,
             CharacterContent.Voice voice,
-            com.capsule.dialogue.dto.CharacterQuality quality) {}
+            com.capsule.dialogue.dto.CharacterQuality quality,
+            List<CharacterContent.Example> examples) {}
 
     public record LineFile(String text, String expression, Integer minStage) {}
 
@@ -252,7 +253,8 @@ public class CharacterContentSeeder implements ApplicationRunner {
                 p.habits() == null ? Map.of() : p.habits(),
                 p.lore(),
                 p.episodes(),
-                p.voice());
+                p.voice(),
+                p.examples());
     }
 
     private static boolean blank(String s) {
