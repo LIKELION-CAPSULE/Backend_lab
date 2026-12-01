@@ -84,8 +84,7 @@ class MemoryKeeperTest {
                 null, llm, repo, null, RuntimeSettings.fixed(YmlDefaults.DIALOGUE), Clock.fixed(NOW, ZoneOffset.UTC));
 
         keeper.reflect(
-                new com.capsule.content.api.ContentTypes.CharacterInfo(
-                        2, "채린", null, List.of(), "", true, null),
+                new com.capsule.content.api.ContentTypes.CharacterInfo(2, "채린", null, List.of(), "", true, null),
                 1,
                 "민수",
                 NOW.minus(Duration.ofHours(1)),

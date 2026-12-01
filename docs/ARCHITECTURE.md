@@ -148,10 +148,10 @@ flowchart LR
 
 | 패키지 | 주요 클래스 |
 |---|---|
-| api | `SessionQuery`(dialogue가 연결 · 이벤트를 읽음), `ConnectionBackgrounds`(지금 배경 읽기 · 바꾸기), `ConnectionMessageCounter`(답장 때 대화 수 +1), `SessionClosingHandler`(dialogue가 구현), `ConnectionOpeningHandler`(연결 시작 · 이어하기 때 장면 · 배경 · 의상, dialogue가 구현, ADR 0041), `SessionTypes` |
+| api | `SessionQuery`(dialogue가 연결 · 이벤트를 읽음), `ConnectionMessageCounter`(답장 때 대화 수 +1), `SessionClosingHandler`(dialogue가 구현), `ConnectionOpeningHandler`(연결 시작 · 이어하기 때 장면 · 배경 · 의상, dialogue가 구현, ADR 0041), `SessionTypes` |
 | controller | `SessionController`(`/api/home`, `/api/connections`, `/api/connections/{connectionId}/resume · events · heartbeat · end`, `GET /api/connections/{connectionId}`), `RecordController`(`/api/mates/me` 37, `/api/records` 38) |
-| service | `SessionService`(연결 흐름 전부 + `@Scheduled autoCloseStale` 6시간 자동 마감), `RecordService`(37 · 38, 끝난 연결만 모음), `ConnectionDay`(0시 기준 하루: 홈 오늘 시간 · 청소년 3시간 · 내 기록), `AwayTime`(이벤트로 자리 비움 계산) |
-| adapter | `SessionQueryAdapter`, `ConnectionBackgroundsAdapter`, `ConnectionMessageCounterAdapter`, `ActiveSessionLookupAdapter`, `ConnectionOwnerLookupAdapter` |
+| service | `SessionService`(연결 흐름 전부 + `@Scheduled autoCloseStale` 6시간 자동 마감), `RecordService`(37 · 38, 끝난 연결만 모음), `AwayTime`(이벤트로 자리 비움 계산) |
+| adapter | `SessionQueryAdapter`, `ConnectionMessageCounterAdapter`, `ActiveSessionLookupAdapter`, `ConnectionOwnerLookupAdapter` |
 | domain | `MateConnection`(테이블 `connections`: 시간 칸 4개 · 대화 수 · 배경 · `closing_line` · `notified_stage`(단계 상승 알림을 보낸 단계)), `SessionEvent`(테이블 `connection_events`), `ConnectionTimes`(프론트가 보내는 시간 4개) |
 | config | `SessionProperties`, `SessionConfig` |
 
@@ -261,7 +261,7 @@ flowchart LR
 | `chat_reports` | `ChatReport` | 답장 신고 (41) |
 | `safety_strikes` | `SafetyStrike` | 안전 위반 기록 (사용자 · 연결 · 요청 · 종류) |
 | `mate_episode_choices`, `mate_connection_episodes` | `EpisodeChoiceRepository` (JDBC) | 사용자가 고른 장면(51) / 연결마다 고정한 장면(16 · 17) |
-| `character_profiles`, `character_lines`, `character_scores`, `character_habits` | `CharacterContentRepository` (JDBC, 문서 하나처럼 읽고 씀) → `CharacterContent` DTO | 캐릭터 설정: 페르소나·규칙·표정·관계 단계별 말투·로어북(`lore` jsonb)·에피소드 / 상황별 미리 쓴 대사 / 점수표 · 피할 말버릇(둘 다 읽기만 하고 쓰는 코드 없음, 삭제는 운영 배포 뒤 마이그레이션, ADR 0047 · 0051) |
+| `character_profiles`, `character_lines`, `character_scores`, `character_habits` | `CharacterContentRepository` (JDBC, 문서 하나처럼 읽고 씀) → `CharacterContent` DTO | 캐릭터 설정: 페르소나·규칙·표정·관계 단계별 말투·로어북(`lore` jsonb)·에피소드 / 상황별 미리 쓴 대사. `character_scores` · `character_habits`(옛 점수표 · 말버릇)는 2026-12-02부터 읽지도 쓰지도 않는다(설정을 다시 쓰면 CASCADE로 비워짐, 테이블 삭제는 따로 마이그레이션) |
 | `prompt_versions` | `PromptVersion`, `PromptKey` | 프롬프트 본문 버전 (DRAFT·ACTIVE·ARCHIVED) |
 | `dialogue_settings` | `RuntimeSettings` (JDBC) | 운영 설정 `dialogue` · `llm`에서 바꾼 칸 (ADR 0026) |
 | `llm_usages` | `LlmUsage` | LLM 호출 기록: 용도·공급자·모델·토큰·비용·지연·TTFT·프롬프트 버전 |
@@ -347,7 +347,7 @@ sequenceDiagram
 4. `SceneChatPipeline.reply` (에피소드가 있는 캐릭터 설정이 없으면 예외 → 5의 대체 대사. 2026-11-29 옛 장면 구조, 2026-11-30 공통 프롬프트 `SimpleChatPipeline` 삭제):
    - 프롬프트 `MATE_SYSTEM`을 `PromptService.resolve`로 고른다. 답장 전에 도는 LLM은 없다: 기억 · 로어북은 코드가 키워드로 고른다(`MateScene`).
    - 시스템 블록 1 (캐시 O): `mate.system`에 `MateScene.systemVars` — 정체성(`bible`), 지금 장면(`episodes[].prompt`), 장면 말투(`tone`), 매체 사실 한 문장(상대에게는 얼굴과 목소리만 간다), 규칙(안전 · 사실만) — '대화' 지시 단락(ADR 0042)과 대화 예시 한 벌(ADR 0055)은 v10에서 뺐다(지시는 답을 평균으로 눌렀고 예시는 틀 · 소품을 베꼈다, ADR 0057), 답 형식(`MateScene.format`: 칸마다 무엇을 쓰는지 · 고를 값의 이름만. 언제 쓰는지 설명은 뺌, ADR 0053). 답은 구조화 출력(`MateScene.schema`, ADR 0050): `{expression, voice, sound, line, narration}`, 표정 · 말투 · 소리는 그 메이트 목록 안(enum, 공급자가 막음), 말이 지문보다 먼저 만들어진다. Anthropic `output_config.format`, OpenAI `response_format`(strict).
-   - 상황 카드 (`MateScene.card`, 이번 사용자 말 앞에 붙임): 지시 없이 사실만 — 상대 이름(오늘 기분 줄은 v5에서 뺌, ADR 0053) / 아는 사람 · 하다 만 이야기 · 떠오른 기억(날짜엔 오늘과의 거리 "11/30(오늘)") / 로어북(상대 말에 키워드가 걸린 설정 카드 최대 3장. 한 글자 키는 낱말로 홀로 있거나 조사가 붙었을 때만) / 지난 만남 / 정책이 준 사실 줄(`ChatInput.Policy.facts`, 조건이 맞는 턴에만, ADR 0057): 넘겨진 질문("네가 물은 '…'에 상대는 답 대신 웃기만 했다"), 방금 먼저 건 말, 상대가 꺼내 둔 얘기, 화제를 돌릴 때의 "네 쪽 얘기: …", 말 걸기의 "지금 너는 …". v5의 힌트 줄(`hints`) · 할 말 없을 때의 소재 줄(`quiet`)은 v10에서 뺐다. 카드에는 지시도 대화 예시도 없다. 시스템 블록에 두면 매 턴 바뀌어 그 뒤 대화가 캐시되지 않아 사용자 말 앞으로 옮겼다(ADR 0047).
+   - 상황 카드 (`MateScene.card`, 이번 사용자 말 앞에 붙임): 지시 없이 사실만 — 상대 이름(오늘 기분 줄은 v5에서 뺌, ADR 0053) / 아는 사람 · 하다 만 이야기 · 떠오른 기억(날짜엔 오늘과의 거리 "11/30(오늘)") / 로어북(상대 말에 키워드가 걸린 설정 카드 최대 3장. 한 글자 키는 낱말로 홀로 있거나 조사가 붙었을 때만) / 지난 만남 / 정책이 준 사실 줄(`ChatInput.Policy.facts`, 조건이 맞는 턴에만, ADR 0057): 넘겨진 질문("네가 물은 '…'에 상대는 답 대신 웃기만 했다"), 방금 먼저 건 말, 상대가 꺼내 둔 얘기, 화제를 돌릴 때의 "네 쪽 얘기: …", 말 걸기의 "지금 네 쪽: …". v5의 힌트 줄(`hints`) · 할 말 없을 때의 소재 줄(`quiet`)은 v10에서 뺐다. 카드에는 지시도 대화 예시도 없다. 시스템 블록에 두면 매 턴 바뀌어 그 뒤 대화가 캐시되지 않아 사용자 말 앞으로 옮겼다(ADR 0047).
    - 이번 연결 대화(`PromptVars.turns`, 최근 30줄): 19 반응 대사 · 16 첫마디도 CHARACTER 줄로 들어간다(메이트가 건 말을 안다, 앞에 "(방금 일어난 일: …)" 사용자 차례). 상황 줄 없는 메이트 말이 첫 줄이면 "(연결됨)" 사용자 차례를 앞에. 끝에서 네 번째 메이트 턴에 캐시 지점(`cacheHistory`, `NARRATED` 3 + 1): 그 앞은 다음 턴에도 같아서 고정 블록 + 지난 대화를 캐시에서 읽는다(최근 메이트 턴 3개는 지문까지 들어가 다음 턴에 하나씩 달라짐).
    - 메시지: 이번 연결 최근 `max(MateScene.HISTORY 30, history-lines)`개(앞 답장은 표정 · 말, 최근 메이트 답 3개만 지문 · 목소리 줄까지, `chat_messages.aside`) + 이번 말. `LlmPurpose.CHAT`.
    - 결과 해석(`MateScene.reply`, JSON 칸만): `line`은 대사(`content`, 말 속 `*…*`는 떼기만 한다, `MateScene.spoken`), `narration`은 말풍선 위(지문 턴이 아니면 스키마가 빈 값만 허용 → null, `MateScene.narrate`), `표정`은 목록 안이면 그대로 · 없거나 밖이면 null(얼굴 그대로, `MateScene.expression`, 반응과 같음, ADR 0044). 대사가 없으면 예외 → 대체 대사. 스트리밍(28)은 `reply {content, narration}`.
@@ -405,7 +405,7 @@ sequenceDiagram
 - trigger: `IDLE_TALK` → `IDLE`, 나머지(`PRESENT` · `AWAY` · `RETURN`)는 그대로(`DialogueService.triggerOf`). 서비스 19에서 `GREETING`은 나오지 않는다(16 응답의 인사 표정과 실험실만 씀). `intensity`는 `AWAY`에만(없으면 1, 1~`away-intensity-max` 3, 넘으면 400). 강도 2·3은 상황 칸 `AWAY_2`·`AWAY_3`.
 - 친밀도 단계(`RelationQuery.stage`, 1~5)를 읽는다: 미리 쓴 대사 묶음을 고르는 데 쓴다. 장면 · 말투는 이 연결에 고정한 에피소드(`EpisodeService.forConnection`, 말투는 그 장면의 `tone`).
 - AI 대사: `reaction-llm-triggers` = `GREETING`, `AWAY`, `RETURN`, `IDLE`이고 메이트 설정이 있는 캐릭터만(`ReactionWriter.usesLlm`). `ReactionWriter.generate`를 마감(7초) 안에(`LlmPurpose.REACTION`).
-  - 답장과 같은 고정 블록(`mate.system` + `MateScene.systemVars`, 캐시를 같이 씀) + 최근 `reaction-context-lines`(6)줄(앞 반응 대사 · 16 첫마디 포함) + 사용자 차례 [반응 카드(`ReactionWriter.card`: 상대 이름, 지난 만남, "(방금 일어난 일)"이 무엇인지 한 줄, 정책의 사실 줄(`PolicyService.reactionPlan`: IDLE이면 답 안 받은 질문 "…아직 아무 말이 없다" · "지금 너는 <장면 소재>", ADR 0057)) + `(방금 일어난 일: …)`]. "이번 말: …" 지시 줄과 `idleTalk`은 v10에서 뺐다. 반응 카드의 말투 예시 · 말버릇 · 길이 지시는 없다(ADR 0047 · 0053). 답장과 같은 구조화 출력(`MateScene.schema(c, true)`: 반응은 지문 칸이 늘 열림, ADR 0050 · 0053), 표정은 답장과 같은 규칙(`MateScene.expression`: 없거나 목록 밖이면 null). JSON이 아니거나 대사가 비면 예외 → 미리 쓴 대사.
+  - 답장과 같은 고정 블록(`mate.system` + `MateScene.systemVars`, 캐시를 같이 씀) + 최근 `reaction-context-lines`(6)줄(앞 반응 대사 · 16 첫마디 포함) + 사용자 차례 [반응 카드(`ReactionWriter.card`: 상대 이름, 지난 만남, "(방금 일어난 일)"이 무엇인지 한 줄, 정책의 사실 줄(`PolicyService.reactionPlan`: IDLE이면 답 안 받은 질문 "…아직 아무 말이 없다" · "지금 네 쪽: <장면 소재>", ADR 0057)) + `(방금 일어난 일: …)`]. "이번 말: …" 지시 줄과 `idleTalk`은 v10에서 뺐다. 반응 카드의 말투 예시 · 말버릇 · 길이 지시는 없다(ADR 0047 · 0053). 답장과 같은 구조화 출력(`MateScene.schema(c, true)`: 반응은 지문 칸이 늘 열림, ADR 0050 · 0053), 표정은 답장과 같은 규칙(`MateScene.expression`: 없거나 목록 밖이면 null). JSON이 아니거나 대사가 비면 예외 → 미리 쓴 대사.
   - 반응 대사(LLM이든 미리 쓴 대사든)는 `chat_messages`에 `reaction` = trigger로 남긴다(`DialogueService.saveReaction`): 다음 답장 · 반응 · 흐름 카드가 메이트가 방금 한 말을 안다. 32 대화방 기록에는 안 나간다(ADR 0047).
 - 미리 쓴 대사: 에피소드 설정이 없는 캐릭터(`fallback: false`), LLM이 마감을 넘기거나 실패한 경우(`fallback: true`). `CharacterContents.next`(그 상황·단계 대사를 연결 단위로 순서대로) → 없으면 `FixedLines.reaction`(공통 `fixed.lines.yml`). 이때 감정은 비우고(`fallback: true`) 동작도 없다(TODO J-12).
 - 음성: 요청 `tts` + 설정 `voiceEnabled` + 20 크레딧이면 대사 mp3를 같이 준다(ADR 0034, 2026-11-25).
@@ -454,7 +454,7 @@ sequenceDiagram
 
 | 규칙 | 값 | 코드 |
 |---|---|---|
-| 하루 | 0시(KST)에 바뀜 | `IntimacyPolicy.dayOf` |
+| 하루 | 0시(KST)에 바뀜 | `common/time/KstDay` (모든 모듈이 같이 씀) |
 | 인정 시간 | 이번 연결의 함께한 시간(카메라 켬 + 얼굴), 그날 남은 한도까지 | `IntimacyPolicy.credit` |
 | 하루 한도 | 2시간(7200초, DB CHECK `relation_daily.credited_seconds`와 같음) | `DAILY_CAP_SECONDS` |
 | 대화 없는 날 | 그날 대화 턴이 0이면 인정 절반 | `relation_daily.chat_turns`, `applyChatScore`가 셈 |

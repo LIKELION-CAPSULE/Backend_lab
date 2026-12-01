@@ -430,7 +430,7 @@ const SET = {
     reactionContextLines: {g: 1, name: '상태 반응에 넣는 최근 대화 수', kind: 'int', unit: '줄', min: 0, desc: '상태 반응 AI가 이번 연결 최근 대화 몇 줄을 같이 볼지.'},
     signalMinConfidence: {g: 2, name: '결정 모델 최소 확신도', kind: 'ratio', desc: '결정 모델이 사용자 말의 종류(칭찬 · 무례 …)를 골라요. 확신도가 이보다 낮거나 실패 · 늦으면 “보통”(0점).'},
     severeMinConfidence: {g: 2, name: '심한 말 최소 확신도', kind: 'ratio', desc: '결정 모델이 혐오 · 성적이라고 골라도 확신도가 이보다 낮으면 “무례”로 (지금 호감도의 % 감점이라 오탐이 비싸요).'},
-    chatScores: {g: 2, name: '기본 대화 점수표', kind: 'scores', desc: '말 종류별 점수 (명세 20). 캐릭터 탭에 대화 점수표를 넣은 캐릭터는 그 표를 써서 여기 값이 안 먹어요. 메이트는 옛 호감도 점수를 매기지 않아요.'},
+    chatScores: {g: 2, name: '기본 대화 점수표', kind: 'scores', desc: '옛 설정 칸이에요. 지금 호감도 점수는 코드의 표(ADR 0058)로 매겨서 여기 값은 쓰이지 않아요.'},
     chatRepeatWindow: {g: 2, name: '칭찬 연타 막기 · 살펴볼 턴 수', kind: 'int', unit: '턴', min: 1, desc: '최근 이 턴 수 안에 같은 종류가 아래 횟수만큼 이미 있으면, 오르는 점수는 0.'},
     chatRepeatLimit: {g: 2, name: '칭찬 연타 막기 · 같은 종류 허용 횟수', kind: 'int', unit: '번', min: 0, desc: '예: 2면 세 번째부터 0점 (오르는 쪽만).'},
     memoryEnabled: {g: 3, name: '새 기억 만들기', kind: 'bool', desc: '끄면 캐릭터가 아는 사실을 새로 만들지 않아요 (턴마다 결정 1번 + 한 줄 쓰기 0~1번 비용이 빠짐).'},
