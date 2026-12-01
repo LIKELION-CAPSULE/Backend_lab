@@ -707,6 +707,15 @@ CREATE TABLE conversation_recaps (
     UNIQUE (conversation_id, connection_id)
 );
 
+-- 한 연결의 대화 상태 (파이프라인 v10, ADR 0056): 화제 상태 · 마지막 질문 · 그만 꺼낼 낱말 · 최근 행동 · 상대 기분 · 꺼내 둔 얘기를 jsonb 하나로.
+-- 모델에는 가지 않고 코드 · 결정 모델만 읽는다. 연결이 끝나면 지운다 (같은 이름의 옛 테이블은 2026-11-05 ENGINE과 함께 삭제, 모양이 다르다)
+-- > 2026-12-01: 추가 (ADR 0056)
+CREATE TABLE dialogue_states (
+    connection_id bigint      PRIMARY KEY,              -- 다른 모듈(session) 테이블이라 FK 아님
+    state         jsonb       NOT NULL,
+    updated_at    timestamptz NOT NULL DEFAULT now()
+);
+
 -- 캐릭터가 사용자에 대해 아는 사실 한 줄씩 (최대 20개). 매 턴 결정 모델이 추가 · 고치기 · 지우기를 고르고, 넘치면 가장 덜 중요한 하나를 버림
 -- 답장에는 다 넣지 않는다: 결정 모델이 이번 말에 꺼낼 사실 하나(또는 선택 안 함)를 골라 그것만 넣는다
 -- 사용자가 직접 넣는 일정(user_memories)과는 따로. 탈퇴 시 서버가 삭제
