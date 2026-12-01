@@ -459,6 +459,10 @@ class SessionApiTest {
                 "INVALID_CONNECTION_TIME");
         assertThat(jdbc.queryForObject("SELECT tap_count FROM connections WHERE id = ?", Integer.class, id))
                 .isEqualTo(5);
+        // 다른 탭 · 새로고침으로 이어 하면 지금까지의 횟수부터 (17, 2026-12-01)
+        mvc.perform(post("/api/connections/{id}/resume", id).with(login(userId)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.tapCount").value(5));
 
         mvc.perform(post("/api/connections/{id}/end", id)
                         .with(login(userId))
@@ -478,6 +482,30 @@ class SessionApiTest {
         long none = start(userId);
         backdate(none, 30);
         end(none, 700, 600, 700, 0, null).andExpect(jsonPath("$.data.tapCount").value(0));
+    }
+
+    /** 22 · 23 firstMeet (2026-12-01): 이 메이트와의 첫 연결만 true, 23으로 다시 봐도 그대로, 취소한 연결은 만남이 아님 */
+    @Test
+    void reportTellsTheFirstMeeting() throws Exception {
+        long cancelled = start(userId); // 전화 받기 연출 중 취소: 만남으로 안 셈
+        end(cancelled, 0, 0, 0, 0, "CANCELLED")
+                .andExpect(jsonPath("$.data.firstMeet").value(false));
+
+        long first = start(userId);
+        backdate(first, 30);
+        end(first, 600, 500, 600, 0, null)
+                .andExpect(jsonPath("$.data.firstMeet").value(true));
+
+        long second = start(userId);
+        backdate(second, 30);
+        end(second, 600, 500, 600, 0, null)
+                .andExpect(jsonPath("$.data.firstMeet").value(false));
+
+        // 뒤에 연결이 생겨도 첫 연결의 기록은 그대로 첫 만남
+        mvc.perform(get("/api/connections/{id}", first).with(login(userId)))
+                .andExpect(jsonPath("$.data.firstMeet").value(true));
+        mvc.perform(get("/api/connections/{id}", second).with(login(userId)))
+                .andExpect(jsonPath("$.data.firstMeet").value(false));
     }
 
     ResultActions heartbeatJson(long id, String body) throws Exception {

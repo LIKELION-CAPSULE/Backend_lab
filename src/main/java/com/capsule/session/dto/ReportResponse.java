@@ -15,6 +15,8 @@ public record ReportResponse(
         int messageCount,
         int returnCount,
         int tapCount,
+        /** 이 메이트와의 첫 연결 (16 firstMeet과 같은 기준). 첫 만남에 EP.01 세계관이 열린다 (2026-12-01) */
+        boolean firstMeet,
         MateRef mate,
         IntimacyView relation,
         String closingLine,

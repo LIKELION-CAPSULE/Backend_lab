@@ -292,6 +292,7 @@ public class SessionService {
                 t.present(),
                 t.cameraOn(),
                 t.pip(),
+                s.getTapCount(),
                 minorRemaining(user, s),
                 now(),
                 backgroundViews(s.characterId()),
@@ -507,6 +508,8 @@ public class SessionService {
                 s.getMessageCount(),
                 s.getReturnCount(),
                 s.getTapCount(),
+                // 첫 만남: 이보다 앞선(취소 아닌) 연결이 없음. 취소한 연결 자체는 만남이 아님 (16 · 22, 2026-12-01)
+                !s.cancelled() && !sessions.metEarlier(s.getUserId(), characterId, s.getId()),
                 new ReportResponse.MateRef(
                         characterId,
                         c.name(),
