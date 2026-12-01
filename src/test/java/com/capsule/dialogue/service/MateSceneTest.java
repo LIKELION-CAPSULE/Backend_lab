@@ -25,7 +25,7 @@ class MateSceneTest {
             new Note("THREAD", "사용자는 11/30 실기 모의평가를 봄", List.of("실기", "모의평가"), 3));
 
     static ChatInput input(String message, List<ChatLine> history) {
-        CharacterInfo info = new CharacterInfo(2, 1, "채린", null, List.of(), "", true, null, null);
+        CharacterInfo info = new CharacterInfo(2, "채린", null, List.of(), "", true, null);
         return new ChatInput(info, "민수", 1, null, history, message, Map.of(), NOTES);
     }
 
@@ -65,7 +65,7 @@ class MateSceneTest {
                 .doesNotContain("예시", CHAERIN.examples().getFirst().mate());
         // 정책이 준 사실 줄은 카드 끝에 그대로 (지시 줄은 없다)
         ChatInput withFacts = new ChatInput(
-                new CharacterInfo(2, 1, "채린", null, List.of(), "", true, null, null),
+                new CharacterInfo(2, "채린", null, List.of(), "", true, null),
                 "민수",
                 1,
                 null,

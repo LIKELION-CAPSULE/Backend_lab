@@ -7,6 +7,8 @@ import static com.capsule.session.domain.SessionEvent.RETURN;
 
 import com.capsule.common.error.ApiException;
 import com.capsule.common.error.CommonErrorCode;
+import com.capsule.common.ratelimit.RateLimiter;
+import com.capsule.common.time.KstDay;
 import com.capsule.content.api.AvatarQuery;
 import com.capsule.content.api.BackgroundQuery;
 import com.capsule.content.api.CharacterQuery;
@@ -70,6 +72,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -77,6 +80,8 @@ import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -118,12 +123,12 @@ public class SessionService {
     private final TransactionTemplate tx;
     private final Clock clock;
     private final SessionProperties props;
-    private final org.springframework.context.ApplicationEventPublisher publisher;
-    private final org.springframework.data.redis.core.StringRedisTemplate redis;
-    private final com.capsule.common.ratelimit.RateLimiter rateLimiter;
+    private final ApplicationEventPublisher publisher;
+    private final StringRedisTemplate redis;
+    private final RateLimiter rateLimiter;
 
     /** 자동 마감 잠금: 배치 간격(기본 10분)보다 짧게 */
-    private static final java.time.Duration AUTO_CLOSE_LOCK = java.time.Duration.ofMinutes(9);
+    private static final Duration AUTO_CLOSE_LOCK = Duration.ofMinutes(9);
 
     // ---- 11 홈
 
@@ -189,7 +194,7 @@ public class SessionService {
         }
         // 동시에 두 번 시작하면 부분 유니크 인덱스(사용자당 진행 중 연결 하나)가 막는다 → 컨트롤러가 409로 바꿈
         MateConnection s = sessions.save(new MateConnection(userId, character.id(), now()));
-        boolean firstMeet = !sessions.metBefore(userId, character.id(), s.getId()); // 취소한 연결은 만난 걸로 안 셈
+        boolean firstMeet = !sessions.metEarlier(userId, character.id(), s.getId()); // 취소한 연결은 만난 걸로 안 셈
         relationCommands.meet(userId, character.id());
         // 장면(에피소드)을 여기서 정한다: 장면에 배경 · 의상이 붙어 있으면 그 배경 · 의상으로 시작 (ADR 0041)
         Opening opening = openingHandler.open(s.getId(), userId, character.id());
@@ -351,7 +356,7 @@ public class SessionService {
             return new EventResponse(e.getId(), reactionOf(s, type, upTo), false);
         }
         SessionEvent saved = events.save(new SessionEvent(s.getId(), type, at));
-        List<SessionEvent> upTo = new java.util.ArrayList<>(list);
+        List<SessionEvent> upTo = new ArrayList<>(list);
         upTo.add(saved);
         return new EventResponse(saved.getId(), reactionOf(s, type, upTo), true);
     }
@@ -666,8 +671,8 @@ public class SessionService {
 
     /** 오늘(0시 기준)의 [시작, 끝) */
     private Instant[] today() {
-        LocalDate day = ConnectionDay.dayOf(now());
-        return new Instant[] {ConnectionDay.startOf(day), ConnectionDay.startOf(day.plusDays(1))};
+        LocalDate day = KstDay.dayOf(now());
+        return new Instant[] {KstDay.startOf(day), KstDay.startOf(day.plusDays(1))};
     }
 
     /** 남의 연결도 없는 연결과 똑같이 404 */

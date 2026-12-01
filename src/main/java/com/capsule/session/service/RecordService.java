@@ -2,6 +2,7 @@ package com.capsule.session.service;
 
 import com.capsule.common.error.ApiException;
 import com.capsule.common.error.CommonErrorCode;
+import com.capsule.common.time.KstDay;
 import com.capsule.content.api.ContentTypes.MateInfo;
 import com.capsule.content.api.ContentTypes.UnlockInfo;
 import com.capsule.content.api.MateQuery;
@@ -142,7 +143,7 @@ public class RecordService {
         if (range == null || !RANGES.contains(range)) {
             throw new ApiException(CommonErrorCode.INVALID_REQUEST);
         }
-        LocalDate base = date == null ? ConnectionDay.dayOf(Instant.now(clock)) : parseDate(date);
+        LocalDate base = date == null ? KstDay.dayOf(Instant.now(clock)) : parseDate(date);
         LocalDate from;
         LocalDate to;
         switch (range) {
@@ -164,12 +165,11 @@ public class RecordService {
             }
         }
         boolean byMonth = "YEAR".equals(range);
-        List<MateConnection> list = sessions
-                .endedStartedBetween(userId, ConnectionDay.startOf(from), ConnectionDay.startOf(to.plusDays(1)))
-                .stream()
-                .filter(s -> mateId == null || s.characterId() == mateId)
-                .filter(RecordService::counted) // 짧은 연결은 이 화면의 모든 값에서 뺌 (api.md 37 '짧은 연결')
-                .toList();
+        List<MateConnection> list =
+                sessions.endedStartedBetween(userId, KstDay.startOf(from), KstDay.startOf(to.plusDays(1))).stream()
+                        .filter(s -> mateId == null || s.characterId() == mateId)
+                        .filter(RecordService::counted) // 짧은 연결은 이 화면의 모든 값에서 뺌 (api.md 37 '짧은 연결')
+                        .toList();
 
         // 빈 칸도 0으로: 기간의 칸을 먼저 다 만든다 (present · connected · count)
         Map<String, int[]> buckets = new LinkedHashMap<>();
@@ -188,7 +188,7 @@ public class RecordService {
         int connected = 0;
         int count = 0;
         for (MateConnection s : list) {
-            LocalDate day = ConnectionDay.dayOf(s.getStartedAt());
+            LocalDate day = KstDay.dayOf(s.getStartedAt());
             days.add(day);
             int[] b = buckets.get(byMonth ? YearMonth.from(day).toString() : day.toString());
             b[0] += s.getPresentSeconds();
@@ -278,8 +278,8 @@ public class RecordService {
                 COUNTED_MIN_SECONDS,
                 mateId == null,
                 mateId == null ? 0 : mateId,
-                fromDay == null ? NO_LOWER : ConnectionDay.startOf(fromDay),
-                toDay == null ? NO_UPPER : ConnectionDay.startOf(toDay.plusDays(1)),
+                fromDay == null ? NO_LOWER : KstDay.startOf(fromDay),
+                toDay == null ? NO_UPPER : KstDay.startOf(toDay.plusDays(1)),
                 after.startedAt(),
                 after.id(),
                 org.springframework.data.domain.Limit.of(pageSize + 1));

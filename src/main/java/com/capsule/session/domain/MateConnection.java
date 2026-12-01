@@ -63,11 +63,10 @@ public class MateConnection {
     /** 쓰다듬은 횟수 (api.md 21 · 22 tapCount 누적값 중 가장 큰 값, 2026-12-01) */
     private int tapCount;
 
-    private String mood;
     private String closingLine;
     /**
-     * 지금 배경 (character_backgrounds.code, NULL이면 메이트 기본, ADR 0032). 답장 때 SQL로 바꾼다
-     * (MateConnectionRepository.updateBackground). 엔티티는 쓰지 않는다: messageCount와 같은 이유
+     * 이 연결의 배경 (character_backgrounds.code, NULL이면 메이트 기본, ADR 0032). 연결을 시작할 때 장면 배경으로 정하고(SQL,
+     * MateConnectionRepository.updateBackground) 그 뒤로 바꾸지 않는다 (ADR 0041). 엔티티는 쓰지 않는다: messageCount와 같은 이유
      */
     @Column(insertable = false, updatable = false)
     private String backgroundCode;

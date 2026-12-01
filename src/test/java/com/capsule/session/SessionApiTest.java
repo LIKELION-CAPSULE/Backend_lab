@@ -89,14 +89,12 @@ class SessionApiTest {
 
     static final CharacterInfo CHAERIN = new CharacterInfo(
             1,
-            0,
             "채린",
             "https://cdn.capsule.invalid/chaerin.png",
             List.of("같은반"),
             "차갑게 굴지만 나한테만 다정한 짝꿍",
             true,
-            CHAERIN_MODEL,
-            null);
+            CHAERIN_MODEL);
     static final MateInfo CHAERIN_MATE = new MateInfo(
             1,
             "채린",

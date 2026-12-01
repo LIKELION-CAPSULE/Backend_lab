@@ -21,7 +21,7 @@ public final class AwayTime {
             Instant at = e.getOccurredAt().isBefore(end) ? e.getOccurredAt() : end;
             switch (e.getType()) {
                 case SessionEvent.AWAY -> {
-                    if (awayFrom == null && !e.isFalsePositive()) awayFrom = at;
+                    if (awayFrom == null) awayFrom = at;
                 }
                 case SessionEvent.PRESENT, SessionEvent.RETURN -> {
                     if (awayFrom != null) {

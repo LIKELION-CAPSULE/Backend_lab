@@ -2,6 +2,7 @@ package com.capsule.credit.service;
 
 import com.capsule.common.error.ApiException;
 import com.capsule.common.time.ClockConfig;
+import com.capsule.common.time.KstDay;
 import com.capsule.credit.api.AttendanceGrantedEvent;
 import com.capsule.credit.api.CreditCommands;
 import com.capsule.credit.api.CreditQuery;
@@ -144,7 +145,7 @@ public class CreditService implements CreditQuery, CreditCommands {
 
     /** 52 출석 상태 */
     public Attendance attendance(long userId) {
-        return attendance(userId, dayOf(Instant.now(clock)));
+        return attendance(userId, KstDay.today(clock));
     }
 
     private Attendance attendance(long userId, LocalDate day) {
@@ -163,7 +164,7 @@ public class CreditService implements CreditQuery, CreditCommands {
     public CheckIn checkIn(long userId) {
         Instant now = Instant.now(clock);
         List<CreditGrant> open = refresh(userId, now);
-        LocalDate day = dayOf(now); // 확인 · 저장 모두 같은 now (0시 직전에 잠금을 기다려도 같은 날)
+        LocalDate day = KstDay.dayOf(now); // 확인 · 저장 모두 같은 now (0시 직전에 잠금을 기다려도 같은 날)
         Attendance before = attendance(userId, day);
         if (before.checkedToday()) throw new ApiException(CreditErrorCode.ALREADY_CHECKED_IN);
         if (before.totalDays() >= ATTENDANCE_DAYS) throw new ApiException(CreditErrorCode.ATTENDANCE_COMPLETED);
@@ -186,7 +187,7 @@ public class CreditService implements CreditQuery, CreditCommands {
     // ---- 도우미
 
     private Summary withUsage(long userId, Credits credits, Instant now) {
-        int used = ledger.usedSince(userId, dayStart(now));
+        int used = ledger.usedSince(userId, KstDay.startOf(KstDay.dayOf(now)));
         long invited = grants.countInviterRewards(userId);
         return new Summary(credits, used, (int) invited);
     }
@@ -238,18 +239,9 @@ public class CreditService implements CreditQuery, CreditCommands {
                 .filter(g -> g.usable(now) && CreditGrant.ATTENDANCE.equals(g.getKind()) && g.getRemaining() > 0)
                 .map(CreditGrant::getExpiresAt)
                 .min(Comparator.naturalOrder())
-                .orElse(attendanceExpiry(dayOf(now)));
+                .orElse(attendanceExpiry(KstDay.dayOf(now)));
         return new Credits(
                 total, attendance, attendanceExpiresAt, invite, total < LOW_BELOW, total == 0, grantedNow, business);
-    }
-
-    /** 하루는 0시(KST)에 바뀐다 (api.md 16 '하루 기준') */
-    public static LocalDate dayOf(Instant at) {
-        return at.atZone(ClockConfig.KST).toLocalDate();
-    }
-
-    private static Instant dayStart(Instant now) {
-        return dayOf(now).atStartOfDay(ClockConfig.KST).toInstant();
     }
 
     /** day에 받은 출석분이 사라지는 시각 = 다음 날 오전 5시 KST (api.md 33 '크레딧 규칙') */

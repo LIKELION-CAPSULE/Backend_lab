@@ -260,9 +260,12 @@ class CreditServiceTest {
     /** 하루는 0시(KST) = 15:00Z에 바뀐다. 출석분은 받은 다음 날 오전 5시(KST) = 20:00Z에 사라진다 (api.md 16 · 33, 2026-12-01) */
     @Test
     void dayChangesAtMidnightKstButAttendanceLastsUntilFiveAm() {
-        assertThat(CreditService.dayOf(Instant.parse("2026-11-30T14:59:59Z"))).isEqualTo(LocalDate.of(2026, 11, 30));
-        assertThat(CreditService.dayOf(Instant.parse("2026-11-30T15:00:00Z"))).isEqualTo(LocalDate.of(2026, 12, 1));
-        assertThat(CreditService.dayOf(Instant.parse("2026-11-30T20:00:00Z"))).isEqualTo(LocalDate.of(2026, 12, 1));
+        assertThat(com.capsule.common.time.KstDay.dayOf(Instant.parse("2026-11-30T14:59:59Z")))
+                .isEqualTo(LocalDate.of(2026, 11, 30));
+        assertThat(com.capsule.common.time.KstDay.dayOf(Instant.parse("2026-11-30T15:00:00Z")))
+                .isEqualTo(LocalDate.of(2026, 12, 1));
+        assertThat(com.capsule.common.time.KstDay.dayOf(Instant.parse("2026-11-30T20:00:00Z")))
+                .isEqualTo(LocalDate.of(2026, 12, 1));
         // 12/1에 받은 출석분 → 12/2 오전 5시 KST
         assertThat(CreditService.attendanceExpiry(LocalDate.of(2026, 12, 1)))
                 .isEqualTo(Instant.parse("2026-12-01T20:00:00Z"));
@@ -296,7 +299,7 @@ class CreditServiceTest {
                 .containsExactly(0, 1300); // 어제 것(먼저 사라짐)부터 다 쓰고 오늘 것에서 200
         // 어제 것을 다 써서, 이제 가장 먼저 사라지는 남은 출석분은 오늘 것
         assertThat(after.attendanceExpiresAt())
-                .isEqualTo(CreditService.attendanceExpiry(CreditService.dayOf(Instant.now())));
+                .isEqualTo(CreditService.attendanceExpiry(com.capsule.common.time.KstDay.dayOf(Instant.now())));
     }
 
     @Test

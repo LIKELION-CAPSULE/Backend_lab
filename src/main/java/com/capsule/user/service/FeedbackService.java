@@ -2,7 +2,7 @@ package com.capsule.user.service;
 
 import com.capsule.common.error.ApiException;
 import com.capsule.common.error.CommonErrorCode;
-import com.capsule.common.time.ClockConfig;
+import com.capsule.common.time.KstDay;
 import com.capsule.user.api.ConnectionOwnerLookup;
 import com.capsule.user.domain.BetaFeedback;
 import com.capsule.user.domain.UserErrorCode;
@@ -45,7 +45,7 @@ public class FeedbackService {
         if (connectionId != null && !connections.owns(userId, connectionId)) throw invalid();
 
         Instant now = Instant.now(clock);
-        LocalDate day = dayOf(now);
+        LocalDate day = KstDay.dayOf(now);
         if (rating && feedback.existsByUserIdAndKindAndFeedbackDay(userId, kind, day)) {
             throw new ApiException(UserErrorCode.FEEDBACK_ALREADY_TODAY);
         }
@@ -60,12 +60,7 @@ public class FeedbackService {
 
     @Transactional(readOnly = true)
     public boolean ratingAvailableToday(long userId) {
-        return !feedback.existsByUserIdAndKindAndFeedbackDay(userId, BetaFeedback.RATING, dayOf(Instant.now(clock)));
-    }
-
-    /** 하루는 0시(KST)에 바뀐다 (api.md 16 '하루 기준', 2026-12-01 오전 5시 → 0시) */
-    static LocalDate dayOf(Instant at) {
-        return at.atZone(ClockConfig.KST).toLocalDate();
+        return !feedback.existsByUserIdAndKindAndFeedbackDay(userId, BetaFeedback.RATING, KstDay.today(clock));
     }
 
     private static ApiException invalid() {
