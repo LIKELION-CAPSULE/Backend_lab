@@ -426,7 +426,7 @@
 
 > ✅ **200 OK** (이미 가입한 사용자)
 
-> ❌ **400** INVALID_REQUEST (`deviceHash` 없음) · **401** SOCIAL_AUTH_FAILED (인가 코드 만료 · 오류, 카카오 서버 오류 · 응답 없음(2026-12-01): 다시 로그인) · **403** KAKAO_SIGNUP_REQUIRED (새 사용자, 아래) · **403** BETA_FULL (새 사용자인데 정원이 참. 이미 가입한 사람은 로그인됨)
+> ❌ **400** INVALID_REQUEST (`deviceHash` 없음) · **401** SOCIAL_AUTH_FAILED (인가 코드 만료 · 오류. 카카오 서버 장애는 로그인 실패가 아니라 **500** INTERNAL_ERROR: 장애로 알리려고, 2026-12-01 확인) · **403** KAKAO_SIGNUP_REQUIRED (새 사용자, 아래) · **403** BETA_FULL (새 사용자인데 정원이 참. 이미 가입한 사람은 로그인됨)
 
 새 사용자 (2026-11-26):
 
