@@ -67,6 +67,19 @@ class CreditServiceTest {
     }
 
     @Test
+    void aVoiceRefundIsGrantedOnceAndNeverExpires() {
+        // 음성이 끝까지 못 나간 턴의 보이스 몫 (api.md 28 '음성', 34 REFUND)
+        assertThat(commands.refund(userId, 20, "보이스 환불 · 채린", "voice:abc")).isTrue();
+        assertThat(commands.refund(userId, 20, "보이스 환불 · 채린", "voice:abc")).isFalse(); // 같은 요청은 한 번
+        assertThat(query.current(userId).todayRemaining()).isEqualTo(20);
+        assertThat(jdbc.queryForObject(
+                        "SELECT type || ':' || change FROM credit_ledger WHERE user_id = ? ORDER BY id DESC LIMIT 1",
+                        String.class,
+                        userId))
+                .isEqualTo("REFUND:20");
+    }
+
+    @Test
     void attendanceIsGrantedOnlyByTheButtonOncePerDay() {
         assertThat(query.current(userId).todayRemaining()).isZero(); // 조회는 출석분을 주지 않는다 (2026-11-29)
         assertThat(credits.attendance(userId)).isEqualTo(new CreditService.Attendance(false, 0));

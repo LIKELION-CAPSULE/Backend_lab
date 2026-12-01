@@ -17,8 +17,10 @@ import com.capsule.credit.api.CreditCommands;
 import com.capsule.credit.api.CreditQuery;
 import com.capsule.credit.api.CreditTypes.Credits;
 import com.capsule.credit.api.CreditTypes.SpendResult;
+import com.capsule.dialogue.api.DialogueEvents.ChatLimitReached;
 import com.capsule.dialogue.api.DialogueEvents.MateSpoke;
 import com.capsule.dialogue.api.DialogueEvents.MessageAnswered;
+import com.capsule.dialogue.api.DialogueEvents.VoiceRefunded;
 import com.capsule.dialogue.client.Llm;
 import com.capsule.dialogue.config.DialogueProperties;
 import com.capsule.dialogue.domain.ChatMessage;
@@ -135,6 +137,7 @@ public class DialogueService {
     private final EpisodeService episodes;
     private final MemoryTurns memoryTurns;
     private final ApplicationEventPublisher publisher;
+    private final int basicDailyLimit;
     /** 고급 모드 답장 모델. 비어 있으면 기본 모드와 같은 모델 (api.md 20, 2026-11-23) */
     private final String advancedModel;
 
@@ -166,6 +169,8 @@ public class DialogueService {
             EpisodeService episodes,
             MemoryTurns memoryTurns,
             ApplicationEventPublisher publisher,
+            // 기본 모드 하루 상한 (명세 20 '하루 상한', ADR 0056). 0이면 끔
+            @Value("${capsule.dialogue.basic-daily-limit:300}") int basicDailyLimit,
             // TODO(judgment): J-16 고급 모드에 쓸 실제 모델 (운영 설정 capsule.llm.advanced-model). 정해지기 전까지 비워 두면 기본 모델
             @Value("${capsule.llm.advanced-model:}") String advancedModel) {
         this.episodes = episodes;
@@ -195,6 +200,7 @@ public class DialogueService {
         this.voices = voices;
         this.memoryTurns = memoryTurns;
         this.publisher = publisher;
+        this.basicDailyLimit = basicDailyLimit;
         this.advancedModel = advancedModel;
     }
 
@@ -465,6 +471,19 @@ public class DialogueService {
                 props.current().messageLimitWindow())) {
             messages.deleteQuestion(conversation.getId(), request.requestId());
             throw new ApiException(CommonErrorCode.TOO_MANY_REQUESTS);
+        }
+        // 기본 모드 하루 상한 (명세 20 '하루 상한', ADR 0056): 크레딧 0인 대화로 비용이 끝없이 나가지 않게. 고급 모드는 크레딧이 막는다
+        if (basicDailyLimit > 0 && request.modeOrBasic() == ChatMode.BASIC) {
+            java.time.LocalDate today = java.time.LocalDate.now(clock.withZone(ClockConfig.KST));
+            if (!rateLimiter.tryAcquire("rate:chat-day:" + userId + ":" + today, basicDailyLimit, Duration.ofDays(1))) {
+                messages.deleteQuestion(conversation.getId(), request.requestId());
+                publisher.publishEvent(new ChatLimitReached(userId, basicDailyLimit, Instant.now(clock)));
+                throw new ApiException(
+                        DialogueErrorCode.DAILY_CHAT_LIMIT,
+                        Map.of(
+                                "resetAt",
+                                today.plusDays(1).atStartOfDay(ClockConfig.KST).toInstant()));
+            }
         }
         return new Accepted(session, conversation, request, null, null, false, credits);
     }
@@ -1032,6 +1051,28 @@ public class DialogueService {
     }
 
     /** 크레딧 내역 문구 (명세 33 · 34): "고급 모드 · 채린" · "보이스 대화 · 채린" · "고급 모드 · 보이스 대화 · 채린" */
+    /**
+     * 명세 28 '음성': 음성이 끝까지 못 나간 턴(audio_end complete false)이면 깎은 보이스 몫을 돌려준다.
+     * 깎았는지는 답장 행의 voice_charged로 본다. 같은 requestId는 한 번만(credit이 source로 막음)
+     */
+    public void refundVoiceIfCut(Accepted a, VoiceStream.AudioEnd end) {
+        if (end == null || end.complete()) return;
+        long userId = a.session().userId();
+        messages.findByConversationIdAndRequestIdAndSender(
+                        a.conversation().getId(), a.request().requestId(), CHARACTER)
+                .filter(ChatMessage::isVoiceCharged)
+                .ifPresent(m -> {
+                    String title =
+                            "보이스 환불 · " + character(a.session().characterId()).name();
+                    Boolean refunded = tx.execute(s -> creditCommands.refund(
+                            userId, VOICE_COST, title, "voice:" + a.request().requestId()));
+                    if (Boolean.TRUE.equals(refunded)) {
+                        log.info("음성이 끝까지 못 나가 보이스 {} 환불 (사용자 {}, 조각 {})", VOICE_COST, userId, end.chunks());
+                        publisher.publishEvent(new VoiceRefunded(userId, VOICE_COST, Instant.now(clock)));
+                    }
+                });
+    }
+
     static String spendTitle(boolean advanced, boolean voice, String mate) {
         // 화면(SCR-30) 문구와 같게 '고급 모드' (2026-11-24, 명세 33)
         String what = advanced && voice ? "고급 모드 · 보이스 대화" : advanced ? "고급 모드" : "보이스 대화";

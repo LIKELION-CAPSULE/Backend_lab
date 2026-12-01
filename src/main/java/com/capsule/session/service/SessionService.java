@@ -119,6 +119,10 @@ public class SessionService {
     private final Clock clock;
     private final SessionProperties props;
     private final org.springframework.context.ApplicationEventPublisher publisher;
+    private final org.springframework.data.redis.core.StringRedisTemplate redis;
+
+    /** 자동 마감 잠금: 배치 간격(기본 10분)보다 짧게 */
+    private static final java.time.Duration AUTO_CLOSE_LOCK = java.time.Duration.ofMinutes(9);
 
     // ---- 11 홈
 
@@ -414,9 +418,16 @@ public class SessionService {
     }
 
     /** heartbeat가 auto-close-after(6h)보다 오래 없는 연결을 마지막 heartbeat 시각 · 값으로 닫는다 (api.md 21) */
-    // ponytail: 서버 1대 전제 (ADR 0011). 여러 대가 되면 ShedLock으로 한 대만 돌게
+    // 서버가 여러 대여도 한 대만 돈다 (ADR 0056): Redis 잠금, 다음 배치 전에 풀린다. Redis가 안 되면 그냥 돈다
+    // (다시 확인하고 닫아 결과는 맞다. 마무리 LLM이 두 번 돌 수 있을 뿐)
     @Scheduled(fixedDelayString = "${capsule.session.auto-close-interval:PT10M}")
     public void autoCloseStale() {
+        try {
+            if (!Boolean.TRUE.equals(redis.opsForValue().setIfAbsent("session:auto-close", "1", AUTO_CLOSE_LOCK)))
+                return;
+        } catch (RuntimeException e) {
+            log.warn("자동 마감 잠금 실패, 잠금 없이 진행: {}", e.toString());
+        }
         Instant cutoff = now().minus(props.autoCloseAfter());
         for (long id : sessions.findStaleIds(cutoff)) {
             try {

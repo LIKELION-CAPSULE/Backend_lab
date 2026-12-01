@@ -61,4 +61,10 @@ public final class DialogueEvents {
 
     /** 기억 정리 자리를 못 얻어 이번 턴을 건너뜀 */
     public record MemorySkipped(long userId) {}
+
+    /** 음성이 끝까지 못 나간 턴의 보이스 몫을 돌려줌 (28 '음성') */
+    public record VoiceRefunded(long userId, int amount, Instant at) {}
+
+    /** 기본 모드 하루 상한에 닿음 (20 '하루 상한') */
+    public record ChatLimitReached(long userId, int limit, Instant at) {}
 }

@@ -23,4 +23,12 @@ public interface CreditCommands {
      * @return 이번에 지급했으면 true, 이미 받았으면 false
      */
     boolean grantInvite(long userId, int amount, long referralId, boolean inviter, String title);
+
+    /**
+     * 환불 (사라지지 않음, api.md 28 '음성': 음성이 끝까지 못 나간 턴의 보이스 몫). 같은 source는 한 번만.
+     *
+     * @param source 중복을 막는 이름 (예: "voice:" + requestId)
+     * @return 이번에 돌려줬으면 true, 이미 돌려줬으면 false
+     */
+    boolean refund(long userId, int amount, String title, String source);
 }

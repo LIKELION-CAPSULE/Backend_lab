@@ -28,6 +28,7 @@ public class CreditHistoryService {
                             CreditLedgerEntry.ATTENDANCE,
                             CreditLedgerEntry.INVITE,
                             CreditLedgerEntry.BUSINESS,
+                            CreditLedgerEntry.REFUND,
                             CreditLedgerEntry.USE,
                             CreditLedgerEntry.EXPIRE),
             "ATTENDANCE", List.of(CreditLedgerEntry.ATTENDANCE, CreditLedgerEntry.EXPIRE),

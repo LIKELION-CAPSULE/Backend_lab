@@ -140,6 +140,15 @@ class SessionApiTest {
     SessionService service;
 
     @Autowired
+    org.springframework.data.redis.core.StringRedisTemplate redis;
+
+    /** 자동 마감은 서버가 여러 대여도 한 번만 돌게 Redis로 잠근다 (ADR 0056): 테스트는 매번 새로 */
+    void autoClose() {
+        redis.delete("session:auto-close");
+        service.autoCloseStale();
+    }
+
+    @Autowired
     SessionQuery sessionQuery;
 
     @Autowired
@@ -812,7 +821,7 @@ class SessionApiTest {
                 id);
         long fresh = start(newUserAdult());
 
-        service.autoCloseStale();
+        autoClose();
 
         assertThat(jdbc.queryForMap(
                         "SELECT end_type, ended_at = last_heartbeat_at AS at_heartbeat, connected_seconds,"
@@ -837,7 +846,7 @@ class SessionApiTest {
         backdate(id, 8 * 60);
         jdbc.update("UPDATE connections SET last_heartbeat_at = started_at WHERE id = ?", id);
 
-        service.autoCloseStale();
+        autoClose();
 
         assertThat(jdbc.queryForMap("SELECT end_type, connected_seconds FROM connections WHERE id = ?", id))
                 .containsEntry("end_type", "AUTO_CLOSED")
