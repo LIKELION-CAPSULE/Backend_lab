@@ -166,7 +166,8 @@ public final class MateScene {
         String sound = blankToNull(LlmJson.str(j.path("sound")));
         String narration = blankToNull(LlmJson.str(j.path("narration")));
         if (narration != null) narration = narration.replaceAll("\\s*\\R\\s*", " "); // aside는 줄 단위라 한 줄로
-        String line = LlmJson.str(j.path("line"));
+        String said = LlmJson.str(j.path("line"));
+        String line = unlead(said).isBlank() ? said : unlead(said); // "…"만 있는 답은 그대로
         // 저장 · 다음 턴 프롬프트용 숨긴 칸은 예전 줄 모양 그대로 (aside를 읽는 코드가 안 바뀌게)
         String tagged = java.util.stream.Stream.of(sound, voice)
                 .filter(java.util.Objects::nonNull)
@@ -499,6 +500,17 @@ public final class MateScene {
      * 대사만: 모델이 그래도 쓴 *지문*을 뗀다. 떼고 남는 게 없으면 원문. "(…)"는 떼지 않는다: 지문 칸이 따로 있는 구조화 출력 뒤엔
      * 말 속 괄호가 지문일 확률이 낮아 "(진짜)" 같은 말이 지워졌다 (ADR 0054)
      */
+    private static final java.util.regex.Pattern LEADING_ELLIPSIS =
+            java.util.regex.Pattern.compile("^\\s*(?:…|‥|\\.{2,})+\\s*");
+
+    /**
+     * 말 첫머리의 말줄임표(… · ...)를 뗀다. 한 번 "…"로 시작하면 대화 기록에 남아 다음 답도 따라 해서 거의 모든 답이 "…"로
+     * 시작했다 (2026-12-01). 말 중간의 "…"는 그대로. 스트림 미리보기(ReplyStream)와 최종 답이 같은 규칙을 쓴다
+     */
+    public static String unlead(String line) {
+        return line == null ? null : LEADING_ELLIPSIS.matcher(line).replaceFirst("");
+    }
+
     // ponytail: 스트리밍으로 이미 나간 글은 못 뗀다 (저장되는 글만 깨끗). 실제 키 테스트에서 지문이 나오면 스트림 필터를 붙인다
     public static String spoken(String reply) {
         String out = reply.replaceAll("\\*[^*\\n]{1,60}\\*", "")

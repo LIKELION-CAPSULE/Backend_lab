@@ -17,7 +17,7 @@ public final class ReplyStream {
             if (brace < 0) return null; // 코드 울타리만 왔다
             t = t.substring(brace);
         }
-        return field(t, "line");
+        return MateScene.unlead(field(t, "line")); // 첫머리 "…"는 최종 답처럼 뗀다 (화면에 "…"가 잠깐 떴다 사라지지 않게)
     }
 
     /**

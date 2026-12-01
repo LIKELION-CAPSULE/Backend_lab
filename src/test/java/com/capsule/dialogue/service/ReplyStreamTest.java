@@ -31,6 +31,18 @@ class ReplyStreamTest {
     }
 
     @Test
+    void leadingEllipsisIsDroppedLikeTheFinalReply() {
+        // 첫머리 "…"는 최종 답(MateScene.fromJson)처럼 뗀다: 화면에 떴다 사라지지 않게. 중간 "…"는 그대로
+        assertThat(ReplyStream.partial("{\"line\":\"…")).isEmpty();
+        assertThat(ReplyStream.partial("{\"line\":\"… 왔냐. …늦었잖아")).isEqualTo("왔냐. …늦었잖아");
+        assertThat(ReplyStream.partial("{\"line\":\"...왔냐")).isEqualTo("왔냐");
+        assertThat(MateScene.parse("{\"line\":\"…왔냐.\",\"narration\":\"\"}").line())
+                .isEqualTo("왔냐.");
+        assertThat(MateScene.parse("{\"line\":\"…\",\"narration\":\"\"}").line())
+                .isEqualTo("…"); // "…"뿐이면 그대로
+    }
+
+    @Test
     void plainTextIsNotALineButCodeFencesAreStripped() {
         // 글만 쓰는 답 · 옛 {"reply"} 형식은 대사가 아니다: 화면에 아무것도 안 나가고 끝난 뒤 대체 대사로 (MateScene.reply)
         assertThat(ReplyStream.partial("흥, 그 정도는")).isNull();

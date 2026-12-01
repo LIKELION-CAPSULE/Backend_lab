@@ -425,7 +425,7 @@ class DialogueTest {
         // 첫마디(16 greeting.line)는 그 장면의 '최초 연결 시' 대사를 사용자마다 돌려 쓴다 (표정을 비운 대사는 null)
         assertThat(openingHandler.open(sessionId, userId, CHARACTER_ID))
                 .isEqualTo(new ConnectionOpeningHandler.Opening(
-                        "EP01", "classroom_sunset", "school_uniform", "…왔냐. 늦었잖아. 빨리 앉기나 해.", null));
+                        "EP01", "classroom_sunset", "school_uniform", "왔냐. 늦었잖아. 빨리 앉기나 해.", null));
         assertThat(jdbc.queryForObject(
                         "SELECT episode_code FROM mate_connection_episodes WHERE connection_id = ?",
                         String.class,
@@ -437,7 +437,7 @@ class DialogueTest {
                         sessionId))
                 .singleElement()
                 .satisfies(row -> {
-                    assertThat(row.get("content")).isEqualTo("…왔냐. 늦었잖아. 빨리 앉기나 해.");
+                    assertThat(row.get("content")).isEqualTo("왔냐. 늦었잖아. 빨리 앉기나 해.");
                     assertThat(row.get("aside")).isEqualTo("상황: 사용자와 영상통화가 막 연결됐다");
                 });
         mvc.perform(get("/api/mates/" + CHARACTER_ID + "/messages")
@@ -449,14 +449,14 @@ class DialogueTest {
         ConnectionOpeningHandler.Opening again = openingHandler.open(sessionId, userId, CHARACTER_ID);
         assertThat(again.episode()).isEqualTo("EP01");
         // 친밀도가 5여도 장면이 EP01이면 EP01의 인사 (다음 줄로 돌아감)
-        assertThat(again.greeting()).isEqualTo("…왔냐. 교실에 나 혼자 남은 거 안 보여?");
+        assertThat(again.greeting()).isEqualTo("왔냐. 교실에 나 혼자 남은 거 안 보여?");
         // 이어하기가 다시 불러도 첫마디 행은 하나 (연결마다 고정 requestId), 처음 것 그대로
         assertThat(jdbc.queryForList(
                         "SELECT content FROM chat_messages WHERE connection_id = ? AND reaction = 'GREETING'",
                         sessionId))
                 .singleElement()
                 .extracting(row -> row.get("content"))
-                .isEqualTo("…왔냐. 늦었잖아. 빨리 앉기나 해.");
+                .isEqualTo("왔냐. 늦었잖아. 빨리 앉기나 해.");
         // 첫 답장의 LLM 대화는 "(방금 일어난 일: 막 연결됐다)" 사용자 차례 + 메이트 첫마디로 시작한다: 다시 인사하지 않게
         UUID requestId = UUID.randomUUID();
         when(relationCommands.applyChatScore(eq(userId), eq(CHARACTER_ID), eq(sessionId), eq(requestId), any()))
@@ -471,7 +471,7 @@ class DialogueTest {
                                         .equals(com.capsule.dialogue.service.PromptVars.SITUATION_PREFIX
                                                 + "사용자와 영상통화가 막 연결됐다)")
                                 && turns.get(1).role().equals("assistant")
-                                && turns.get(1).text().equals("…왔냐. 늦었잖아. 빨리 앉기나 해.")),
+                                && turns.get(1).text().equals("왔냐. 늦었잖아. 빨리 앉기나 해.")),
                         any(),
                         any(),
                         any());
@@ -557,7 +557,7 @@ class DialogueTest {
         String body = streamed(requestId, "이거 어려워", MediaType.TEXT_EVENT_STREAM);
         // 첫 대사가 마감(7초) 안에 안 왔으니 reply 없이 대체 대사(채린 REPLY_FALLBACK) done 한 번 (늦게 온 글은 보내지 않는다)
         assertThat(body).doesNotContain("event:reply");
-        assertThat(body).contains("\"content\":\"…응? 잠깐 딴생각했어. 다시 말해 봐.\"").contains("\"fallback\":true");
+        assertThat(body).contains("\"content\":\"응? 잠깐 딴생각했어. 다시 말해 봐.\"").contains("\"fallback\":true");
         verify(relationCommands).applyChatScore(userId, CHARACTER_ID, sessionId, requestId, ChatScore.none());
     }
 
@@ -780,7 +780,7 @@ class DialogueTest {
         // 채린 REPLY_FALLBACK 미리 쓴 대사 (profile.yml lines)
         send(requestId, "이거 어려워")
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.content").value("…응? 잠깐 딴생각했어. 다시 말해 봐."))
+                .andExpect(jsonPath("$.data.content").value("응? 잠깐 딴생각했어. 다시 말해 봐."))
                 .andExpect(jsonPath("$.data.emotion").value(nullValue()))
                 .andExpect(jsonPath("$.data.fallback").value(true))
                 .andExpect(jsonPath("$.data.affinity.delta").value(0))
