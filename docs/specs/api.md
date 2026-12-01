@@ -936,6 +936,7 @@ H02에서 아바타를 저장하면 `onboardingRequired`가 false가 되고 H03 
 | --- | --- | --- |
 | connectionId · mate · avatar · me · serverTime · minorRemainingSeconds |  | '연결 시작' 응답과 같음 (`startedAt` · `firstMeet` · `greeting`은 없음) |
 | connectedSeconds · presentSeconds · cameraOnSeconds · pipSeconds | Integer | 마지막 heartbeat 값 (받은 적 없으면 0) → 타이머를 여기서부터 이어서 |
+| tapCount | Integer | 지금까지 받은 쓰다듬기 횟수 (21 · 22 `tapCount` 중 가장 큰 값, 없으면 0) → 여기서부터 이어서 센다 (2026-12-01) |
 | backgrounds · background | | '연결 시작'과 같음. `background`는 끊기기 전 마지막 배경, 그 배경이 그사이 지워졌거나 비활성이면 기본 배경 (2026-11-23 메이트 배경) |
 | episode · outfit | | '연결 시작'과 같음. 이 연결을 시작할 때 정한 장면 · 의상 그대로 (2026-11-29) |
 
@@ -1428,8 +1429,9 @@ H02에서 아바타를 저장하면 `onboardingRequired`가 false가 되고 H03 
 | messageCount | Integer | 이 연결에서 답장까지 받은 대화 턴 수 (메시지 전송 20 · 28이 답장을 저장할 때 +1, 2026-11-23 6단계) |
 | returnCount | Integer | 자리 비운 뒤 돌아온 횟수 (`RETURN` 이벤트 수) |
 | tapCount | Integer | 이번 연결에서 쓰다듬은 횟수 (21 · 22로 받은 누적값 중 가장 큰 값, 없으면 0. 2026-12-01) |
+| firstMeet | Boolean | 이 연결이 이 메이트와의 첫 연결이면 true (16 `firstMeet`과 같은 기준: 이보다 앞선 연결 중 취소(`CANCELLED`)가 아닌 게 없음). 취소한 연결이면 false. 첫 만남에는 1단계 에피소드(EP.01, 50 `unlockStage` 1)가 열리므로 「새 세계관이 열렸어요」를 보여 줄 수 있다 (2026-12-01) |
 | mate | Object | `id`, `name`, `illustrationUrl`(전신), `myRole` |
-| relation | Object | 친밀도 (5단계 · 2026-11-23): `stageBefore` · `stageAfter`(1~5) · `stageName`(끝난 뒤 단계 이름, 메이트마다 다름) · `stageUp` · `creditedSeconds`(이번에 인정된 시간) · `nextStageSeconds`(다음 단계까지 남은 인정 시간, 5단계면 null) · `stageProgress`(지금 단계 안에서 얼마나 왔는지 0~100, 5단계면 100. SCR-21 친밀도 막대, 2026-11-24 (화면 대조)) · `unlocked[]`(이번에 열린 것 `type`(EXPRESSION · VOICE_LINE) · `title` · `unlockStage` · `expressionName` · `assetUrl`) |
+| relation | Object | 친밀도 (5단계 · 2026-11-23): `stageBefore` · `stageAfter`(1~5) · `stageName`(끝난 뒤 단계 이름, 메이트마다 다름) · `stageUp` · `creditedSeconds`(이번에 인정된 시간) · `nextStageSeconds`(다음 단계까지 남은 인정 시간, 5단계면 null) · `stageProgress`(지금 단계 안에서 얼마나 왔는지 0~100, 5단계면 100. SCR-21 친밀도 막대, 2026-11-24 (화면 대조)) · `unlocked[]`(이번에 열린 것 `type`(EXPRESSION · VOICE_LINE) · `title` · `unlockStage` · `expressionName` · `assetUrl`). 이번 연결로 열린 에피소드(세계관): `firstMeet`이면 `unlockStage` 1인 것, `stageUp`이면 `stageBefore` < `unlockStage` ≤ `stageAfter`인 것 (50 `episodes[]`의 `unlockStage`, 2026-12-01) |
 | referralReward | Object | 이 연결로 초대 보상(받은 사람 몫)을 받았으면 `{ "amount": 1000 }`, 아니면 null (8단계 · 2026-11-23) |
 | betaFeedbackAvailable | Boolean | 오늘(0시 기준) 베타 평가(42 `RATING`)를 아직 안 했으면 true → 연결 기록 위에 평가 카드 (SCR-55, 2026-11-23) |
 | closingLine | String | 마무리 한마디 (연결 끝 화면). 캐릭터 설정에 연결 종료 대사(`character_lines` CLOSING, 에피소드 시트의 '연결 종료 시')가 있으면 지금 친밀도 단계의 그 문장을 사용자 단위로 순서대로, 없으면 서버 공통 대체 문구. AI로 쓰지 않는다 (2026-11-30: LLM 완료 대사 `closing.system`을 지움, ADR 0051. 옛 공부 포기 대사 GIVE_UP은 2026-11-29 코드에서 지움) |
@@ -1465,7 +1467,7 @@ H02에서 아바타를 저장하면 `onboardingRequired`가 false가 되고 H03 
 json
 
 ```json
-{  "connectionId": 512,  "startedAt": "2026-11-07T05:00:02Z", "endedAt": "2026-11-07T06:05:10Z", "endType": "NORMAL",  "connectedSeconds": 3300, "presentSeconds": 2880, "awaySeconds": 300, "messageCount": 18,  "returnCount": 2,  "tapCount": 12,  "mate": { "id": 1, "name": "채린", "illustrationUrl": "https://cdn.../chaerin/full.png", "myRole": "같은 반 친구" },  "relation": { "stageBefore": 2, "stageAfter": 3, "stageName": "친구", "stageUp": true, "creditedSeconds": 3300, "nextStageSeconds": 36000, "unlocked": [ { "type": "EXPRESSION", "title": "수줍은 웃음", "unlockStage": 3, "expressionName": "shy", "assetUrl": null } ] },  "closingLine": "내일도 늦으면 딸기우유 쏘는 거다. …조심히 가.",  "closingLineAudioUrl": "https://cdn.../voice/closing/chaerin/01.mp3",  "referralReward": null}
+{  "connectionId": 512,  "startedAt": "2026-11-07T05:00:02Z", "endedAt": "2026-11-07T06:05:10Z", "endType": "NORMAL",  "connectedSeconds": 3300, "presentSeconds": 2880, "awaySeconds": 300, "messageCount": 18,  "returnCount": 2,  "tapCount": 12,  "firstMeet": false,  "mate": { "id": 1, "name": "채린", "illustrationUrl": "https://cdn.../chaerin/full.png", "myRole": "같은 반 친구" },  "relation": { "stageBefore": 2, "stageAfter": 3, "stageName": "친구", "stageUp": true, "creditedSeconds": 3300, "nextStageSeconds": 36000, "unlocked": [ { "type": "EXPRESSION", "title": "수줍은 웃음", "unlockStage": 3, "expressionName": "shy", "assetUrl": null } ] },  "closingLine": "내일도 늦으면 딸기우유 쏘는 거다. …조심히 가.",  "closingLineAudioUrl": "https://cdn.../voice/closing/chaerin/01.mp3",  "referralReward": null}
 ```
 
 > ✅ **200 OK** (이미 끝난 연결도 200 + 같은 결과)
