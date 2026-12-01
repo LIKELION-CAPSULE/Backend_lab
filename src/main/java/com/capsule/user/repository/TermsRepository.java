@@ -91,9 +91,12 @@ public class TermsRepository {
                 .isPresent();
     }
 
-    /** 57: 같은 사용자의 동의 · 철회가 동시에 오면 차례로 (같은 상태 행이 두 번 쌓이지 않게) 사용자 행을 잠근다 */
+    /**
+     * 57: 같은 사용자의 동의 · 철회가 동시에 오면 차례로 (같은 상태 행이 두 번 쌓이지 않게) 사용자 행을 잠근다. FOR UPDATE가 아니라 NO KEY
+     * UPDATE: 다른 테이블 INSERT가 FK로 거는 KEY SHARE와 부딪히지 않게 (ReferralRepository.lockUser와 같은 이유)
+     */
     public boolean lockActiveUser(long userId) {
-        return jdbc.sql("SELECT 1 FROM users WHERE id = ? AND withdrawn_at IS NULL FOR UPDATE")
+        return jdbc.sql("SELECT 1 FROM users WHERE id = ? AND withdrawn_at IS NULL FOR NO KEY UPDATE")
                 .param(userId)
                 .query(Integer.class)
                 .optional()

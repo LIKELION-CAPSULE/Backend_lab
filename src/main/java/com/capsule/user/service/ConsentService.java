@@ -48,7 +48,7 @@ public class ConsentService {
                 .filter(t -> t.code().equals(code))
                 .findFirst()
                 .orElseThrow(() -> new ApiException(CommonErrorCode.NOT_FOUND));
-        if (req == null || req.agreed() == null) {
+        if (req.agreed() == null) {
             throw new ApiException(CommonErrorCode.INVALID_REQUEST);
         }
         ConsentRecord last = terms.lastRecords(userId).get(code);

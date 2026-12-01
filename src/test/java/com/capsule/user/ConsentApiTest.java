@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.hamcrest.Matchers.endsWith;
 import static org.hamcrest.Matchers.nullValue;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -158,6 +159,53 @@ class ConsentApiTest extends UserApiTestSupport {
         // 옛 버전이 있어도 조회의 최신 버전은 그대로
         mvc.perform(get("/api/me/consents").header(HttpHeaders.AUTHORIZATION, bearer(user)))
                 .andExpect(jsonPath("$.data.consents[3].latestTermVersionId").value(4));
+        // 필수 약관에 agreed 없이: 철회로 보지 않고 INVALID_REQUEST
+        putConsent(user, "SERVICE", "{\"termVersionId\":1}")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
+    }
+
+    @Test
+    void consentOnAnOldVersionMovesToLatestOrWithdrawsWithThatOldVersion() throws Exception {
+        long oldMarketing = oldMarketingVersion();
+
+        // 옛 버전에 동의한 사람 → 최신 버전에 동의하면 다른 상태라 행이 더해진다
+        MvcResult a = signedUp(uniqueEmail());
+        int aId = read(a, "$.data.userId");
+        agreeDirectly(aId, oldMarketing);
+        mvc.perform(get("/api/me/consents").header(HttpHeaders.AUTHORIZATION, bearer(a)))
+                .andExpect(jsonPath("$.data.consents[3].agreed").value(true))
+                .andExpect(jsonPath("$.data.consents[3].termVersionId").value(oldMarketing))
+                .andExpect(jsonPath("$.data.consents[3].latestTermVersionId").value(4));
+        putConsent(a, "MARKETING", "{\"agreed\":true,\"termVersionId\":4}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.termVersionId").value(4));
+        assertThat(marketingRows(aId))
+                .extracting(r -> r.get("term_version_id"), r -> r.get("agreed"))
+                .containsExactly(tuple(oldMarketing, true), tuple(4L, true));
+
+        // 옛 버전에 동의한 사람이 철회 → 철회 행은 마지막으로 동의한 옛 버전으로 (보낸 termVersionId는 쓰지 않음)
+        MvcResult b = signedUp(uniqueEmail());
+        int bId = read(b, "$.data.userId");
+        agreeDirectly(bId, oldMarketing);
+        putConsent(b, "MARKETING", "{\"agreed\":false,\"termVersionId\":4}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.agreed").value(false))
+                .andExpect(jsonPath("$.data.termVersionId").value(oldMarketing));
+        assertThat(marketingRows(bId))
+                .extracting(r -> r.get("term_version_id"), r -> r.get("agreed"))
+                .containsExactly(tuple(oldMarketing, true), tuple(oldMarketing, false));
+    }
+
+    @Test
+    void withdrawnUserWithLeftoverTokenIs401() throws Exception {
+        MvcResult user = signedUp(uniqueEmail());
+        mvc.perform(delete("/api/me").header(HttpHeaders.AUTHORIZATION, bearer(user)))
+                .andExpect(status().isNoContent());
+
+        mvc.perform(get("/api/me/consents").header(HttpHeaders.AUTHORIZATION, bearer(user)))
+                .andExpect(status().isUnauthorized());
+        putConsent(user, "MARKETING", "{\"agreed\":true,\"termVersionId\":4}").andExpect(status().isUnauthorized());
     }
 
     @Test
@@ -192,7 +240,16 @@ class ConsentApiTest extends UserApiTestSupport {
                 """, userId);
     }
 
-    /** 마케팅 약관의 옛 버전(version 0, 시행일 지남). 최신(version 1, id 4)은 그대로라 다른 테스트에 영향 없음 */
+    /** 시드 약관에 옛 버전이 없어서, 옛 버전에 동의해 둔 기록을 직접 만든다 */
+    private void agreeDirectly(int userId, long termVersionId) {
+        jdbc.update(
+                "INSERT INTO user_terms (user_id, term_version_id, agreed) VALUES (?, ?, true)", userId, termVersionId);
+    }
+
+    /**
+     * 마케팅 약관의 옛 버전(version 0, 시행일 지남). 테스트 DB에 남지만 최신 선택이 version DESC라 최신(version 1, id 4)은 그대로다. 최신
+     * 선택 기준을 바꾸거나 시계를 2026-11-29 전으로 고정한 통합 테스트를 만들면 이 행을 같이 본다
+     */
     private long oldMarketingVersion() {
         jdbc.update("""
                 INSERT INTO term_versions (term_id, version, content, effective_at)
