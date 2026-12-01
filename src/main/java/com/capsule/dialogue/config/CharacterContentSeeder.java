@@ -38,7 +38,7 @@ import tools.jackson.databind.json.JsonMapper;
  * 실험실이 "파일에 새 버전"을 띄우고, 사람이 [파일 값으로 바꾸기](reseed)를 눌러야 들어간다. 실험실이 꺼진 운영에서는 git이
  * 원본이라 실험실 수정본도 파일로 덮는다.
  * 붙을 characters 행(content 모듈)은 profile.yml의 characterName으로 찾는다 (id는 DB마다 다르다). 없으면 건너뛴다.
- * 해시와 상관없이 다시 불러오려면 실험실 reseed. 파일이 깨졌거나 DB가 준비되지 않았어도 앱은 뜬다: 그 캐릭터만 건너뛰고(설정이 없으면 SIMPLE로 답함) 로그를 남긴다.
+ * 해시와 상관없이 다시 불러오려면 실험실 reseed. 파일이 깨졌거나 DB가 준비되지 않았어도 앱은 뜬다: 그 캐릭터만 건너뛰고(설정이 없으면 LLM 없이 미리 쓴 대사 · 대체 대사로 답함, ADR 0051) 로그를 남긴다.
  */
 @Component
 @RequiredArgsConstructor
@@ -110,7 +110,7 @@ public class CharacterContentSeeder implements ApplicationRunner {
             throw new IllegalStateException("characters/" + code + "/profile.yml에 characterName이 없음");
         Optional<Long> id = characterIdOf(p.characterName());
         if (id.isEmpty()) {
-            log.warn("이름이 {}인 활성 캐릭터 행이 없어 {} 설정을 건너뜀 (그 캐릭터는 SIMPLE로 답함)", p.characterName(), code);
+            log.warn("이름이 {}인 활성 캐릭터 행이 없어 {} 설정을 건너뜀 (그 캐릭터는 LLM 없이 대체 대사로 답함)", p.characterName(), code);
             return Optional.empty();
         }
         // 그 캐릭터에 다른 폴더(code)의 설정이 이미 있으면 덮지 않는다: 실험실에서 고친 DB 원본을 지키려고.
