@@ -10,6 +10,15 @@ spring:
   flyway:
     enabled: true
     out-of-order: true # 타임스탬프 버전이라 만든 순서 ≠ 머지 순서 (ADR 0002)
+  data:
+    redis:
+      # Redis가 느리거나 끊겨도 요청이 오래 붙잡히지 않게 (ADR 0056: 기본은 명령당 60초). 요청 제한 · 기억 정리 차례 · 운영 셈
+      timeout: 2s
+      connect-timeout: 2s
+  task:
+    scheduling:
+      pool:
+        size: 4 # 자동 마감(LLM 초안) · 보낼 표 비우기 · 어제 요약 · 정리가 한 스레드에서 서로 밀리지 않게 (ADR 0056)
 
 # Swagger는 기본으로 끈다(운영에서 API 목록을 공개하지 않음). local 프로필(로컬 · 개발 서버)에서만 켠다 (ADR 0019)
 springdoc:
