@@ -536,6 +536,8 @@ public class SessionService {
         long characterId = s.characterId();
         CharacterInfo c = character(characterId);
         Optional<MateInfo> mate = mates.find(characterId);
+        // 기록 화면도 통화 때의 장면 · 의상으로 (16 · 17과 같은 기준). 읽기만 한다 (2026-12-01)
+        Opening opening = openingHandler.fixed(s.getId(), characterId);
         return new ReportResponse(
                 s.getId(),
                 s.getStartedAt(),
@@ -555,6 +557,8 @@ public class SessionService {
                         c.name(),
                         mate.map(MateInfo::illustrationUrl).orElse(null),
                         mate.map(MateInfo::myRole).orElse(null)),
+                opening.episode(),
+                outfits.find(characterId, opening.outfit()).map(OutfitView::of).orElse(null),
                 intimacy(characterId, settlement),
                 s.getClosingLine(),
                 // 미리 녹음한 한마디 음성: 문장이 표와 같을 때만 (api.md 22 '한마디 음성'). 저장하지 않고 응답 때 찾는다

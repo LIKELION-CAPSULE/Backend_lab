@@ -16,4 +16,9 @@ public class ConnectionOpeningAdapter implements ConnectionOpeningHandler {
     public Opening open(long connectionId, long userId, long mateId) {
         return episodes.open(connectionId, userId, mateId);
     }
+
+    @Override
+    public Opening fixed(long connectionId, long mateId) {
+        return episodes.fixed(connectionId, mateId);
+    }
 }

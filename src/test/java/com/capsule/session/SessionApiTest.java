@@ -207,6 +207,7 @@ class SessionApiTest {
         given(mateQuery.activeMates()).willReturn(List.of(CHAERIN_MATE, COMING_SOON));
         given(characterQuery.find(1L)).willReturn(Optional.of(CHAERIN));
         given(openingHandler.open(anyLong(), anyLong(), anyLong())).willReturn(Opening.NONE); // 장면 · 의상 없는 메이트
+        given(openingHandler.fixed(anyLong(), anyLong())).willReturn(Opening.NONE);
         given(relationQuery.intimacyOf(anyLong(), anyLong(), anyLong())).willReturn(SETTLEMENT);
         given(relationQuery.stage(anyLong(), anyLong())).willReturn(2);
         given(relationCommands.settleIntimacy(anyLong(), anyLong(), anyLong(), any(), anyInt(), anyInt()))
@@ -638,8 +639,16 @@ class SessionApiTest {
                 .andExpect(jsonPath("$.data.outfit.code").value("gym_uniform"))
                 .andExpect(jsonPath("$.data.mate.modelJsonUrl").value("https://cdn.test/chaerin/ep02/model.json"));
         // 의상이 없는 장면이면 메이트 기본 모델, outfit null
+        // 연결 기록(22 · 23)도 그 연결의 장면 · 의상 (2026-12-01, 기록 화면에서만 기본 의상이던 것)
+        given(openingHandler.fixed(id, 1L)).willReturn(new Opening("EP02", "night_classroom", "gym_uniform"));
         given(openingHandler.open(anyLong(), anyLong(), eq(1L))).willReturn(new Opening("EP01", null, null));
-        end(id, 0, 0, 0, 0, "CANCELLED").andExpect(status().isOk()); // 방금 시작한 연결이라 0초로 끝낸다
+        end(id, 0, 0, 0, 0, "CANCELLED") // 방금 시작한 연결이라 0초로 끝낸다
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.episode").value("EP02"))
+                .andExpect(jsonPath("$.data.outfit.code").value("gym_uniform"))
+                .andExpect(jsonPath("$.data.outfit.imageUrl").value("https://cdn.test/outfit/ep02.webp"));
+        mvc.perform(get("/api/connections/{id}", id).with(login(userId)))
+                .andExpect(jsonPath("$.data.outfit.name").value("체육복"));
         startRequest(userId, 1)
                 .andExpect(jsonPath("$.data.outfit").value(org.hamcrest.Matchers.nullValue()))
                 .andExpect(jsonPath("$.data.mate.modelJsonUrl")

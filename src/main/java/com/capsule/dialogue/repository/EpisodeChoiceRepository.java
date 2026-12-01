@@ -46,6 +46,14 @@ public class EpisodeChoiceRepository {
                 .single();
     }
 
+    /** 이 연결에 고정한 에피소드 (읽기만). 장면을 정하기 전에 시작한 연결이면 empty */
+    public Optional<String> ofConnection(long connectionId) {
+        return jdbc.sql("SELECT episode_code FROM mate_connection_episodes WHERE connection_id = ?")
+                .param(connectionId)
+                .query(String.class)
+                .optional();
+    }
+
     /** 탈퇴: 고른 에피소드 · 연결별 에피소드 */
     public void deleteByUserId(long userId) {
         jdbc.sql("DELETE FROM mate_episode_choices WHERE user_id = ?")
