@@ -12,8 +12,8 @@ package com.capsule.dialogue.service;
 public final class PipelineVersion {
     private PipelineVersion() {}
 
-    public static final String CURRENT = "v8";
+    public static final String CURRENT = "v9";
 
     /** 한 줄 설명 (품질 보고서 · CHANGELOG의 제목) */
-    public static final String NOTE = "표정을 문장마다: 답 형식이 lines[{expression, line}] (한 표정이 답 전체를 덮어 마지막 문장에서 어색했다)";
+    public static final String NOTE = "답 첫머리 \"…\" 떼기(v7 unlead)를 걷어 냄: 모델이 쓴 말은 코드가 고치지 않는다, 답 버릇은 콘텐츠 · 기록에서";
 }

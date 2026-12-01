@@ -18,10 +18,7 @@ public final class ReplyStream {
         return lines == null ? null : ChatOutcome.joined(lines);
     }
 
-    /**
-     * 지금까지의 문장들: 문장마다 표정(그 문장보다 먼저 온다) · 말. 빈 문장은 뺀다. 아직 대사가 시작되지 않았으면 null.
-     * 첫머리 "…"는 최종 답처럼 뗀다 (화면에 "…"가 잠깐 떴다 사라지지 않게)
-     */
+    /** 지금까지의 문장들: 문장마다 표정(그 문장보다 먼저 온다) · 말. 빈 문장은 뺀다. 아직 대사가 시작되지 않았으면 null */
     public static List<ChatOutcome.Line> lines(String raw) {
         if (raw == null) return null;
         String t = raw.strip();

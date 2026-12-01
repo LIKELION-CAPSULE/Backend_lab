@@ -34,15 +34,12 @@ class ReplyStreamTest {
     }
 
     @Test
-    void leadingEllipsisIsDroppedLikeTheFinalReply() {
-        // 첫머리 "…"는 최종 답(MateScene.fromJson)처럼 뗀다: 화면에 떴다 사라지지 않게. 중간 "…"는 그대로
-        assertThat(ReplyStream.partial("{\"line\":\"…")).isEmpty();
-        assertThat(ReplyStream.partial("{\"line\":\"… 왔냐. …늦었잖아")).isEqualTo("왔냐. …늦었잖아");
-        assertThat(ReplyStream.partial("{\"line\":\"...왔냐")).isEqualTo("왔냐");
+    void writtenWordsAreKeptAsIs() {
+        // 모델이 쓴 말은 고치지 않는다 (v9: 첫머리 "…" 떼기를 걷어 냄). 스트리밍과 최종 답이 같은 글
+        assertThat(ReplyStream.partial("{\"line\":\"…")).isEqualTo("…");
+        assertThat(ReplyStream.partial("{\"line\":\"…왔냐. …늦었잖아")).isEqualTo("…왔냐. …늦었잖아");
         assertThat(MateScene.parse("{\"line\":\"…왔냐.\",\"narration\":\"\"}").line())
-                .isEqualTo("왔냐.");
-        assertThat(MateScene.parse("{\"line\":\"…\",\"narration\":\"\"}").line())
-                .isEqualTo("…"); // "…"뿐이면 그대로
+                .isEqualTo("…왔냐.");
     }
 
     @Test
@@ -57,7 +54,7 @@ class ReplyStreamTest {
 
     @Test
     void sentencesStreamWithTheirOwnFaceAndJoinWithASpace() {
-        String two = "{\"lines\":[{\"expression\":\"웃음\",\"line\":\"…왔냐.\"},{\"expression\":\"삐짐\",\"line\":\"늦었잖";
+        String two = "{\"lines\":[{\"expression\":\"웃음\",\"line\":\"왔냐.\"},{\"expression\":\"삐짐\",\"line\":\"늦었잖";
         assertThat(ReplyStream.lines(two))
                 .containsExactly(new ChatOutcome.Line("웃음", "왔냐."), new ChatOutcome.Line("삐짐", "늦었잖"));
         assertThat(ReplyStream.partial(two)).isEqualTo("왔냐. 늦었잖");
@@ -71,7 +68,7 @@ class ReplyStreamTest {
         assertThat(ReplyStream.faceAt(lines, 4)).isEqualTo("삐짐");
         // 최종 답도 같은 문장 · 표정 (MateScene.reply)
         MateScene.Reply done = MateScene.parse(
-                "{\"lines\":[{\"expression\":\"웃음\",\"line\":\"…왔냐.\"},{\"expression\":\"\",\"line\":\"  \"},"
+                "{\"lines\":[{\"expression\":\"웃음\",\"line\":\"왔냐.\"},{\"expression\":\"\",\"line\":\"  \"},"
                         + "{\"expression\":\"삐짐\",\"line\":\"늦었잖아.\"}],\"narration\":\"\"}");
         assertThat(done.sentences())
                 .containsExactly(new ChatOutcome.Line("웃음", "왔냐."), new ChatOutcome.Line("삐짐", "늦었잖아."));
@@ -79,15 +76,16 @@ class ReplyStreamTest {
         assertThat(done.emotion()).isEqualTo("웃음");
         assertThat(done.aside()).isEqualTo("표정: 웃음");
 
-        // "…"뿐인 첫 문장은 빠지고 다음 문장 첫머리 "…"도 뗀다 (v7): 스트리밍과 최종 답이 같은 글
+        // "…"뿐인 문장도 모델이 쓴 문장이라 그대로: 스트리밍과 최종 답이 같은 문장 · 표정
         String dots = "{\"lines\":[{\"expression\":\"웃음\",\"line\":\"…\"},{\"expression\":\"삐짐\",\"line\":\"…그래.\"}],"
                 + "\"narration\":\"\"}";
-        assertThat(ReplyStream.partial(dots)).isEqualTo("그래.");
-        assertThat(MateScene.parse(dots).sentences()).containsExactly(new ChatOutcome.Line("삐짐", "그래."));
-        // 답 전체가 "…"이면 그대로 (말이 없는 답과 구분)
-        assertThat(MateScene.parse("{\"lines\":[{\"expression\":\"웃음\",\"line\":\"…\"}],\"narration\":\"\"}")
-                        .line())
-                .isEqualTo("…");
+        List<ChatOutcome.Line> both = List.of(new ChatOutcome.Line("웃음", "…"), new ChatOutcome.Line("삐짐", "…그래."));
+        assertThat(ReplyStream.lines(dots)).isEqualTo(both);
+        assertThat(MateScene.parse(dots).sentences()).isEqualTo(both);
+        // 말이 하나도 없는 답은 문장이 없다: 부르는 쪽(SceneChatPipeline)이 대체 대사로
+        assertThat(MateScene.parse("{\"lines\":[{\"expression\":\"웃음\",\"line\":\"  \"}],\"narration\":\"\"}")
+                        .sentences())
+                .isEmpty();
         // *지문*뿐인 문장은 빼고, 섞인 지문은 문장마다 뗀다
         assertThat(MateScene.spokenLines(
                         List.of(new ChatOutcome.Line("웃음", "*웃음*"), new ChatOutcome.Line("삐짐", "*한숨* 몰라."))))
