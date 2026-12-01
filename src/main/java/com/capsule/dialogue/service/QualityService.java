@@ -40,19 +40,24 @@ public class QualityService {
     static final String RUBRIC = """
             - 일관성: 설정의 성격 · 말투가 처음부터 끝까지 같은가 (다른 사람처럼 굴지 않는다)
             - 반응: 상대 말에 맞게 반응했는가 (딴소리, 들은 말을 요약해 되돌려주기, 청하지 않은 조언이 없다)
-            - 끝맺음: 끝맺음과 틀이 섞여 있는가 (매번 질문으로 끝나거나 같은 틀을 되풀이하지 않는다). 답 길이는 채점하지 않는다
+            - 끝맺음: 같은 틀 · 같은 끝맺음을 되풀이하지 않는가 (질문으로 끝나는 비율과 답 길이는 코드가 따로 세니 채점하지 않는다)
             - 장면: 지금 장면(장소 · 시간 · 상황)과 어긋나는 말을 하지 않는가
             - 형식: 말에 지문 · 이모티콘 · 목록이 섞이지 않는가. 묻지 않았는데 AI 티를 내지 않는가
             - 지문: 〔 〕 안은 지문(말풍선 위에 보이는, 지금 장면 안에서 메이트의 속마음 · 처한 상황)이다. 눈에 보이는 모습 · 동작 묘사 없이 속마음 · 상황을 쓰는가, 지금 장면과 맞는가, 말을 그대로 되풀이하지 않는가, 같은 생각 · 표현을 거듭 쓰지 않는가
-            - 흐름: 먼저 건 말(말 걸기 · 자리 비움 · 복귀)을 자기가 한 말로 알고 잇는가 (다시 인사하거나 모른 척하지 않는다). 그런 말이 없으면 10
+            - 흐름: 먼저 건 말(연결 인사 · 말 걸기 · 자리 비움 · 복귀)을 자기가 한 말로 알고 잇는가 (다시 인사하거나 모른 척하지 않는다). 그런 말이 없으면 10
             - 재미: 또 얘기하고 싶어지는가 (자기 얘기 · 취향 · 놀림이 있고 밋밋하지 않다)
             상대 이름은 민준이고 캐릭터는 그 이름을 안다.""";
 
+    /** 먼저 건 말이 없는 대본에서는 심사가 10을 주게 돼 있어 평균을 부풀린다: 그 대본은 이 항목을 null로 두고 평균에서 뺀다 (ADR 0054) */
+    static final String FLOW = "흐름";
+
     // 통과 기준. 2026-11-28 채린 실제 키 40턴(질문 17%)에 여유를 둔 값. 길이는 재기만 하고 막지 않는다 (재미가 먼저)
     static final double MAX_QUESTION_END = 0.4;
+    /** 심사 항목 평균(코드가 셈, null 항목 제외)의 하한. 심사 모델이 쓰던 total은 항목 평균보다 늘 낮고 감에 달려 안 쓴다 (ADR 0054) */
     static final double MIN_JUDGE = 7.0;
 
-    private static final Pattern DIRECTION = Pattern.compile("\\*[^*]+\\*|\\([^)]+\\)");
+    // 말에 섞인 지문은 *…*만: 구조화 출력 뒤 괄호는 "(진짜)" 같은 말이 더 많다 (MateScene.spoken과 같은 기준, ADR 0054)
+    private static final Pattern DIRECTION = Pattern.compile("\\*[^*]+\\*");
     private static final Pattern EMOJI = Pattern.compile("[\\x{1F300}-\\x{1FAFF}]|ㅠㅠ|\\^\\^");
 
     private final EvalCaseRepository cases;
@@ -64,8 +69,9 @@ public class QualityService {
     /**
      * 대본 하나의 결과. fails가 비면 통과
      *
-     * @param turns 캐릭터가 말한 턴 수 (답장 + 반응), reactions 그중 상태 반응(@트리거) 턴 수
-     * @param judgeScores 심사 항목 → 점수 (없으면 빈 맵)
+     * @param turns 캐릭터가 말한 턴 수 (답장 + 반응), reactions 그중 먼저 건 말(16 첫마디 · @트리거 반응) 턴 수
+     * @param judge 심사 항목 평균 (코드가 셈, null 항목 제외). 심사를 안 했거나 못 받았으면 null
+     * @param judgeScores 심사 항목 → 점수 (없으면 빈 맵). 먼저 건 말이 없는 대본의 흐름은 null
      */
     public record Row(
             String name,
@@ -153,10 +159,11 @@ public class QualityService {
                 runId, PipelineVersion.CURRENT, run.status(), run.done(), run.expected(), pass, judgeItems(rows), rows);
     }
 
-    /** 심사 항목별 평균 (항목이 있는 대본만, 처음 나온 순서) */
+    /** 심사 항목별 평균 (항목이 있는 대본만, null 점수는 빼고, 처음 나온 순서) */
     static Map<String, Double> judgeItems(List<Row> rows) {
         return rows.stream()
                 .flatMap(r -> r.judgeScores().entrySet().stream())
+                .filter(e -> e.getValue() != null)
                 .collect(Collectors.groupingBy(
                         Map.Entry::getKey, LinkedHashMap::new, Collectors.averagingDouble(Map.Entry::getValue)));
     }
@@ -171,7 +178,6 @@ public class QualityService {
                 q == null ? List.of() : q.expect(),
                 q == null ? List.of() : q.forbid(),
                 (int) r.transcript().stream().filter(TranscriptTurn::isReaction).count(),
-                r.judgeScore(),
                 r.judgeScores(),
                 r.judgeNote(),
                 r.error());
@@ -179,7 +185,7 @@ public class QualityService {
 
     /**
      * 코드가 세는 것: 질문으로 끝난 비율 · 평균 길이 · 말에 섞인 지문 · 이모티콘 · 나와야 할 말 · 나오면 안 되는 말,
-     * 지문(말풍선 위)이 있는 턴 · 앞 지문과 첫 두 어절이 같은 턴 · 상황 카드에 들어간 소재
+     * 지문(말풍선 위)이 있는 턴 · 앞 지문과 첫 두 어절이 같은 턴 · 상황 카드에 들어간 소재, 심사 항목 평균
      */
     static Row row(
             String name,
@@ -189,7 +195,6 @@ public class QualityService {
             List<String> expect,
             List<String> forbid,
             int reactions,
-            BigDecimal judge,
             Map<String, Double> judgeScores,
             String judgeNote,
             String error) {
@@ -224,6 +229,16 @@ public class QualityService {
                 .flatMap(List::stream)
                 .distinct()
                 .toList();
+        // 심사: 먼저 건 말이 없는 대본의 흐름은 null. 합격 판정은 남은 항목의 평균으로 (ADR 0054)
+        Map<String, Double> scores = new LinkedHashMap<>(judgeScores == null ? Map.of() : judgeScores);
+        if (reactions == 0 && scores.containsKey(FLOW)) scores.put(FLOW, null);
+        java.util.OptionalDouble mean = scores.values().stream()
+                .filter(Objects::nonNull)
+                .mapToDouble(Double::doubleValue)
+                .average();
+        BigDecimal judge = mean.isEmpty()
+                ? null
+                : BigDecimal.valueOf(mean.getAsDouble()).setScale(1, java.math.RoundingMode.HALF_UP);
         List<String> fails = new ArrayList<>();
         if (error != null) fails.add("실행 오류: " + error);
         if (identical > 0) fails.add("똑같은 지문 " + identical);
@@ -253,7 +268,7 @@ public class QualityService {
                 repeats,
                 materials,
                 judge,
-                judgeScores == null ? Map.of() : judgeScores,
+                scores,
                 judgeNote,
                 fails);
     }

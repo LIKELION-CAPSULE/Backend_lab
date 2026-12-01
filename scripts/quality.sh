@@ -3,11 +3,13 @@
 #   scripts/quality.sh                 # 채린 · 서도현 둘 다
 #   scripts/quality.sh chaerin         # 하나만 (characters/<code>)
 #   scripts/quality.sh --keep ...      # 끝나도 임시 DB · 서버를 남김 (실험실에서 대화록을 볼 때)
+#   REPEATS=3 scripts/quality.sh       # 대본마다 n번 (흔들림을 볼 때. 기본 1)
+#   QUALITY_DIR=v5-m scripts/quality.sh  # 결과 폴더 이름 (기본 = 파이프라인 버전). 측정 방식만 바뀐 재측정을 옛 결과와 따로 둘 때
 # 하는 일: 임시 DB 생성 → 이 worktree 서버(local 프로필, 실험실 켜짐) → 메이트마다 quality 실행(심사 포함) → 결과를
 #   docs/pipeline/quality/<버전>/<code>.json · .md 로 저장하고 이전 버전과 항목별 비교 표 → 서버 · DB 정리
 # 실제 키는 run-local.sh처럼 .env.local에서 환경변수로만 넘긴다 (값은 출력하지 않음). 기본 공급자는 anthropic(운영과 같게),
 #   .env.local의 provider/fallback은 쓰지 않는다 (대체 = 기본이면 앱이 안 뜸, ADR 0044)
-# 비용: 메이트당 약 $0.9 (답장 Sonnet · 반응 Haiku · 심사 Opus), 두 메이트 동시 약 10분
+# 비용: 메이트당 약 $0.9 (답장 · 반응 Sonnet(#337부터 반응도) · 심사 Opus), 두 메이트 동시 약 10분
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 
@@ -16,14 +18,16 @@ CODES=()
 for a in "$@"; do
   case "$a" in
     --keep) KEEP=1 ;;
-    -h|--help) sed -n '2,10p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,12p' "$0"; exit 0 ;;
     *) CODES+=("$a") ;;
   esac
 done
 [ ${#CODES[@]} -eq 0 ] && CODES=(chaerin dohyun)
+REPEATS="${REPEATS:-1}"
 
 VERSION="$(grep -oE 'CURRENT = "[^"]+"' src/main/java/com/capsule/dialogue/service/PipelineVersion.java | sed 's/.*"\(.*\)"/\1/')"
 [ -n "$VERSION" ] || { echo "PipelineVersion.CURRENT를 못 읽음" >&2; exit 1; }
+VERSION="${QUALITY_DIR:-$VERSION}"
 OUT="docs/pipeline/quality/$VERSION"
 mkdir -p "$OUT"
 
@@ -97,7 +101,7 @@ for code in "${CODES[@]}"; do
     if [ "$found" = "$code" ]; then id="$i"; break; fi
   done
   [ -n "$id" ] || { echo "캐릭터 id 1~20에 설정 code '$code'가 없음 (characters 행 · profile.yml characterName 확인)" >&2; exit 1; }
-  run_id="$(curl -sf -X POST "$BASE/internal/llm-lab/api/characters/$id/quality?repeats=1&judge=true" \
+  run_id="$(curl -sf -X POST "$BASE/internal/llm-lab/api/characters/$id/quality?repeats=$REPEATS&judge=true" \
     -H 'Content-Type: application/json' -d "{\"provider\":\"$CAPSULE_LLM_PROVIDER\"}" | python3 -c "import json,sys; print(json.load(sys.stdin)['id'])")"
   RUN[$code]="$run_id"
   echo "  $code(id $id) → 품질 실행 $run_id"
@@ -124,7 +128,8 @@ version, out, codes = sys.argv[1], sys.argv[2], sys.argv[3:]
 root = os.path.dirname(out)
 def vnum(v):
     m = re.match(r"v(\d+)", v); return int(m.group(1)) if m else -1
-previous = sorted((d for d in os.listdir(root) if os.path.isdir(os.path.join(root, d)) and d != version and vnum(d) >= 0), key=vnum)
+# 같은 번호면 이름순 (v5 < v5-m: 재측정이 뒤)
+previous = sorted((d for d in os.listdir(root) if os.path.isdir(os.path.join(root, d)) and d != version and vnum(d) >= 0), key=lambda d: (vnum(d), d))
 prev = previous[-1] if previous else None
 for code in codes:
     d = json.load(open(f"{out}/{code}.json", encoding="utf-8"))
@@ -132,17 +137,18 @@ for code in codes:
     if prev and os.path.exists(f"{root}/{prev}/{code}.json"):
         base = json.load(open(f"{root}/{prev}/{code}.json", encoding="utf-8"))
     lines = [f"# 품질 {code} · 파이프라인 {version} (실행 {d['runId']}, {d['status']} {d['done']}/{d['expected']}, 통과 {d['pass']})", ""]
+    # null 점수(먼저 건 말이 없는 대본의 흐름 · 심사 못 받음)는 "–" (ADR 0054)
+    num = lambda v, f=".1f": "–" if v is None else format(v, f)
     lines.append("| 항목 | " + (f"{prev} | " if base else "") + f"{version} |")
     lines.append("|---|" + ("---|" if base else "") + "---|")
     for k, v in d.get("judgeItems", {}).items():
         b = base.get("judgeItems", {}).get(k) if base else None
-        lines.append(f"| {k} | " + (f"{b:.1f} | " if b is not None else ("- | " if base else "")) + f"{v:.1f} |")
-    lines += ["", "| 대본 | 턴 | 반응 | 질문 끝 | 심사 | 실패 |", "|---|---|---|---|---|---|"]
+        lines.append(f"| {k} | " + (f"{num(b)} | " if base else "") + f"{num(v)} |")
+    lines += ["", "| 대본 | 턴 | 반응 | 질문 끝 | 심사 | 흐름 | 실패 |", "|---|---|---|---|---|---|---|"]
     for r in d.get("rows", []):
-        js = r.get("judgeScores") or {}
-        t = js.get("total")
+        flow = (r.get("judgeScores") or {}).get("흐름")
         lines.append(f"| {r['name'].replace('품질 ', '')} | {r['turns']} | {r['reactions']} | {r['questionEnd']*100:.0f}% | "
-                     f"{'' if t is None else f'{t:.0f}'} | {' / '.join(r['fails'])} |")
+                     f"{num(r.get('judge'))} | {num(flow, '.0f')} | {' / '.join(r['fails'])} |")
     open(f"{out}/{code}.md", "w", encoding="utf-8").write("\n".join(lines) + "\n")
     print("\n".join(lines[:4 + len(d.get('judgeItems', {}))]))
     print(f"→ {out}/{code}.md · {out}/{code}.json")

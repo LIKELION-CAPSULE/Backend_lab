@@ -3,7 +3,6 @@ package com.capsule.dialogue.service;
 import com.capsule.common.settings.RuntimeSettings;
 import com.capsule.dialogue.client.Llm;
 import com.capsule.dialogue.client.LlmGateway;
-import com.capsule.dialogue.client.LlmJson;
 import com.capsule.dialogue.config.DialogueProperties;
 import com.capsule.dialogue.domain.ChatMessage;
 import com.capsule.dialogue.domain.PromptKey;
@@ -19,19 +18,21 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
-import java.util.regex.Pattern;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
-import tools.jackson.databind.JsonNode;
 
 /**
- * 메이트 답장 (ADR 0037 · 0039 · 0040). 캐릭터 설정은 DB(CharacterContent, 원본은 characters/<code>/profile.yml).
+ * 메이트 답장 (명세 20, ADR 0037 · 0039 · 0040). 캐릭터 설정은 DB(CharacterContent, 원본은 characters/<code>/profile.yml).
  * LLM은 한 번: [mate.system: 정체성 · 지금 장면 · 장면 말투 · 규칙 · 답 형식 (캐시)] + [상황 카드: 이번 턴의 기억 · 설정 카드] + 이번 연결 대화.
- * 에피소드가 있는 설정이 없는 캐릭터는 공통 프롬프트(SimpleChatPipeline). 에피소드 없는 옛 장면 구조(말포이)는 2026-11-29에 지웠다
+ * 서비스와 실험실이 같은 구현을 부른다 (실험실에서 본 품질 = 서비스 품질). 실패하면 예외를 던진다 (서비스는 대체 대사로, 실험실은
+ * 오류를 보여 줌). 시간 제한은 부르는 쪽이 지킨다. 답장 파이프라인은 이것 하나다 (ChatPipeline 인터페이스 · SIMPLE은 지움, ADR 0051 · 0054)
  */
 @Component
 @RequiredArgsConstructor
-public class SceneChatPipeline implements ChatPipeline {
+public class SceneChatPipeline {
+
+    /** 파이프라인 이름: llm_lab_sessions.pipeline · llm_eval_runs.pipeline 값 */
+    public static final String SCENE = "SCENE";
 
     /** trace 키: 메이트 답의 숨긴 칸 (DialogueService가 chat_messages.aside에 저장) */
     public static final String ASIDE = "aside";
@@ -45,12 +46,11 @@ public class SceneChatPipeline implements ChatPipeline {
     private final CharacterContents contents;
     private final RuntimeSettings<DialogueProperties> props;
 
-    @Override
-    public String name() {
-        return SCENE;
+    public ChatOutcome reply(ChatInput in, LlmContext ctx) {
+        return reply(in, ctx, null);
     }
 
-    @Override
+    /** @param onText null이 아니면 답장 LLM을 스트리밍으로 부르며 지금까지 받은 원문(JSON 그대로)을 넘긴다 (명세 28) */
     public ChatOutcome reply(ChatInput in, LlmContext ctx, Consumer<String> onText) {
         long characterId = in.character().id();
         // 에피소드가 있는 캐릭터 설정이 없으면 LLM 없이 대체 대사 (ADR 0051: 베타는 메이트만, 공통 프롬프트 경로는 지웠다)
@@ -81,7 +81,7 @@ public class SceneChatPipeline implements ChatPipeline {
                 MateScene.schema(c, MateScene.narrate(in.history())));
 
         // 표정 · 지문 · 말: 말은 말풍선, 지문은 그 위에, 표정은 답이 고른 것 (없거나 목록 밖이면 null = 얼굴 그대로)
-        MateScene.Reply parsed = MateScene.reply(r); // 구조화 출력을 못 하는 공급자면 세 줄 글로 읽는다
+        MateScene.Reply parsed = MateScene.reply(r); // JSON이 아니면(잘림 · 공급자 오류) 예외 → 대체 대사
         // 대사가 없는 답(표정 · 지문만)은 실패로: 서비스가 대체 대사로 넘긴다 (칸 이름이 화면 · 음성으로 나가지 않게)
         if (parsed.line().isBlank()) throw new IllegalStateException("메이트 답에 대사가 없음: " + r.text());
         String reply = MateScene.spoken(parsed.line());
@@ -99,53 +99,11 @@ public class SceneChatPipeline implements ChatPipeline {
         return ChatOutcome.of(reply.strip(), emotion, trace);
     }
 
-    /**
-     * 답장 JSON. JSON이 아닌 맨 글이면 null(그 글을 답장으로 씀).
-     * 깨진 JSON(토큰 한도로 잘림, 앞이 잘린 `…","emotion":"경멸"}`)은 IllegalStateException: 그대로 두면 말풍선에 JSON 꼬리가 나가서
-     * 부르는 쪽이 대체 대사로 돌린다
-     */
-    public static JsonNode replyJson(Llm.Result r) {
-        JsonNode json = LlmJson.objectIn(r.text());
-        boolean truncated = "max_tokens".equals(r.stopReason()) || "length".equals(r.stopReason());
-        // 깨진 JSON은 JSON 모양일 때만: 맨 글이 기본 형식이라 대사 속 "emotion"이나 {1, 2} 같은 글은 깨진 게 아니다
-        if (json == null
-                && (truncated
-                        || r.text().strip().startsWith("{\"")
-                        || JSON_KEY.matcher(r.text()).find()))
-            throw new IllegalStateException("답장 JSON이 깨짐 (stop_reason=" + r.stopReason() + "): " + r.text());
-        return json;
-    }
-
-    /** 답 길이 한 줄 (명세 20, 운영 설정 reply-min-sentences ~ reply-max-sentences): "3~6문장 안팎으로 답한다." */
-    public static String length(int min, int max) {
-        return (min == max ? min + "문장" : min + "~" + max + "문장") + " 안팎으로 답한다.";
-    }
-
-    /** JSON 답의 키 ("reply": · "emotion":) */
-    private static final Pattern JSON_KEY = Pattern.compile("\"(reply|emotion)\"\\s*:");
-
-    /** 답장 글 그대로 (메이트는 이걸 MateScene.parse로 나눈다). 옛 형식 · 가짜 AI의 JSON이면 그 reply */
-    public static String spoken(Llm.Result r) {
-        JsonNode json = replyJson(r);
-        String reply = replyText(r.text(), json);
-        if ((reply == null || reply.isBlank()) && json != null) reply = LlmJson.str(json.path("content")); // 공통 반응 형식
-        if (reply == null || reply.isBlank()) throw new IllegalStateException("빈 답장: " + r.text());
-        return reply.strip();
-    }
-
-    /** 답장 글: JSON의 reply. 대사를 글로 쓰고 뒤에 {"emotion": …}만 붙인 답(실제 키 평가 76번 중 1번)은 앞의 글 */
-    public static String replyText(String text, JsonNode json) {
-        if (json == null) return text;
-        String reply = LlmJson.str(json.path("reply"));
-        if ((reply == null || reply.isBlank()) && text.indexOf('{') > 0) return text.substring(0, text.indexOf('{'));
-        return reply;
-    }
-
     public static int userTurns(List<ChatLine> history) {
         return (int) history.stream()
                 .filter(l -> ChatMessage.USER.equals(l.sender()))
                 .count();
     }
     // 말버릇 규칙(habits: 첫마디 금지 · 연결에 한 번)은 2026-11-30에 뺐다 (ADR 0047): 답장에서는 쓰지 않았고(제약을 쌓지 않는다),
-    // 반응도 앞 대사가 대화에 남아 모델이 이미 본다. 설정 칸 · 테이블은 다음 정리 때 지운다
+    // 반응도 앞 대사가 대화에 남아 모델이 이미 본다. 설정 칸 · 테이블은 다음 정리 때 지운다 (ADR 0054 '두는 것')
 }

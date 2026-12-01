@@ -189,40 +189,35 @@ class MateSceneTest {
     }
 
     @Test
-    void splitsNarrationAndExpressionFromWhatIsSaid() {
-        MateScene.Reply r = MateScene.parse("표정: 수줍음\n지문: 펜이 손에서 미끄러진다.\n괜히 창밖을 본다.\n말: 뭐래.\n…화면 상태 안 좋은가 보네.");
+    void readsOnlyStructuredRepliesAndKeepsTheAsideShape() {
+        // 답은 구조화 출력 JSON만 (ADR 0050 · 0054). 숨긴 칸은 예전 줄 모양이라 저장된 aside에서 지문을 다시 꺼낸다 (32 기록)
+        MateScene.Reply r = MateScene.reply(
+                result(
+                        "{\"expression\":\"수줍음\",\"line\":\"뭐래.\\n…화면 상태 안 좋은가 보네.\",\"narration\":\"펜이 손에서 미끄러진다.\\n괜히 창밖을 본다.\"}"));
         assertThat(r.line()).isEqualTo("뭐래. …화면 상태 안 좋은가 보네.");
         assertThat(r.narration()).isEqualTo("펜이 손에서 미끄러진다. 괜히 창밖을 본다.");
         assertThat(r.emotion()).isEqualTo("수줍음");
         assertThat(r.aside()).isEqualTo("표정: 수줍음\n지문: 펜이 손에서 미끄러진다. 괜히 창밖을 본다.");
-        assertThat(MateScene.narration(r.aside())).isEqualTo(r.narration()); // 저장된 aside에서 다시 꺼낸다 (32 기록)
-        assertThat(MateScene.narration("속: 귀찮다\n행동: 하품")).isNull(); // 예전 형식 답에는 지문이 없다
-        // 형식을 어겨도 표정 줄은 대사로 안 나간다
-        assertThat(MateScene.parse("표정: 기본\n그래서 뭐.").line()).isEqualTo("그래서 뭐.");
+        assertThat(MateScene.narration(r.aside())).isEqualTo(r.narration());
+        assertThat(MateScene.narration("표정: 기본")).isNull();
+        assertThat(MateScene.narration(null)).isNull();
+        // JSON이 아니거나 잘린 답(세 줄 글 · 맨 글 · 토큰 한도)은 예외: 부르는 쪽이 대체 대사로
+        for (String bad : List.of("표정: 기본\n말: 그래서 뭐.", "그냥 대사만", "{\"expression\":\"기본\",\"line\":\"그 정도는", ""))
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> MateScene.reply(result(bad)))
+                    .as(bad)
+                    .isInstanceOf(IllegalStateException.class);
+        // 실험실에 붙여 넣은 글(parse): JSON이면 칸대로, 아니면 글 전체가 대사
+        assertThat(MateScene.parse("{\"expression\":\"기본\",\"line\":\"왔냐.\",\"narration\":\"\"}")
+                        .line())
+                .isEqualTo("왔냐.");
         assertThat(MateScene.parse("그냥 대사만").line()).isEqualTo("그냥 대사만");
-        // 칸 이름 없이 *지문*을 섞어 쓴 답: 지문으로 옮긴다
-        MateScene.Reply inline = MateScene.parse("*이어폰을 뺀다.* …뭐야, 졸았냐?");
-        assertThat(inline.narration()).isEqualTo("이어폰을 뺀다.");
-        assertThat(inline.line()).isEqualTo("…뭐야, 졸았냐?");
-        // 대사 없이 끊긴 답은 빈 대사: 부르는 쪽이 대체 대사로 넘긴다 (칸 이름이 화면에 나가지 않게)
-        assertThat(MateScene.parse("표정: 웃음\n지문: 웃는다.").line()).isEmpty();
-        // '말:'을 빼먹고 지문 다음 줄에 대사를 쓴 답 (2026-11-29 실제 키): 마지막 줄이 대사
-        MateScene.Reply unlabeled = MateScene.parse("표정: 기본\n지문: 빨대로 얼음을 젓는다.\n고개를 든다.\n왔냐. 우산은 챙겼냐?");
-        assertThat(unlabeled.line()).isEqualTo("왔냐. 우산은 챙겼냐?");
-        assertThat(unlabeled.narration()).isEqualTo("빨대로 얼음을 젓는다. 고개를 든다.");
-        // 스트리밍: 말 뒤에 다른 칸이 와도 · 칸 이름이 오는 중이어도 대사에 섞지 않는다
-        assertThat(ReplyStream.partial("표정: 기본\n말: 왜\n지문: 하품")).isEqualTo("왜");
-        assertThat(ReplyStream.partial("표정: 기본\n말: 왜\n표")).isEqualTo("왜");
-        // 스트리밍: 지문이 먼저, 대사는 말 줄부터. 다음 칸 이름이 오는 중이면 지문에 섞지 않는다
-        assertThat(ReplyStream.partial("표")).isNull();
-        assertThat(ReplyStream.partial("표정: 기본\n지문: 하품")).isNull();
-        assertThat(MateScene.narration("표정: 기본\n지문: 하품")).isEqualTo("하품");
-        assertThat(MateScene.narration("표정: 기본\n지문: 하품한다.\n말")).isEqualTo("하품한다.");
-        assertThat(ReplyStream.partial("표정: 기본\n지문: 하품한다.\n말: 왜")).isEqualTo("왜");
-        // '말:'까지만 왔을 때(대사 전): 아직 대사 없음. 일반 글로 보고 칸 전체를 흘리면 안 된다 (2026-11-29 운영 QA)
-        assertThat(ReplyStream.partial("표정: 기본\n지문: 하품한다.\n말:")).isNull();
-        assertThat(ReplyStream.partial("표정: 기본\n지문: 하품한다.\n말: ")).isNull();
-        assertThat(ReplyStream.partial("왔네.")).isEqualTo("왔네.");
+        // 스트리밍: line 칸이 시작되기 전엔 아무것도 안 나간다 (숨긴 칸 · 울타리 · 글만 온 때)
+        assertThat(ReplyStream.partial("{\"expression\":\"기본\",")).isNull();
+        assertThat(ReplyStream.partial("```json\n{\"expression\":\"기본\",\"line\":\"왜"))
+                .isEqualTo("왜");
+        assertThat(ReplyStream.partial("```")).isNull();
+        assertThat(ReplyStream.partial("표정: 기본\n말: 왜")).isNull();
+        assertThat(ReplyStream.partial("{\"expression\":\"기본\",\"line\":\"")).isEqualTo("");
         // 다음 턴 프롬프트에는 표정 · 지문 칸까지. 지문은 최근 3개 답에만, 그 앞은 표정 줄만 (오래된 소품을 되풀이하지 않게, ADR 0047)
         List<ChatLine> four = new java.util.ArrayList<>();
         four.add(user("a"));
@@ -235,6 +230,10 @@ class MateSceneTest {
         assertThat(turns.get(1).text()).isEqualTo("표정: 웃음\n말: 응");
         assertThat(turns.get(3).text()).isEqualTo("지문: 하품한다.\n말: 왜");
         assertThat(turns.getLast().text()).isEqualTo("지문: 하품한다.\n말: 왜");
+    }
+
+    static com.capsule.dialogue.client.Llm.Result result(String text) {
+        return new com.capsule.dialogue.client.Llm.Result(text, null, null, 0, "end_turn", false);
     }
 
     /** ADR 0042: 대화는 사용자가 이끈다. 메이트 소재는 할 말이 없을 때만, 그 상황에서만 들어가는 규칙 카드 */
@@ -279,9 +278,9 @@ class MateSceneTest {
                 .startsWith("이번 말: 한동안 조용해서 네가 먼저 말을 건다. 꺼낼 만한 얘기: ")
                 .satisfies(s -> assertThat(CHAERIN.at("EP03").episode().topics())
                         .contains(s.substring(s.indexOf("얘기: ") + "얘기: ".length())));
-        // 말투는 장면을 따른다
-        assertThat(CHAERIN.toneFor(1)).contains("아직 어색한 단계");
-        assertThat(CHAERIN.at("EP03").toneFor(1)).contains("편한 친구");
+        // 말투는 장면을 따른다 (친밀도 단계별 stageTones는 지움, ADR 0054)
+        assertThat(CHAERIN.tone()).contains("아직 어색한 단계");
+        assertThat(CHAERIN.at("EP03").tone()).contains("편한 친구");
         // 그 상황에서 하는 식(AI 질문 · 고백)은 카드가 아니라 늘 들어가는 규칙 (ADR 0047): 키워드로는 "너 혹시 AI 아니야?"를 놓쳤다
         String rules = MateScene.systemVars(CHAERIN, 1).get("rules");
         assertThat(rules).contains("AI냐고", "AI라는 것까지만", "고백하거나 연애 쪽으로", "연락처 · 주소 교환");
@@ -301,7 +300,8 @@ class MateSceneTest {
 
     @Test
     void stripsStageDirections() {
-        assertThat(MateScene.spoken("*펜을 돌리며* 뭐래. (한숨) 됐어.")).isEqualTo("뭐래. 됐어.");
+        // *…*만 뗀다. 괄호는 지문 칸이 따로 있는 뒤로 "(진짜)" 같은 말이라 두는다 (ADR 0054)
+        assertThat(MateScene.spoken("*펜을 돌리며* 뭐래. (진짜) 됐어.")).isEqualTo("뭐래. (진짜) 됐어.");
         assertThat(MateScene.spoken("*끄덕*")).isEqualTo("*끄덕*");
     }
 

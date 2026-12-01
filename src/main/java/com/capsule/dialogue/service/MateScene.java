@@ -44,14 +44,14 @@ public final class MateScene {
         vars.put("bible", c.bible());
         vars.put("rules", c.rules());
         vars.put("speaker", c.speaker());
-        vars.put("relation", PromptVars.orNone(c.toneFor(stage), "보통"));
+        vars.put("relation", PromptVars.orNone(c.tone(), "보통"));
         vars.put("episode", c.episode().prompt().strip());
         vars.put("format", format(c));
         return vars;
     }
 
     // --- 답 형식: 표정 · 지문 · 말 (2026-11-29). 지문은 대사 위에 보이고(제타처럼), 표정은 화면의 표정 키 ---
-    // 예전 답의 속 · 행동 칸(ADR 0039)도 읽는다: 저장된 aside에 남아 있다
+    // 답은 구조화 출력 JSON만 읽는다 (ADR 0050 · 0054: 옛 세 줄 글 파서는 지움). 숨긴 칸(aside)은 예전 줄 모양("표정: …\n지문: …") 그대로
 
     public static final String SPOKEN = "말:";
 
@@ -130,16 +130,20 @@ public final class MateScene {
     }
 
     /**
-     * 답장 · 반응 LLM 결과 → 칸. 구조화 출력(JSON)이면 그 칸, 아니면(구조화 출력을 못 하는 공급자 · 옛 형식) 세 줄 글로 읽는다.
-     * 잘린 JSON(토큰 한도)은 IllegalStateException: 부르는 쪽이 대체 대사로
+     * 답장 · 반응 LLM 결과 → 칸. 구조화 출력(JSON, 공급자가 스키마로 막음)만 읽는다.
+     * JSON이 아니거나 잘렸으면(토큰 한도) IllegalStateException: 부르는 쪽이 대체 대사로
      */
     public static Reply reply(Llm.Result r) {
-        String text = r.text() == null ? "" : r.text().strip();
-        if (text.startsWith("{")) {
-            JsonNode json = LlmJson.objectIn(text);
-            if (json != null && json.has("line")) return fromJson(json);
-        }
-        return parse(SceneChatPipeline.spoken(r));
+        JsonNode json = r.text() == null ? null : LlmJson.objectIn(r.text());
+        if (json == null || !json.has("line"))
+            throw new IllegalStateException("메이트 답이 JSON이 아님 (stop_reason=" + r.stopReason() + "): " + r.text());
+        return fromJson(json);
+    }
+
+    /** 실험실에 붙여 넣은 답: 구조화 출력 원문이면 그 칸, 아니면 글 전체가 대사 */
+    public static Reply parse(String raw) {
+        JsonNode json = LlmJson.objectIn(raw);
+        return json != null && json.has("line") ? fromJson(json) : new Reply(raw.strip(), null, null, null);
     }
 
     static Reply fromJson(JsonNode j) {
@@ -180,6 +184,18 @@ public final class MateScene {
     /** 19 반응 대사의 숨긴 칸 첫 줄: 그때 일어난 일 (DialogueService.saveReaction). 프롬프트에서는 사용자 차례로 옮긴다 */
     public static final String SITUATION = "상황: ";
 
+    /**
+     * 반응 대사(19 · 16 첫마디)의 숨긴 칸: 상황 줄 + 답장과 같은 표정 · 지문 줄. 평가 대본(EvalService)이 쓴다.
+     * DialogueService.saveReaction · EpisodeService.saveGreeting은 같은 꼴을 따로 조립한다: 후속으로 합친다 (ADR 0054)
+     */
+    public static String reactionAside(String situation, String emotion, String narration) {
+        List<String> rows = new ArrayList<>();
+        rows.add(SITUATION + situation.replace("\n", " "));
+        if (emotion != null) rows.add("표정: " + emotion);
+        if (narration != null) rows.add("지문: " + narration);
+        return String.join("\n", rows);
+    }
+
     /** 숨긴 칸의 상황 줄 내용. 반응 대사가 아니면 null */
     static String situationOf(String aside) {
         if (aside == null) return null;
@@ -206,16 +222,6 @@ public final class MateScene {
         return kept.isBlank() ? null : kept;
     }
 
-    private static final Pattern LABEL = Pattern.compile("^\\s*(속|행동|표정|목소리|지문|말)\\s*[:：]\\s*(.*)$");
-    private static final Pattern NARRATION =
-            Pattern.compile("(?ms)^\\s*지문\\s*[:：]\\s*(.*?)(?=^\\s*(?:속|행동|표정|목소리|말)\\s*[:：]|\\z)");
-    /** 다 온 목소리 줄 (줄바꿈까지 와야 이름이 끝난 것) */
-    private static final Pattern VOICE_LINE = Pattern.compile("(?m)^\\s*목소리\\s*[:：][ \\t]*(.*?)[ \\t]*\\R");
-
-    private static final Pattern INLINE_NARRATION = Pattern.compile("\\*([^*\\n]{1,300})\\*");
-    /** 스트리밍 중에 칸 이름이 다 오기 전 ("지", "표정", "목소", "말") */
-    private static final Pattern PARTIAL_LABEL = Pattern.compile("(속|행|행동|표|표정|목|목소|목소리|지|지문|말)\\s*");
-
     /**
      * @param narration 지문 (대사 위에 보임). 없으면 null
      * @param aside 대사 밖의 칸(표정 · 목소리 · 지문 줄, 다음 턴 프롬프트용). 없으면 null @param emotion 표정 줄. 없으면 null
@@ -228,124 +234,31 @@ public final class MateScene {
         }
     }
 
-    /** 스트리밍 중인 답에서 다 온 목소리 줄 (ADR 0045). 아직 없으면 null */
+    /** 스트리밍 중인 답(JSON)에서 목소리 (ADR 0045 · 0050): 말 칸이 시작됐으면 그 앞의 말투 · 소리 칸은 다 왔다. 아직이면 null */
     public static String voiceLine(String raw) {
-        if (raw == null) return null;
-        if (raw.stripLeading().startsWith("{")) {
-            // 구조화 출력 (ADR 0050): 말 칸이 시작됐으면 그 앞의 말투 · 소리 칸은 다 왔다
-            if (ReplyStream.field(raw, "line") == null) return null;
-            String tagged = java.util.stream.Stream.of(ReplyStream.field(raw, "sound"), ReplyStream.field(raw, "voice"))
-                    .filter(s -> s != null && !s.isBlank())
-                    .collect(Collectors.joining(", "));
-            return tagged.isEmpty() ? null : tagged;
-        }
-        java.util.regex.Matcher m = VOICE_LINE.matcher(raw);
-        return m.find() ? m.group(1) : null;
+        if (raw == null || ReplyStream.field(raw, "line") == null) return null;
+        String tagged = java.util.stream.Stream.of(ReplyStream.field(raw, "sound"), ReplyStream.field(raw, "voice"))
+                .filter(s -> s != null && !s.isBlank())
+                .collect(Collectors.joining(", "));
+        return tagged.isEmpty() ? null : tagged;
     }
+
+    private static final String NARRATION_ROW = "지문:";
 
     /**
-     * 모델 답을 칸으로 나눈다. '말:' 뒤가 대사, '지문:' 뒤가 지문(여러 줄이면 이어 붙임). '말:'이 없으면 칸 이름이 붙은 줄을 뺀
-     * 나머지가 대사: 형식을 어겨도 표정 줄이 화면에 나가지 않게. 대사가 하나도 없으면(표정 · 지문만 오고 끊김) line은 빈 값:
-     * 부르는 쪽이 대체 대사로 넘긴다 (칸 이름이 화면 · 음성으로 나가지 않게)
+     * 지문 (명세 20 · 28 · 32 narration): 저장된 aside("지문: …" 줄)나 스트리밍 중인 JSON 답에서 (지금까지 온 만큼). 없으면 null
      */
-    public static Reply parse(String raw) {
-        if (raw.stripLeading().startsWith("{")) { // 구조화 출력 원문 (실험실에 붙여 넣은 답 등, ADR 0050)
-            JsonNode json = LlmJson.objectIn(raw);
-            if (json != null && json.has("line")) return fromJson(json);
-        }
-        List<String> aside = new ArrayList<>();
-        List<String> spoken = new ArrayList<>();
-        List<String> told = new ArrayList<>();
-        List<String> loose = new ArrayList<>();
-        String emotion = null;
-        String voice = null;
-        List<String> open = null; // 다음 줄을 이어 붙일 칸 (말 · 지문)
-        for (String row : raw.strip().split("\\R")) {
-            java.util.regex.Matcher m = LABEL.matcher(row);
-            if (m.matches()) {
-                String label = m.group(1);
-                open = label.equals("말") ? spoken : label.equals("지문") ? told : null;
-                if (open != null) open.add(m.group(2));
-                else aside.add(label + ": " + m.group(2).strip());
-                if (label.equals("표정")) emotion = m.group(2).strip();
-                if (label.equals("목소리")) voice = m.group(2).strip();
-            } else if (open != null) open.add(row);
-            else if (!row.isBlank()) loose.add(row);
-        }
-        // '말:' 칸 이름을 빼먹고 지문 다음 줄에 대사를 쓴 답 (2026-11-29 실제 키, 서도현 첫 인사): 지문에 이어 붙은 마지막 줄이 대사
-        if (spoken.isEmpty() && joined(loose).isEmpty()) {
-            for (int i = told.size() - 1; i >= 1; i--) {
-                if (told.get(i).isBlank()) continue;
-                spoken.add(told.remove(i));
-                break;
-            }
-        }
-        String line = joined(spoken.isEmpty() ? loose : spoken);
-        String narration = joined(told);
-        if (narration.isEmpty()) {
-            // 칸 이름 없이 *지문*을 대사에 섞어 쓴 답 (상태 반응 fast 모델에서 나옴, 2026-11-29 QA): *…*를 지문으로 옮긴다
-            java.util.regex.Matcher star = INLINE_NARRATION.matcher(line);
-            List<String> lifted = new ArrayList<>();
-            while (star.find()) lifted.add(star.group(1).strip());
-            if (!lifted.isEmpty()) {
-                narration = String.join(" ", lifted);
-                line = INLINE_NARRATION
-                        .matcher(line)
-                        .replaceAll("")
-                        .replaceAll("\\s{2,}", " ")
-                        .strip();
-            }
-        }
-        if (!narration.isEmpty()) aside.add("지문: " + narration);
-        return new Reply(
-                line,
-                narration.isEmpty() ? null : narration,
-                aside.isEmpty() ? null : String.join("\n", aside),
-                emotion,
-                voice == null || voice.isEmpty() ? null : voice);
-    }
-
-    private static String joined(List<String> rows) {
-        return rows.stream().map(String::strip).filter(s -> !s.isEmpty()).collect(Collectors.joining(" "));
-    }
-
-    /** 지문 (명세 20 · 28 · 32 narration): 저장된 aside나 스트리밍 중인 답에서. 스트리밍 중이면 지금까지 온 만큼. 없으면 null */
     public static String narration(String text) {
         if (text == null) return null;
-        if (text.stripLeading().startsWith("{")) { // 구조화 출력 (ADR 0050): 지금까지 온 지문 칸
-            String s = ReplyStream.field(text, "narration");
-            return s == null || s.isBlank() ? null : s.replaceAll("\\R", " ").strip();
-        }
-        String[] rows = text.split("\\R");
-        if (rows.length > 1
-                && PARTIAL_LABEL.matcher(rows[rows.length - 1].strip()).matches())
-            text = text.substring(0, text.lastIndexOf(rows[rows.length - 1])); // 다음 칸 이름이 오는 중
-        java.util.regex.Matcher m = NARRATION.matcher(text);
-        if (!m.find()) return null;
-        String s = m.group(1).replaceAll("\\R", " ").strip();
-        return s.isEmpty() ? null : s;
-    }
-
-    /** 스트리밍 중인 답에서 지금까지의 대사. 숨긴 칸만 왔으면 null, 칸 이름 없이 쓰는 답이면 null(ReplyStream이 본다) */
-    static String partialSpoken(String raw) {
-        java.util.regex.Matcher m = Pattern.compile("(?m)^\\s*말\\s*[:：]\\s*").matcher(raw);
-        if (m.find()) {
-            String rest = raw.substring(m.end());
-            // 순서를 어겨 말 뒤에 다른 칸이 오면 거기서 끊고, 칸 이름이 오는 중인 마지막 줄("표", "지문")은 기다린다
-            java.util.regex.Matcher next =
-                    Pattern.compile("(?m)^\\s*(?:속|행동|표정|목소리|지문)\\s*[:：]").matcher(rest);
-            if (next.find()) rest = rest.substring(0, next.start());
-            String[] rows = rest.split("\\R", -1);
-            if (rows.length > 1
-                    && PARTIAL_LABEL.matcher(rows[rows.length - 1].strip()).matches())
-                rest = rest.substring(0, rest.length() - rows[rows.length - 1].length());
-            // '말:'까지만 온 때(대사 전)도 메이트 형식이다: null(형식 아님)을 주면 부르는 쪽이 일반 글로 보고
-            // 표정 · 지문 칸까지 통째로 흘린다 (2026-11-29 운영 QA). 빈 값 = 아직 대사 없음
-            return rest.replaceAll("\\R", " ").strip();
-        }
-        String first = raw.strip().split("\\R", 2)[0];
-        // 칸 이름이 다 오기 전("표", "지")도 기다린다: 다른 칸 첫 글자가 대사로 나가지 않게
-        return LABEL.matcher(first).matches() || PARTIAL_LABEL.matcher(first).matches() ? "" : null;
+        String s = text.stripLeading().startsWith("{")
+                ? ReplyStream.field(text, "narration")
+                : text.lines()
+                        .map(String::strip)
+                        .filter(r -> r.startsWith(NARRATION_ROW))
+                        .map(r -> r.substring(NARRATION_ROW.length()))
+                        .findFirst()
+                        .orElse(null);
+        return s == null || s.isBlank() ? null : s.replaceAll("\\R", " ").strip();
     }
 
     // 그날의 기분(MOODS, PRD 8 M-1~5 임시값)은 v5에서 뺐다 (ADR 0053): 이유 없는 기분을 매 턴 지시하던 줄
@@ -569,12 +482,12 @@ public final class MateScene {
     }
 
     /**
-     * 대사만: 모델이 그래도 쓴 지문(*웃으며*, (한숨))을 뗀다. 떼고 남는 게 없으면 원문.
+     * 대사만: 모델이 그래도 쓴 *지문*을 뗀다. 떼고 남는 게 없으면 원문. "(…)"는 떼지 않는다: 지문 칸이 따로 있는 구조화 출력 뒤엔
+     * 말 속 괄호가 지문일 확률이 낮아 "(진짜)" 같은 말이 지워졌다 (ADR 0054)
      */
     // ponytail: 스트리밍으로 이미 나간 글은 못 뗀다 (저장되는 글만 깨끗). 실제 키 테스트에서 지문이 나오면 스트림 필터를 붙인다
     public static String spoken(String reply) {
         String out = reply.replaceAll("\\*[^*\\n]{1,60}\\*", "")
-                .replaceAll("\\([^()\\n]{1,60}\\)", "")
                 .replaceAll("[ \\t]{2,}", " ")
                 .strip();
         return out.isEmpty() ? reply : out;

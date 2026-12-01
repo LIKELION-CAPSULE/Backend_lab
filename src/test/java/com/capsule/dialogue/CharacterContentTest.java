@@ -73,12 +73,19 @@ class CharacterContentTest {
 
     @Test
     void theLabVoiceTabReadsWithTheMatesTagsAndSaysWhatIsMissing() throws Exception {
-        // 실험실 음성 (ADR 0045): 메이트 답 원문의 말 · 목소리 줄을 그 메이트 태그로. 가짜 공급자라 비용 없음
-        mvc.perform(post("/internal/llm-lab/api/voice/speak")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {"provider": "fake", "characterId": 1,
-                                 "raw": "표정: 웃음\\n목소리: 피식, 퉁명\\n지문: 고개를 든다.\\n말: 왔어?"}"""))
+        // 실험실 음성 (ADR 0045): 메이트 답 원문(구조화 출력 JSON)의 말 · 목소리 칸을 그 메이트 태그로. 가짜 공급자라 비용 없음
+        mvc.perform(
+                        post("/internal/llm-lab/api/voice/speak")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(
+                                        com.capsule.dialogue.client.LlmJson.write(
+                                                java.util.Map.of(
+                                                        "provider",
+                                                        "fake",
+                                                        "characterId",
+                                                        1,
+                                                        "raw",
+                                                        "{\"expression\":\"웃음\",\"voice\":\"[curtly]\",\"sound\":\"[chuckles]\",\"line\":\"왔어?\",\"narration\":\"고개를 든다.\"}"))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.tags").value("[chuckles] [curtly]"))
                 .andExpect(jsonPath("$.sent").value("왔어?"))
@@ -269,7 +276,6 @@ class CharacterContentTest {
                 c.safety(),
                 c.expressions(),
                 c.expressionGuide(),
-                c.stageTones(),
                 c.lines(),
                 c.scores(),
                 c.habits(),

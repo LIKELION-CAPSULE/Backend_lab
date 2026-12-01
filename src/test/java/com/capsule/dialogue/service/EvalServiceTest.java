@@ -33,6 +33,7 @@ class EvalServiceTest {
     void idleTurnCallsReactionWriterAndStaysInHistoryAsCharacterLine() {
         LabService lab = mock(LabService.class);
         ReactionWriter reactions = mock(ReactionWriter.class);
+        CharacterContents contents = mock(CharacterContents.class);
         EvalService eval = new EvalService(
                 null,
                 null,
@@ -40,6 +41,7 @@ class EvalServiceTest {
                 null,
                 lab,
                 reactions,
+                contents,
                 null,
                 null,
                 null,
@@ -48,6 +50,9 @@ class EvalServiceTest {
                 null);
         LabConfig config = new LabConfig("민준", 3, null, null, null, null, null, null, List.of(), "EP01");
         LlmContext ctx = LlmContext.lab(LlmContext.EVAL, config);
+        // 16 첫마디가 대본 맨 앞에 (ADR 0054): 미리 쓴 GREETING 대사, 상황 줄은 반응표의 것 (mock이라 trigger 이름)
+        when(contents.next(eq(2L), eq("GREETING"), isNull(), eq(3), any(), eq("민준")))
+                .thenReturn(java.util.Optional.of(new ReactionLine("왔냐.", "삐짐")));
         when(reactions.generate(eq(CHAERIN), eq("IDLE"), isNull(), eq(3), eq("민준"), isNull(), any(), any(), eq(ctx)))
                 .thenReturn(new ReactionLine("뭐 해, 조용하네.", "SMILE", "고개를 든다."));
         when(reactions.generate(eq(CHAERIN), eq("AWAY"), eq(2), eq(3), eq("민준"), isNull(), any(), any(), eq(ctx)))
@@ -57,24 +62,32 @@ class EvalServiceTest {
 
         List<TranscriptTurn> transcript = eval.play(CHAERIN, config, List.of("@IDLE", "응 뭐", "@AWAY_2", "다시 왔어"), ctx);
 
-        assertThat(transcript).hasSize(4);
+        assertThat(transcript).hasSize(5);
+        assertThat(transcript.get(0).user()).isEqualTo(EvalService.GREETING);
         assertThat(transcript.get(0).isReaction()).isTrue();
-        assertThat(transcript.get(0).reply()).isEqualTo("뭐 해, 조용하네.");
-        assertThat(transcript.get(0).narration()).isEqualTo("고개를 든다.");
+        assertThat(transcript.get(0).reply()).isEqualTo("왔냐.");
+        assertThat(transcript.get(1).isReaction()).isTrue();
+        assertThat(transcript.get(1).reply()).isEqualTo("뭐 해, 조용하네.");
+        assertThat(transcript.get(1).narration()).isEqualTo("고개를 든다.");
         // 반응 실패는 그 턴만 남고 대본은 계속
-        assertThat(transcript.get(2).error()).startsWith("반응 실패");
-        assertThat(transcript.get(3).reply()).isEqualTo("아 그래?");
+        assertThat(transcript.get(3).error()).startsWith("반응 실패");
+        assertThat(transcript.get(4).reply()).isEqualTo("아 그래?");
 
-        // 다음 답장은 메이트가 방금 건 말을 CHARACTER 줄(표정 · 지문 포함)로 본다
+        // 다음 답장은 첫마디 · 메이트가 방금 건 말을 CHARACTER 줄(상황 · 표정 · 지문)로 본다
         ArgumentCaptor<ChatInput> in = ArgumentCaptor.forClass(ChatInput.class);
         verify(lab, org.mockito.Mockito.times(2)).chatTurn(in.capture(), eq(ctx));
         assertThat(in.getAllValues().getFirst().history())
-                .containsExactly(new ChatLine(
-                        ChatMessage.CHARACTER,
-                        "뭐 해, 조용하네.",
-                        "상황: IDLE\n표정: SMILE\n지문: 고개를 든다.")); // 상황 줄은 서비스처럼 (mock이라 trigger 이름)
-        assertThat(in.getAllValues().getLast().history()).hasSize(3); // 실패한 반응은 히스토리에 안 남음
+                .containsExactly(
+                        new ChatLine(ChatMessage.CHARACTER, "왔냐.", "상황: GREETING\n표정: 삐짐"),
+                        new ChatLine(ChatMessage.CHARACTER, "뭐 해, 조용하네.", "상황: IDLE\n표정: SMILE\n지문: 고개를 든다."));
+        assertThat(in.getAllValues().getLast().history()).hasSize(4); // 실패한 반응은 히스토리에 안 남음
         assertThat(EvalService.reactionLabel("@AWAY_2")).isEqualTo("자리 비움");
+        assertThat(EvalService.reactionLabel(EvalService.GREETING)).isEqualTo("연결 인사");
+
+        // 첫마디가 없는 캐릭터면 대본 그대로
+        when(contents.next(eq(2L), eq("GREETING"), isNull(), eq(3), any(), eq("민준")))
+                .thenReturn(java.util.Optional.empty());
+        assertThat(eval.play(CHAERIN, config, List.of("응 뭐"), ctx)).hasSize(1);
     }
 
     @Test

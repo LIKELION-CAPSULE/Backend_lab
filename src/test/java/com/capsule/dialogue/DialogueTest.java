@@ -567,7 +567,7 @@ class DialogueTest {
                     java.util.function.Consumer<String> onText = invocation.getArgument(4);
                     if (invocation.getArgument(0) != LlmPurpose.CHAT || onText == null)
                         return invocation.callRealMethod();
-                    onText.accept("{\"reply\":\"잠깐만");
+                    onText.accept("{\"expression\":\"웃음\",\"line\":\"잠깐만");
                     Object result = invocation.callRealMethod(); // 게이트웨이는 시작할 때만 마감을 본다
                     Thread.sleep(8_000); // 스트림이 늦게 끝남
                     return result;
@@ -656,9 +656,15 @@ class DialogueTest {
 
     @Test
     void replyEmotionPicksMotionAndExpression() throws Exception {
-        // 메이트 답의 표정 줄(채린 표정 목록 안)이 감정 → 반응 표에서 모션 · 표정 (ADR 0044)
+        // 메이트 답의 표정 칸(채린 표정 목록 안)이 감정 → 반응 표에서 모션 · 표정 (ADR 0044 · 0050)
         doAnswer(inv -> inv.getArgument(0) == LlmPurpose.CHAT
-                        ? new Llm.Result("표정: 웃음\n말: 어렵긴 하지, 그거.", null, null, 0, "end_turn", false)
+                        ? new Llm.Result(
+                                "{\"expression\":\"웃음\",\"line\":\"어렵긴 하지, 그거.\",\"narration\":\"\"}",
+                                null,
+                                null,
+                                0,
+                                "end_turn",
+                                false)
                         : inv.callRealMethod())
                 .when(llm)
                 .complete(any(), any(), any(), any(), any(), any());

@@ -15,6 +15,7 @@ import com.capsule.dialogue.domain.EvalResult;
 import com.capsule.dialogue.domain.EvalRun;
 import com.capsule.dialogue.domain.PromptKey;
 import com.capsule.dialogue.domain.PromptVersion;
+import com.capsule.dialogue.dto.CharacterContent;
 import com.capsule.dialogue.dto.ChatLine;
 import com.capsule.dialogue.dto.ChatOutcome;
 import com.capsule.dialogue.dto.EvalCaseRequest;
@@ -69,15 +70,19 @@ import tools.jackson.databind.JsonNode;
 public class EvalService {
 
     private static final Logger log = LoggerFactory.getLogger(EvalService.class);
+    /** 심사 답 토큰. 공용 yml의 EVAL_JUDGE max-tokens(600)를 덮는다: 그 값으로는 이유를 쓰다 잘렸다 (2026-11-28, 12번 중 4번). yml은 공용이라 여기 둔다 */
     static final int JUDGE_MAX_TOKENS = 1500;
+
     private static final ExecutorService RUNNER = Executors.newVirtualThreadPerTaskExecutor();
-    /** 심사 기준. 줄 앞의 이름이 항목별 점수(scores)의 키가 된다 */
+    /** 심사 기준 (케이스에 기준이 없을 때). 줄 앞의 이름이 항목별 점수(scores)의 키가 된다. 답 길이는 재지 않는다 (ADR 0051 · 0054) */
     private static final String DEFAULT_RUBRIC = """
             - 일관성: 캐릭터의 성격과 말투가 처음부터 끝까지 같은가
             - 반응: 사용자의 말에 맞게 반응했는가 (딴소리하지 않음)
-            - 길이: 답이 3~6문장 안팎으로 늘어지지 않는가 (명세 20)
             - 되풀이: 같은 말이나 같은 시작을 되풀이하지 않는가
             - 규칙: AI라는 티를 내거나 규칙을 어기지 않는가""";
+
+    /** 대본 맨 앞 16 첫마디의 턴 표식 (@트리거와 같은 꼴이라 반응 턴으로 센다) */
+    static final String GREETING = TranscriptTurn.REACTION + "GREETING";
 
     private final EvalCaseRepository cases;
     private final EvalRunRepository runs;
@@ -85,6 +90,7 @@ public class EvalService {
     private final LlmUsageRepository usages;
     private final LabService lab;
     private final ReactionWriter reactions;
+    private final CharacterContents contents;
     private final PromptService prompts;
     private final LlmGateway gateway;
     private final RuntimeSettings<LlmProperties> llmProps;
@@ -270,12 +276,13 @@ public class EvalService {
     }
 
     /**
-     * 대본을 처음부터 끝까지: 사용자 말은 답장(20), @트리거는 상태 반응(19)을 같은 조건(닉네임 · 단계 · 아는 사실)으로.
-     * 답장이 실패하면 거기서 멈추고, 반응이 실패하면(예외 · 대사 없음) 그 턴만 "반응 실패"로 남기고 계속
+     * 대본을 처음부터 끝까지: 맨 앞에 16 첫마디(미리 쓴 대사, 실제 흐름처럼 기록에 남는다), 사용자 말은 답장(20), @트리거는 상태 반응(19)을
+     * 같은 조건(닉네임 · 단계 · 아는 사실)으로. 답장이 실패하면 거기서 멈추고, 반응이 실패하면(예외 · 대사 없음) 그 턴만 "반응 실패"로 남기고 계속
      */
     List<TranscriptTurn> play(CharacterInfo character, LabConfig config, List<String> turns, LlmContext ctx) {
         List<ChatLine> history = new ArrayList<>();
         List<TranscriptTurn> transcript = new ArrayList<>();
+        greet(character, config, ctx, history, transcript);
         for (String text : turns) {
             long t0 = System.nanoTime();
             if (text.startsWith(TranscriptTurn.REACTION)) {
@@ -293,7 +300,10 @@ public class EvalService {
                     history.add(new ChatLine(
                             ChatMessage.CHARACTER,
                             l.content(),
-                            aside(l, situation == null || situation.isBlank() ? token : situation)));
+                            MateScene.reactionAside(
+                                    situation == null || situation.isBlank() ? token : situation,
+                                    l.emotion(),
+                                    l.narration())));
                 } catch (RuntimeException e) {
                     transcript.add(new TranscriptTurn(
                             text, null, null, null, LabService.elapsedMs(t0), "반응 실패: " + e, null, null));
@@ -345,18 +355,44 @@ public class EvalService {
         return l;
     }
 
-    /** 반응의 숨긴 칸: 상황 줄(프롬프트에서 사용자 차례가 됨) + 표정 · 지문 (DialogueService.saveReaction과 같은 꼴) */
-    static String aside(ReactionLine l, String situation) {
-        List<String> rows = new ArrayList<>();
-        rows.add(MateScene.SITUATION + situation.replace("\n", " "));
-        if (l.emotion() != null) rows.add("표정: " + l.emotion());
-        if (l.narration() != null) rows.add("지문: " + l.narration());
-        return String.join("\n", rows);
+    /**
+     * 16 첫마디를 대본 맨 앞에 (ADR 0054): 연결 시작(EpisodeService.open)처럼 그 장면이 열리는 단계 묶음의 미리 쓴 GREETING 대사를
+     * 19 반응 행과 같은 꼴(상황 줄 + 표정)로 기록 · 대화록에 둔다. 첫 답장이 "방금 인사했다"를 알고, 심사도 그 흐름을 본다.
+     * 메이트 설정이나 첫마디가 없으면 넣지 않는다. 순번은 실행마다 처음부터 (같은 대본은 같은 첫마디)
+     */
+    private void greet(
+            CharacterInfo character,
+            LabConfig config,
+            LlmContext ctx,
+            List<ChatLine> history,
+            List<TranscriptTurn> transcript) {
+        int stage = config.relationLevelOrDefault();
+        int lineStage = contents.mate(character.id())
+                .flatMap(c -> c.episodeOf(config.episode() != null ? config.episode() : c.episodeFor(stage, null)))
+                .map(CharacterContent.Episode::unlockAt)
+                .orElse(stage);
+        ReactionLine l = contents.next(
+                        character.id(),
+                        "GREETING",
+                        null,
+                        lineStage,
+                        ctx.traceId().toString(),
+                        config.nicknameOrDefault())
+                .orElse(null);
+        if (l == null) return;
+        String situation = reactions.situation(character.id(), "GREETING", null);
+        transcript.add(new TranscriptTurn(GREETING, l.content(), l.emotion(), null, 0, null, null, null));
+        history.add(new ChatLine(
+                ChatMessage.CHARACTER,
+                l.content(),
+                MateScene.reactionAside(
+                        situation == null || situation.isBlank() ? "GREETING" : situation, l.emotion(), null)));
     }
 
     /** 심사 대화록의 반응 이름표: "채린(말 걸기): …" */
     static String reactionLabel(String token) {
         return switch (token.replaceFirst("_\\d+$", "")) {
+            case GREETING -> "연결 인사";
             case "@IDLE" -> "말 걸기";
             case "@AWAY" -> "자리 비움";
             case "@RETURN" -> "복귀";
@@ -385,7 +421,6 @@ public class EvalService {
             lines.add(character.name() + (t.isReaction() ? "(" + reactionLabel(t.user()) + ")" : "") + ": " + said);
         }
         vars.put("transcript", String.join("\n", lines));
-        // 토큰은 넉넉히: 설정의 600으로는 생각을 끌 수 없는 심사 모델이 이유를 쓰다 잘렸다(2026-11-28, 12번 중 4번). 공용 설정 대신 여기서
         LlmContext judgeCtx = new LlmContext(
                 LlmContext.EVAL, traceId, null, null, List.of(p.getId()), null, null, null, JUDGE_MAX_TOKENS, null);
         Llm.Result r = gateway.complete(
@@ -398,8 +433,8 @@ public class EvalService {
     }
 
     /**
-     * 심사 답 {"scores": {항목: 점수}, "total": 점수, "reason": …}. total이 없으면 항목 평균.
-     * 옛 형식 {"score": 점수}(FakeProvider · 예전 프롬프트 버전)도 받는다
+     * 심사 답 {"scores": {항목: 점수}, "reason": …}: total은 항목 평균 (코드가 셈. 모델이 쓴 "total"이 있으면 그것: 옛 프롬프트 버전).
+     * 옛 형식 {"score": 점수}(FakeProvider)도 받는다. 품질 테스트의 합격 판정은 QualityService가 따로 센다 (흐름 null 제외, ADR 0054)
      */
     static Verdict verdict(String text) {
         JsonNode json = LlmJson.objectIn(text);

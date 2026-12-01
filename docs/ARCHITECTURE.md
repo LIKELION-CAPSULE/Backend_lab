@@ -198,8 +198,7 @@ flowchart LR
 | `MessageFeedbackService` | 40 답장 평가 · 41 신고(신고한 답장은 가림) |
 | `SafetyGuard` | 안전: 판정(`SafetyChecker`) · 위반 기록(`safety_strikes`) · 대화 정지(24시간 안 3번 → 24시간, J-17 임시) · 거절 대사 |
 | `SafetyChecker` / `PassingSafetyChecker` | 사용자 말 안전 판정 자리. 기본 구현은 아무것도 잡지 않는다 (J-17, 탐지 기준 확정 전) |
-| `ChatPipeline` | 답장 만드는 방법 인터페이스. 구현은 `SceneChatPipeline` 하나 (`SIMPLE`은 2026-11-30에 지움, ADR 0051) |
-| `SceneChatPipeline` | DB 캐릭터 설정(에피소드가 있는 메이트)으로 고정 블록(시스템, 캐시) + 이번 사용자 말 앞의 상황 카드를 만들어 LLM 한 번. 지난 대화에도 캐시 지점(ADR 0047). 에피소드 설정이 없는 캐릭터는 예외 → 서비스가 LLM 없이 대체 대사 |
+| `SceneChatPipeline` | 답장 파이프라인 (하나. `ChatPipeline` 인터페이스 · `SIMPLE`은 지움, ADR 0051 · 0054). DB 캐릭터 설정(에피소드가 있는 메이트)으로 고정 블록(시스템, 캐시) + 이번 사용자 말 앞의 상황 카드를 만들어 LLM 한 번. 지난 대화에도 캐시 지점(ADR 0047). 에피소드 설정이 없는 캐릭터는 예외 → 서비스가 LLM 없이 대체 대사 |
 | `MateScene` | 메이트 답장 프롬프트 조립(고정 블록 변수 · 상황 카드 · 할 말 없을 때의 장면 소재), 답 스키마(`schema`: 구조화 출력, 표정 · 말투 · 소리는 enum, ADR 0050)와 답 나누기(`reply`: JSON 칸, 못 하는 공급자면 옛 세 줄). LLM을 부르지 않는 순수 함수 |
 | `EpisodeService` | 에피소드 목록 · 고르기(50 · 51). `open`: 16 연결 시작 · 17 이어하기 때 장면을 연결에 고정하고 그 장면의 배경 · 의상 code를 돌려줌(`ConnectionOpeningAdapter`, ADR 0041). `forConnection`: 이 연결의 장면. 50 항목마다 `background` · `outfit` · `place` · `summary` · `sampleLine` · `unlockedAt`(`RelationQuery.stageReachedAt`). 테이블 `mate_episode_choices`(51 고른 장면) · `mate_connection_episodes`(연결 장면) |
 | `MemoryKeeper` | 매 턴 뒤 기억 정리: 무시·추가·고치기·지우기 결정 + 한 줄 쓰기, 20개 넘으면 하나 버림 |
@@ -278,7 +277,7 @@ flowchart LR
 옛 프롬프트 `chat.system` · `chat.context`(설정 없는 캐릭터의 답장), `reaction.system`(설정 없는 캐릭터의 반응), `closing.system`(LLM 완료 대사)은 2026-11-30에 지웠다 (ADR 0051). DB `prompt_versions`에 남은 그 키의 행은 읽지 않는다.
 
 `characters/<code>/profile.yml`(채린 · 서도현)의 키: `version`, `characterName`, `speaker`, `safety`, `expressions`, `expressionGuide`(표정마다 언제 쓰는지), `bible`, `episodes`(에피소드마다 `code` · `title` · `unlockStage` · `prompt` · `tone` · `lore` · `topics`(할 말 없을 때 꺼내는 소재, ADR 0042) · `background` · `outfit`(장면의 배경 · 의상 code, ADR 0041) · `place` · `summary` · `sampleLine`(50 화면 문구)), `quality`(품질 테스트 대본. `turns`의 `@IDLE` · `@AWAY` · `@RETURN`은 19 반응 턴), `rules`(늘 켜 두는 것 + 그 상황에서 하는 식: AI 질문 · 만남 · 고백 · 알려 달라는 말), `stageTones`(서도현만), `lore`(설정 카드만), `lines`(단계마다 첫마디 · 마무리 3줄). 말투 · 대화 예시 · 말버릇(`habits`) 칸은 없다(ADR 0042 · 0047). 칸 설명은 `characters/chaerin/profile.yml` 머리 주석.
-문구를 git에서 고치면 앱 시작 때 파일 본문 해시(`content_hash`)가 달라 다시 들어간다(`version`은 내력 메모, ADR 0047). 실험실 저장은 해시를 비우고 `lab_edited_at`을 찍는다: 실험실이 켜진 서버에서만 파일로 안 덮는다. `stageTones`는 에피소드에 `tone`이 없을 때만 쓴다. `scores` 칸은 두 메이트 파일 모두 없고 점수를 매기는 코드도 없다(ADR 0051).
+문구를 git에서 고치면 앱 시작 때 파일 본문 해시(`content_hash`)가 달라 다시 들어간다(`version`은 내력 메모, ADR 0047). 실험실 저장은 해시를 비우고 `lab_edited_at`을 찍는다: 실험실이 켜진 서버에서만 파일로 안 덮는다. 말투는 에피소드의 `tone`뿐이다(친밀도 단계별 `stageTones`는 지움, ADR 0054). `scores` 칸은 두 메이트 파일 모두 없고 점수를 매기는 코드도 없다(ADR 0051).
 
 ---
 
