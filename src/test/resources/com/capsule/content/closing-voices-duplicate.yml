@@ -1,0 +1,4 @@
+# ClosingVoiceQueryTest: 같은 문장 두 번 → 시작 실패
+채린:
+  - { text: "내일도 늦으면 딸기우유 쏘는 거다. …조심히 가.", audio: voice/closing/chaerin/01.mp3 }
+  - { text: "내일도 늦으면 딸기우유 쏘는 거다. …조심히 가.", audio: voice/closing/chaerin/02.mp3 }

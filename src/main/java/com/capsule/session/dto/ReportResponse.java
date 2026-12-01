@@ -18,6 +18,8 @@ public record ReportResponse(
         MateRef mate,
         IntimacyView relation,
         String closingLine,
+        /** closingLine을 미리 녹음한 음성 URL, 없으면 null (api.md 22 '한마디 음성', 2026-12-01) */
+        String closingLineAudioUrl,
         ReferralRewardView referralReward,
         boolean betaFeedbackAvailable) {
 

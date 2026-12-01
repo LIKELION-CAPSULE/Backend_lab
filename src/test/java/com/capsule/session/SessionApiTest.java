@@ -22,6 +22,7 @@ import com.capsule.TestcontainersConfiguration;
 import com.capsule.content.api.AvatarQuery;
 import com.capsule.content.api.BackgroundQuery;
 import com.capsule.content.api.CharacterQuery;
+import com.capsule.content.api.ClosingVoiceQuery;
 import com.capsule.content.api.ContentTypes.AvatarInfo;
 import com.capsule.content.api.ContentTypes.BackgroundInfo;
 import com.capsule.content.api.ContentTypes.CharacterInfo;
@@ -180,6 +181,11 @@ class SessionApiTest {
     @MockitoBean // 장면 · 에피소드 배경은 dialogue (DialogueTest). 여기서는 받은 배경으로 시작하는지만
     ConnectionOpeningHandler openingHandler;
 
+    @MockitoBean // 표 읽기 · 문장 맞추기는 content ClosingVoiceQueryTest. 여기서는 응답에 실리는지만
+    ClosingVoiceQuery closingVoiceQuery;
+
+    static final String CLOSING_AUDIO = "https://cdn.capsule.invalid/voice/closing/chaerin/01.mp3";
+
     long userId;
 
     @BeforeEach
@@ -204,6 +210,8 @@ class SessionApiTest {
             return DRAFT;
         });
         given(closingHandler.close(any(), any())).willReturn(CLOSING_LINE);
+        // 한마디 음성 표 (api.md 22 '한마디 음성'): 채린의 이 문장만 녹음이 있다고 둔다
+        given(closingVoiceQuery.audioUrl(1L, CLOSING_LINE)).willReturn(Optional.of(CLOSING_AUDIO));
         given(reactionQuery.pick(anyLong(), anyString(), any())).willReturn(Reaction.NONE);
         given(backgroundQuery.current(anyLong(), any())).willCallRealMethod();
     }
@@ -707,6 +715,7 @@ class SessionApiTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.endType").value("CANCELLED"))
                 .andExpect(jsonPath("$.data.closingLine").value(nullValue()))
+                .andExpect(jsonPath("$.data.closingLineAudioUrl").value(nullValue())) // 한마디가 없으면 음성도 없음
                 .andExpect(jsonPath("$.data.referralReward").value(nullValue()));
         // 23으로 다시 조회해도 같은 모양
         mvc.perform(get("/api/connections/{id}", id).with(login(userId)))
@@ -912,6 +921,7 @@ class SessionApiTest {
                         jsonPath("$.data.relation.unlocked[0].expressionName").value("shy"))
                 .andExpect(jsonPath("$.data.relation.pointsAfter").doesNotExist())
                 .andExpect(jsonPath("$.data.closingLine").value(CLOSING_LINE))
+                .andExpect(jsonPath("$.data.closingLineAudioUrl").value(CLOSING_AUDIO)) // 22 · 23 같은 값
                 .andExpect(jsonPath("$.data.betaFeedbackAvailable").value(true)) // 오늘 평가 전
                 .andExpect(jsonPath("$.data.referralReward").value(org.hamcrest.Matchers.nullValue()));
     }
