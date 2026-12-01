@@ -69,6 +69,18 @@ class VoiceStreamTest {
                 List.of(new ChatOutcome.Line("웃음", "알지."), new ChatOutcome.Line("삐짐", "그리핀도르 그 녀석!")));
         v.await(Duration.ofSeconds(5));
         assertThat(sent).extracting(c -> c.expression().name()).containsExactly("웃음", "삐짐");
+
+        // 마침표 없는 문장도 제 조각 · 제 표정 (문장 사이를 줄바꿈으로 자른다)
+        sent.clear();
+        EchoTts tts = new EchoTts();
+        VoiceStream u = new VoiceStream(tts, "coral", 1.0, null, 6, sent::add)
+                .faces(e -> new ExpressionRef(e, e + ".exp3.json"));
+        List<ChatOutcome.Line> lines = List.of(new ChatOutcome.Line("웃음", "그래"), new ChatOutcome.Line("삐짐", "진짜 그랬어?"));
+        u.onText("그래 진짜", null, List.of(lines.get(0), new ChatOutcome.Line("삐짐", "진짜")));
+        u.finish("그래 진짜 그랬어?", lines);
+        u.await(Duration.ofSeconds(5));
+        assertThat(tts.asked).extracting(TtsClient.Speech::text).containsExactly("그래", "진짜 그랬어?");
+        assertThat(sent).extracting(c -> c.expression().name()).containsExactly("웃음", "삐짐");
     }
 
     @Test

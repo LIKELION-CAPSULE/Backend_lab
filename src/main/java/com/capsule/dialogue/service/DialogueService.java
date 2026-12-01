@@ -766,11 +766,15 @@ public class DialogueService {
             long characterId, Optional<ChatOutcome> outcome, String reply, Reaction first) {
         if (outcome.isEmpty()) return List.of(new MessageResponse.Line(reply, null, null));
         List<ChatOutcome.Line> lines = outcome.get().lines();
+        // 한 답 안에서 같은 감정은 같은 표정 파일로 (반응 표가 감정마다 여러 행이면 고르기가 무작위라)
+        Map<String, ExpressionRef> faces = new java.util.HashMap<>();
+        if (!lines.isEmpty() && lines.get(0).emotion() != null)
+            faces.put(lines.get(0).emotion(), first.expression());
         List<MessageResponse.Line> out = new ArrayList<>();
-        for (int i = 0; i < lines.size(); i++) {
-            String emotion = lines.get(i).emotion();
-            ExpressionRef face = i == 0 ? first.expression() : faceOf(characterId, emotion);
-            out.add(new MessageResponse.Line(lines.get(i).content(), emotion, face));
+        for (ChatOutcome.Line l : lines) {
+            ExpressionRef face =
+                    l.emotion() == null ? null : faces.computeIfAbsent(l.emotion(), e -> faceOf(characterId, e));
+            out.add(new MessageResponse.Line(l.content(), l.emotion(), face));
         }
         return out;
     }

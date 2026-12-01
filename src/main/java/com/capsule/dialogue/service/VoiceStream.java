@@ -130,7 +130,15 @@ public class VoiceStream {
             tagsPicked = true;
         }
         this.lines = lines;
-        onText(soFar);
+        onText(lines.isEmpty() ? soFar : spokenText(lines));
+    }
+
+    /**
+     * 음성으로 자를 글: 문장 사이를 줄바꿈으로 (줄바꿈은 조각 끝이라 마침표 없는 문장도 제 조각 = 제 표정을 갖는다).
+     * 화면 글(공백으로 이음)과 구분자 길이가 같아 ReplyStream.faceAt 자리 계산은 그대로
+     */
+    private static String spokenText(List<ChatOutcome.Line> lines) {
+        return String.join("\n", lines.stream().map(ChatOutcome.Line::content).toList());
     }
 
     /** 최종 답장(done.content): 남은 글을 넘긴다. 대체 대사 · 거절 대사처럼 reply 없이 온 글도 여기서 전부 */
@@ -141,7 +149,8 @@ public class VoiceStream {
     /** @param lines 최종 문장들 (done.lines): 이어 붙이면 finalText */
     public synchronized void finish(String finalText, List<ChatOutcome.Line> lines) {
         this.lines = lines;
-        for (String piece : segmenter.flush(finalText)) enqueue(piece, finalText);
+        String text = lines.isEmpty() ? finalText : spokenText(lines);
+        for (String piece : segmenter.flush(text)) enqueue(piece, text);
     }
 
     /**
@@ -202,18 +211,25 @@ public class VoiceStream {
         String t = ((firstPiece ? picked.sound() : "") + " " + picked.delivery()).strip();
         firstPiece = false;
         String pieceTags = t.isEmpty() ? null : t;
-        ExpressionRef face = emotion == null ? null : faceOf.apply(emotion);
+        String face = emotion;
         tail = tail.thenRunAsync(() -> speak(spoken, round, pieceTags, face), THREADS);
     }
 
-    /** @param spoken 읽기용으로 다듬은 조각 */
-    private void speak(String spoken, int round, String pieceTags, ExpressionRef face) {
+    /** @param spoken 읽기용으로 다듬은 조각 @param emotion 그 문장의 표정 이름 (파일은 여기서 찾는다: 잠금 · LLM 스레드 밖) */
+    private void speak(String spoken, int round, String pieceTags, String emotion) {
         synchronized (sendLock) {
             if (closed) return; // 남은 조각은 TTS를 부르지 않는다 (비용)
             if (round != generation) return; // 대체 대사로 바뀌기 전에 줄 서 있던 원래 답 조각은 버린다
         }
+        ExpressionRef face = null;
         try {
-            tts.speak(new Speech(spoken, voice, speed, instructions, model, pieceTags), bytes -> send(bytes, face));
+            if (emotion != null) face = faceOf.apply(emotion);
+        } catch (RuntimeException e) {
+            log.warn("음성 조각 표정 찾기 실패 ({}): {}", emotion, e.toString()); // 표정 없이 음성은 보낸다
+        }
+        ExpressionRef shown = face;
+        try {
+            tts.speak(new Speech(spoken, voice, speed, instructions, model, pieceTags), bytes -> send(bytes, shown));
         } catch (RuntimeException e) {
             synchronized (sendLock) {
                 failed = true;

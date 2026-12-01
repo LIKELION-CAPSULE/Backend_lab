@@ -27,8 +27,9 @@ class ReplyStreamTest {
     @Test
     void escapesAreDecodedAndAHalfEscapeWaits() {
         assertThat(ReplyStream.partial("{\"line\":\"그 이름 \\\"볼드모트\\\"는")).isEqualTo("그 이름 \"볼드모트\"는");
-        assertThat(ReplyStream.partial("{\"line\":\"줄\\n바꿈")).isEqualTo("줄\n바꿈");
-        assertThat(ReplyStream.partial("{\"line\":\"끝에 \\")).isEqualTo("끝에 ");
+        // 줄바꿈 · 앞뒤 공백은 최종 답과 같은 정리 (다르면 음성 조각 자리가 어긋난다)
+        assertThat(ReplyStream.partial("{\"line\":\"줄\\n바꿈")).isEqualTo("줄 바꿈");
+        assertThat(ReplyStream.partial("{\"line\":\"끝에 \\")).isEqualTo("끝에");
         assertThat(ReplyStream.partial("{\"line\":\"\\uAC00\\uAC")).isEqualTo("가");
     }
 
@@ -77,5 +78,19 @@ class ReplyStreamTest {
         assertThat(done.line()).isEqualTo("왔냐. 늦었잖아.");
         assertThat(done.emotion()).isEqualTo("웃음");
         assertThat(done.aside()).isEqualTo("표정: 웃음");
+
+        // "…"뿐인 첫 문장은 빠지고 다음 문장 첫머리 "…"도 뗀다 (v7): 스트리밍과 최종 답이 같은 글
+        String dots = "{\"lines\":[{\"expression\":\"웃음\",\"line\":\"…\"},{\"expression\":\"삐짐\",\"line\":\"…그래.\"}],"
+                + "\"narration\":\"\"}";
+        assertThat(ReplyStream.partial(dots)).isEqualTo("그래.");
+        assertThat(MateScene.parse(dots).sentences()).containsExactly(new ChatOutcome.Line("삐짐", "그래."));
+        // 답 전체가 "…"이면 그대로 (말이 없는 답과 구분)
+        assertThat(MateScene.parse("{\"lines\":[{\"expression\":\"웃음\",\"line\":\"…\"}],\"narration\":\"\"}")
+                        .line())
+                .isEqualTo("…");
+        // *지문*뿐인 문장은 빼고, 섞인 지문은 문장마다 뗀다
+        assertThat(MateScene.spokenLines(
+                        List.of(new ChatOutcome.Line("웃음", "*웃음*"), new ChatOutcome.Line("삐짐", "*한숨* 몰라."))))
+                .containsExactly(new ChatOutcome.Line("삐짐", "몰라."));
     }
 }

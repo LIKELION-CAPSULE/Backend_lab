@@ -180,17 +180,46 @@ public final class MateScene {
 
     /** 답의 문장들: 문장마다 표정 · 말. 옛 한 칸(expression · line)이면 한 문장. 빈 문장은 뺀다 */
     static List<ChatOutcome.Line> sentences(JsonNode j) {
-        List<ChatOutcome.Line> out = new ArrayList<>();
+        List<String> faces = new ArrayList<>();
+        List<String> texts = new ArrayList<>();
         Iterable<JsonNode> items = j.has("lines") ? j.path("lines") : List.of(j);
         for (JsonNode s : items) {
+            faces.add(LlmJson.str(s.path("expression")));
             String text = LlmJson.str(s.path("line"));
-            if (text == null) continue;
-            text = text.replaceAll("\\s*\\R\\s*", " ").strip(); // 줄바꿈은 공백으로 (스트리밍 중 지문과 같은 규칙)
-            // 첫머리 "…"는 뗀다 (ADR 0054 v7). "…"만 있는 답은 그대로
-            if (out.isEmpty() && !unlead(text).isBlank()) text = unlead(text);
-            if (!text.isBlank()) out.add(new ChatOutcome.Line(blankToNull(LlmJson.str(s.path("expression"))), text));
+            texts.add(text == null ? "" : text);
+        }
+        List<ChatOutcome.Line> out = sentences(faces, texts);
+        if (!out.isEmpty()) return out;
+        // "…"뿐인 답은 그대로 (v7): 말이 아예 없는 답과 구분해 대체 대사로 가지 않게
+        String all = String.join(" ", texts).replaceAll("\\s+", " ").strip();
+        return all.isEmpty() ? out : List.of(new ChatOutcome.Line(blankToNull(faces.get(0)), all));
+    }
+
+    /**
+     * 문장 정리 (최종 답 · 스트리밍이 같은 규칙: 다르면 음성 조각 자리가 어긋난다). 줄바꿈은 공백으로, 첫 문장 첫머리 "…"는 뗀다(v7),
+     * 비는 문장은 뺀다. 표정은 같은 순번의 것 (strict 스키마라 칸 순서가 지켜진다)
+     */
+    static List<ChatOutcome.Line> sentences(List<String> faces, List<String> texts) {
+        List<ChatOutcome.Line> out = new ArrayList<>();
+        for (int i = 0; i < texts.size(); i++) {
+            String text = texts.get(i).replaceAll("\\s*\\R\\s*", " ").strip();
+            if (out.isEmpty()) text = unlead(text).strip();
+            if (text.isEmpty()) continue;
+            String face = i < faces.size() ? blankToNull(faces.get(i)) : null;
+            out.add(new ChatOutcome.Line(face, text));
         }
         return out;
+    }
+
+    /**
+     * 말에 섞인 *…* 지문을 문장마다 뗀다. 지문뿐인 문장은 빼고, 다 빠지면 원래 문장들 그대로 (spoken과 같은 규칙)
+     */
+    public static List<ChatOutcome.Line> spokenLines(List<ChatOutcome.Line> lines) {
+        List<ChatOutcome.Line> kept = lines.stream()
+                .map(l -> new ChatOutcome.Line(l.emotion(), unstarred(l.content())))
+                .filter(l -> !l.content().isEmpty())
+                .toList();
+        return kept.isEmpty() ? lines : kept;
     }
 
     static Reply fromJson(JsonNode j) {
@@ -554,9 +583,13 @@ public final class MateScene {
 
     // ponytail: 스트리밍으로 이미 나간 글은 못 뗀다 (저장되는 글만 깨끗). 실제 키 테스트에서 지문이 나오면 스트림 필터를 붙인다
     public static String spoken(String reply) {
-        String out = reply.replaceAll("\\*[^*\\n]{1,60}\\*", "")
+        String out = unstarred(reply);
+        return out.isEmpty() ? reply : out;
+    }
+
+    private static String unstarred(String s) {
+        return s.replaceAll("\\*[^*\\n]{1,60}\\*", "")
                 .replaceAll("[ \\t]{2,}", " ")
                 .strip();
-        return out.isEmpty() ? reply : out;
     }
 }

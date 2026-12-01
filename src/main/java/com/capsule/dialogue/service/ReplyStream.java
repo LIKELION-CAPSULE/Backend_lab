@@ -32,18 +32,10 @@ public final class ReplyStream {
         }
         List<String> texts = fields(t, "line");
         if (texts.isEmpty()) return null;
-        List<String> faces = fields(t, "expression");
-        List<ChatOutcome.Line> out = new ArrayList<>();
-        for (int i = 0; i < texts.size(); i++) {
-            String text = out.isEmpty() ? MateScene.unlead(texts.get(i)) : texts.get(i);
-            if (text.isBlank()) continue;
-            String face = i < faces.size() && !faces.get(i).isBlank() ? faces.get(i) : null;
-            out.add(new ChatOutcome.Line(face, text));
-        }
-        return out;
+        return MateScene.sentences(fields(t, "expression"), texts); // 최종 답(MateScene.reply)과 같은 정리
     }
 
-    /** 지금까지의 글에서 offset 자리가 속한 문장의 표정 (lines를 공백 하나로 이어 붙인 글 기준). 없으면 null */
+    /** 지금까지의 글에서 offset 자리가 속한 문장의 표정 (lines를 한 글자 구분자로 이어 붙인 글 기준). 없으면 null */
     public static String faceAt(List<ChatOutcome.Line> lines, int offset) {
         int end = 0;
         for (ChatOutcome.Line l : lines) {
