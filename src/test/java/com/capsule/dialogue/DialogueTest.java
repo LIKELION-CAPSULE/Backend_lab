@@ -611,6 +611,36 @@ class DialogueTest {
         assertThat(body).contains(FAKE_TAIL + "\"").contains("\"fallback\":false");
     }
 
+    @Test
+    void streamWaitsForBWhenAIsDroppedInsteadOfFallingBack() throws Exception {
+        // a가 존댓말(탈락)이면 화면에 안 보내고 b를 기다린다. 그 사이 7초 마감이 지나도 대체 대사로 바꾸지 않는다
+        // (12/1 배포 직후: 벌점으로도 붙잡아 화면이 빈 채 마감에 걸려 거의 매 턴 "잠깐 놓쳤어"가 나갔다)
+        String a =
+                "{\"a\":{\"expression\":\"웃음\",\"line\":\"네, 알겠습니다.\",\"narration\":\"\"},\"b\":{\"expression\":\"웃음\",";
+        String full = a + "\"line\":\"알았어.\",\"narration\":\"\"}}";
+        doAnswer(invocation -> {
+                    java.util.function.Consumer<String> onText = invocation.getArgument(4);
+                    if (invocation.getArgument(0) != LlmPurpose.CHAT || onText == null)
+                        return invocation.callRealMethod();
+                    onText.accept(a);
+                    Thread.sleep(8_000);
+                    onText.accept(full);
+                    return new Llm.Result(full, null, 0L, 0, "end_turn", false);
+                })
+                .when(llm)
+                .complete(any(), any(), any(), any(), any(), any());
+        UUID requestId = UUID.randomUUID();
+        when(relationCommands.applyChatScore(eq(userId), eq(CHARACTER_ID), eq(sessionId), eq(requestId), any()))
+                .thenReturn(change(0, 80));
+
+        String body = streamed(requestId, "이거 어려워", MediaType.TEXT_EVENT_STREAM);
+        assertThat(body)
+                .doesNotContain("event:reply") // a는 화면에 안 나갔다
+                .doesNotContain("알겠습니다")
+                .contains("\"content\":\"알았어.\"")
+                .contains("\"fallback\":false");
+    }
+
     /** 28을 불러 스트림이 끝날 때까지 받은 본문 */
     private String streamed(UUID requestId, String content, MediaType accept) throws Exception {
         MvcResult started = mvc.perform(post("/api/connections/{sessionId}/messages/stream", sessionId)

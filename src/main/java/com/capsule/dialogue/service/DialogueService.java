@@ -804,7 +804,9 @@ public class DialogueService {
         AtomicInteger state = new AtomicInteger();
         Partial[] last = {null};
         // 후보 둘 (v10, ADR 0057): a가 다 오기 전엔 화면 · 음성에 안 보낸다 (a가 검사에 걸리면 b로 바꾸는데, 나간 글은 못 바꾼다).
-        // a가 통과하면 그때부터 흘리고(조기 확정: 파이프라인은 shown이면 a로 간다), 걸리면 끝까지 기다려 고른 답만 최종으로 보낸다
+        // a가 탈락이 아니면 그때부터 흘리고(조기 확정: 파이프라인은 shown이면 a로 간다), 탈락이면 끝까지 기다려 고른 답만 최종으로 보낸다.
+        // 벌점(말끝 · 말버릇)으로는 기다리지 않는다: 12/1 배포 직후 벌점 0.5로 붙잡으니 화면이 빈 채 7초 마감에 걸려 거의 매 턴 대체 대사가 나갔다.
+        // 벌점 선택은 20(비스트리밍)과 품질 측정에서만 — 스트리밍은 첫 글자가 먼저다
         boolean two = props.current().replyCandidates();
         boolean[] held = {false};
         // 화면에 나간 게 있는지(대사 · 지문)를 게이트웨이에 알린다: 나간 뒤 실패하면 다시 부르지 않고, 숨긴 칸만 온 때는 대체 공급자로
@@ -815,7 +817,7 @@ public class DialogueService {
                     if (held[0] || !ReplyStream.firstDone(raw)) return;
                     List<ChatOutcome.Line> a = ReplyStream.lines(raw);
                     DialoguePolicy.Check c = SceneChatPipeline.check(input, a == null ? "" : ChatOutcome.joined(a));
-                    if (c.drop() || c.penalty() >= DialoguePolicy.ACCEPT) {
+                    if (c.drop()) { // 되묻기 · 큰 겹침 · 존댓말만
                         held[0] = true; // b를 기다린다: 최종 답(20과 같은 길)만 나간다
                         return;
                     }
@@ -849,6 +851,8 @@ public class DialogueService {
         try {
             return Optional.ofNullable(call.get(props.current().llmBudget().toMillis(), TimeUnit.MILLISECONDS));
         } catch (TimeoutException e) {
+            // a가 탈락해 b를 기다리는 중: LLM은 돌고 있고 a는 이미 다 왔다. 대체 대사보다 몇 초 더 기다리는 게 낫다
+            if (held[0]) return await(call);
             if (state.compareAndSet(0, 2)) {
                 // 기다리기만 멈춘다: 진행 중인 LLM 호출은 끝까지 돌고 기록된다(20과 같음). 그 뒤 온 글은 state 2라 안 보낸다
                 log.warn("스트리밍 답장의 첫 대사가 {} 안에 안 옴, 고정 대사로 대체", props.current().llmBudget());
