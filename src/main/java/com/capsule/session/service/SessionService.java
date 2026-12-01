@@ -10,6 +10,7 @@ import com.capsule.common.error.CommonErrorCode;
 import com.capsule.content.api.AvatarQuery;
 import com.capsule.content.api.BackgroundQuery;
 import com.capsule.content.api.CharacterQuery;
+import com.capsule.content.api.ClosingVoiceQuery;
 import com.capsule.content.api.ContentTypes.AvatarInfo;
 import com.capsule.content.api.ContentTypes.BackgroundInfo;
 import com.capsule.content.api.ContentTypes.CharacterInfo;
@@ -111,6 +112,7 @@ public class SessionService {
     private final ActiveSessionLookup activeSessions;
     private final ReferralRewards referralRewards;
     private final BetaFeedbackQuery betaFeedback;
+    private final ClosingVoiceQuery closingVoices;
     private final TransactionTemplate tx;
     private final Clock clock;
     private final SessionProperties props;
@@ -512,6 +514,12 @@ public class SessionService {
                         mate.map(MateInfo::myRole).orElse(null)),
                 intimacy(characterId, settlement),
                 s.getClosingLine(),
+                // 미리 녹음한 한마디 음성: 문장이 표와 같을 때만 (api.md 22 '한마디 음성'). 저장하지 않고 응답 때 찾는다
+                s.getClosingLine() == null
+                        ? null
+                        : closingVoices
+                                .audioUrl(characterId, s.getClosingLine())
+                                .orElse(null),
                 reward.map(r -> new ReferralRewardView(r.amount())).orElse(null),
                 betaFeedback.ratingAvailableToday(s.getUserId())); // 23 SCR-55 평가 카드
     }
