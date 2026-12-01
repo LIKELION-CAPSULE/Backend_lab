@@ -33,6 +33,7 @@ public class ChatRoomService {
     private final ConversationRepository conversations;
     private final ChatMessageRepository messages;
     private final ConversationRecapRepository recaps;
+    private final org.springframework.context.ApplicationEventPublisher publisher;
     private final CharacterMemoryRepository characterMemories;
     private final ActiveSessionLookup activeSessions;
     private final Clock clock;
@@ -95,7 +96,11 @@ public class ChatRoomService {
                 .findByUserIdAndCharacterId(userId, mateId)
                 .flatMap(c -> messages.findByIdAndConversationId(messageId, c.getId()))
                 .orElseThrow(() -> new ApiException(DialogueErrorCode.MESSAGE_NOT_FOUND));
-        m.hide(Instant.now(clock));
+        Instant now = Instant.now(clock);
+        if (!m.hidden()) // 같은 메시지를 다시 지우면(204 그대로) 두 번 세지 않는다
+        publisher.publishEvent(
+                    new com.capsule.dialogue.api.DialogueEvents.MessageDeleted(userId, mateId, now)); // ADR 0056
+        m.hide(now);
     }
 
     private static long before(String cursor) {

@@ -25,6 +25,7 @@ public class SafetyGuard {
     private final SafetyChecker checker;
     private final SafetyStrikeRepository strikes;
     private final Clock clock;
+    private final org.springframework.context.ApplicationEventPublisher publisher;
 
     @Value("${capsule.dialogue.safety.strike-limit:3}")
     private final int strikeLimit;
@@ -50,7 +51,10 @@ public class SafetyGuard {
 
     /** 위반 기록 (답장 저장 트랜잭션 안에서). 같은 요청은 한 번만 */
     public void record(long userId, long connectionId, UUID requestId, String category) {
-        strikes.record(userId, connectionId, requestId, category, Instant.now(clock));
+        Instant now = Instant.now(clock);
+        strikes.record(userId, connectionId, requestId, category, now);
+        publisher.publishEvent(new com.capsule.dialogue.api.DialogueEvents.SafetyFlagged(
+                userId, connectionId, category, now)); // 운영 신호 #안전 (ADR 0056)
     }
 
     /** 이 메시지들 중 위반 턴(사용자 말 · 거절 대사)이었던 요청 */

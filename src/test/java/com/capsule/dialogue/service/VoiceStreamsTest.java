@@ -43,7 +43,12 @@ class VoiceStreamsTest {
     private Speech speak(VoiceQuery mates, long mateId, String speed) {
         spoken.clear();
         VoiceStreams streams = new VoiceStreams(
-                tts, props, userId -> new SettingsInfo("NORMAL", true, 80, speed, true, "BASIC", "M"), mates);
+                tts,
+                props,
+                userId -> new SettingsInfo("NORMAL", true, 80, speed, true, "BASIC", "M"),
+                mates,
+                event -> {},
+                8);
         VoiceStream v = streams.open(1, mateId, CharacterContent.Voice.NONE, chunk -> true);
         v.finish("안녕.");
         v.await(Duration.ofSeconds(5));

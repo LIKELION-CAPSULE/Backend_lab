@@ -88,7 +88,8 @@ class LlmGatewayTest {
                 RuntimeSettings.fixed(props),
                 usages,
                 Clock.systemUTC(),
-                new LangfuseExporter("", "", "", false, "test")); // 키 없음 = 안 보냄
+                new LangfuseExporter("", "", "", false, "test"), // 키 없음 = 안 보냄
+                event -> {});
     }
 
     Llm.Result call(LlmGateway g, LlmContext ctx) {

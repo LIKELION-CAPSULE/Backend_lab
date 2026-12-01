@@ -17,6 +17,8 @@ import com.capsule.credit.api.CreditCommands;
 import com.capsule.credit.api.CreditQuery;
 import com.capsule.credit.api.CreditTypes.Credits;
 import com.capsule.credit.api.CreditTypes.SpendResult;
+import com.capsule.dialogue.api.DialogueEvents.MateSpoke;
+import com.capsule.dialogue.api.DialogueEvents.MessageAnswered;
 import com.capsule.dialogue.client.Llm;
 import com.capsule.dialogue.config.DialogueProperties;
 import com.capsule.dialogue.domain.ChatMessage;
@@ -77,6 +79,7 @@ import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -96,15 +99,8 @@ public class DialogueService {
 
     private static final ExecutorService LLM_THREADS = Executors.newVirtualThreadPerTaskExecutor();
 
-    /** 기억 정리(비동기) 동시 실행 상한 · 마감 · 사용자별 차례 (ADR 0047) */
-    private static final java.util.concurrent.Semaphore MEMORY_SLOTS = new java.util.concurrent.Semaphore(8);
-
+    /** 기억 정리(비동기) 마감 (ADR 0047). 자리 · 사용자별 차례는 MemoryTurns (ADR 0056) */
     private static final Duration MEMORY_BUDGET = Duration.ofSeconds(20);
-    // 사용자별 차례. synchronized가 아니라 ReentrantLock: 가상 스레드에서 synchronized 안의 HTTP · DB 대기는 캐리어를 붙잡아
-    // 같은 스케줄러의 답장까지 느려진다 (RuntimeSettings와 같은 이유)
-    // ponytail: 사용자마다 잠금 하나가 남는다 (바이트 수준). 사용자가 수만 명이 되면 Caffeine 같은 만료 맵으로
-    private static final java.util.concurrent.ConcurrentHashMap<Long, java.util.concurrent.locks.ReentrantLock>
-            MEMORY_LOCKS = new java.util.concurrent.ConcurrentHashMap<>();
     /** 세션 카드 머리말 날짜 (예: "11/03 52분") */
     private static final DateTimeFormatter CARD_DATE = DateTimeFormatter.ofPattern("MM/dd");
     /** 고급 모드 1턴 크레딧 (api.md 33 '크레딧 규칙') */
@@ -137,6 +133,8 @@ public class DialogueService {
     private final SafetyGuard safety;
     private final VoiceStreams voices;
     private final EpisodeService episodes;
+    private final MemoryTurns memoryTurns;
+    private final ApplicationEventPublisher publisher;
     /** 고급 모드 답장 모델. 비어 있으면 기본 모드와 같은 모델 (api.md 20, 2026-11-23) */
     private final String advancedModel;
 
@@ -166,6 +164,8 @@ public class DialogueService {
             SafetyGuard safety,
             VoiceStreams voices,
             EpisodeService episodes,
+            MemoryTurns memoryTurns,
+            ApplicationEventPublisher publisher,
             // TODO(judgment): J-16 고급 모드에 쓸 실제 모델 (운영 설정 capsule.llm.advanced-model). 정해지기 전까지 비워 두면 기본 모델
             @Value("${capsule.llm.advanced-model:}") String advancedModel) {
         this.episodes = episodes;
@@ -193,6 +193,8 @@ public class DialogueService {
         this.creditCommands = creditCommands;
         this.safety = safety;
         this.voices = voices;
+        this.memoryTurns = memoryTurns;
+        this.publisher = publisher;
         this.advancedModel = advancedModel;
     }
 
@@ -233,6 +235,7 @@ public class DialogueService {
             fallback = generated.isEmpty();
             line = generated.orElse(null);
         }
+        boolean byLlm = line != null;
         if (line == null) {
             line = characterContents
                     .next(
@@ -253,6 +256,15 @@ public class DialogueService {
                 FixedLines.key(trigger, intensity),
                 fixedLines.situation(characterId, trigger, intensity, Map.of()),
                 line);
+        publisher.publishEvent(new MateSpoke(
+                userId,
+                sessionId,
+                characterId,
+                trigger,
+                intensity,
+                byLlm,
+                PipelineVersion.CURRENT,
+                Instant.now(clock))); // 운영 신호 (ADR 0056)
         // 명세 19: 모션·표정은 대사의 감정으로 고른다 (trigger 기준 '알아채는' 동작은 18이 줌)
         // TODO(judgment): J-04 ④ 강도를 동작에도 쓸지. 지금은 대사(고정 대사 칸 · LLM 입력)에만
         // 감정 후보는 캐릭터 표정 목록(character_profiles.expressions): 답의 표정 줄, 없거나 목록 밖이면 null (ADR 0044)
@@ -487,6 +499,7 @@ public class DialogueService {
         long sessionId = session.id();
         long characterId = session.characterId();
         UUID requestId = request.requestId();
+        long startedNanos = System.nanoTime(); // 운영 신호 latency_ms
 
         List<ChatMessage> earlier =
                 messages.findByConversationIdAndSessionIdOrderById(conversation.getId(), sessionId).stream()
@@ -588,7 +601,7 @@ public class DialogueService {
                 }
                 String emotion = outcome.map(ChatOutcome::emotion).orElse(null);
                 Reaction reaction = emotionReaction(characterId, emotion);
-                return new MessageResponse(
+                MessageResponse answered = new MessageResponse(
                         requestId,
                         characterId,
                         userMessageId(conversation, requestId),
@@ -608,6 +621,23 @@ public class DialogueService {
                         violation.isPresent() ? MessageResponse.SAFETY_WARNING : null,
                         null, // background: 연결 시작(16)에서 정한 장면 배경 그대로, 답장으로 바꾸지 않는다 (명세 20 '배경', ADR 0041 · 0051)
                         voice);
+                // 운영 신호 (ADR 0056): 답장 저장 트랜잭션 안이라 롤백(연결 끝남 · 크레딧 모자람)되면 남지 않음
+                publisher.publishEvent(new MessageAnswered(
+                        userId,
+                        sessionId,
+                        characterId,
+                        mode.name(),
+                        request.inputType() == null ? null : request.inputType().toString(),
+                        voice,
+                        answered.fallback(),
+                        violation.isPresent(),
+                        charged,
+                        PipelineVersion.CURRENT,
+                        reply.length(),
+                        answered.lines().size(),
+                        (System.nanoTime() - startedNanos) / 1_000_000,
+                        Instant.now(clock)));
+                return answered;
             });
         } catch (DataIntegrityViolationException e) {
             // 기다리다 이어받은 요청과 먼저 온 요청이 둘 다 답했다: 먼저 저장된 답장으로
@@ -624,31 +654,16 @@ public class DialogueService {
         // 기억 ①: 답장을 저장한 뒤 이번 사용자 말에서 기억할 것을 정리한다 (답장을 늦추지 않게 따로).
         // 마감 20초 · 동시에 8개까지 · 같은 사용자는 차례로 (ADR 0047): 공급자가 느릴 때 턴마다 3분짜리 스레드가 쌓였고,
         // 같은 사용자의 연속 턴이 같이 돌면 둘 다 같은 사실을 ADD 했다. 자리가 없으면 이번 턴은 기억하지 않을 뿐이다
-        Runnable remember = () -> {
-            // 사용자 차례를 먼저 기다리고(자리를 잡은 채 기다리지 않게), 자리가 없으면 이번 턴은 기억하지 않는다
-            java.util.concurrent.locks.ReentrantLock mine =
-                    MEMORY_LOCKS.computeIfAbsent(userId, k -> new java.util.concurrent.locks.ReentrantLock());
-            mine.lock();
-            try {
-                if (!MEMORY_SLOTS.tryAcquire()) {
-                    log.warn("기억 정리 자리가 없어 이번 턴은 기억하지 않음 (사용자 {})", userId);
-                    return;
-                }
-                try {
-                    memoryKeeper.afterTurn(
-                            character,
-                            userId,
-                            requestId,
-                            request.content(),
-                            PromptVars.tail(history, props.current().signalContextLines()),
-                            LlmContext.app(userId, sessionId, Instant.now(clock).plus(MEMORY_BUDGET)));
-                } finally {
-                    MEMORY_SLOTS.release();
-                }
-            } finally {
-                mine.unlock();
-            }
-        };
+        // 자리 · 차례는 MemoryTurns (ADR 0056: 자리가 없으면 기다렸다가, 그래도 없으면 신호. 차례는 Redis라 서버가 여러 대여도)
+        Runnable remember = () -> memoryTurns.run(
+                userId,
+                () -> memoryKeeper.afterTurn(
+                        character,
+                        userId,
+                        requestId,
+                        request.content(),
+                        PromptVars.tail(history, props.current().signalContextLines()),
+                        LlmContext.app(userId, sessionId, Instant.now(clock).plus(MEMORY_BUDGET))));
         if (!props.current().memoryEnabled() || violation.isPresent()) return response; // 위반한 말은 기억하지 않는다
         // "ㅇㅇ" · "ㅋㅋ"처럼 자음 · 말줄임뿐인 말에는 기억할 게 없어 기억 정리(LLM 1~3번)를 부르지 않는다.
         // 대체 대사 턴은 돌린다: 사용자 말의 사실은 답장 LLM이 실패한 것과 상관없다. 심심하다는 말도 돌린다("심심해서 기타 배워")

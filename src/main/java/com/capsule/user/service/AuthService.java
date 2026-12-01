@@ -3,6 +3,7 @@ package com.capsule.user.service;
 import com.capsule.common.error.ApiException;
 import com.capsule.common.error.CommonErrorCode;
 import com.capsule.common.ratelimit.RateLimiter;
+import com.capsule.user.api.UserSignedUpEvent;
 import com.capsule.user.client.EmailSender;
 import com.capsule.user.client.KakaoClient;
 import com.capsule.user.domain.Age;
@@ -67,6 +68,7 @@ public class AuthService {
     private final SignupPolicy signupPolicy;
     private final LoginGuard loginGuard;
     private final MailLimits mailLimits;
+    private final org.springframework.context.ApplicationEventPublisher events;
 
     /** 없는 이메일 · 비밀번호 없는 계정도 비밀번호 비교 시간을 쓰게 (응답 시간으로 가입 여부를 알 수 없게, api.md 5) */
     private volatile String dummyHash;
@@ -165,6 +167,7 @@ public class AuthService {
         terms.recordAgreements(user.getId(), agreed);
         users.insertSignupDevice(deviceHash, user.getId());
         redis.delete(verifiedKey);
+        events.publishEvent(new UserSignedUpEvent(user.getId(), "EMAIL", now)); // 운영 신호 (ADR 0056)
         return new Login(user.getId(), true, true);
     }
 
@@ -272,6 +275,7 @@ public class AuthService {
             users.insertSocialAccount(KAKAO, profile.providerUserId(), user.getId());
             users.insertSignupDevice(deviceHash, user.getId());
             terms.recordAgreements(user.getId(), agreed);
+            events.publishEvent(new UserSignedUpEvent(user.getId(), "KAKAO", now)); // 운영 신호 (ADR 0056)
             return new Login(user.getId(), true, true);
         }));
     }

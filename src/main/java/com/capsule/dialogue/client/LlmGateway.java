@@ -1,6 +1,7 @@
 package com.capsule.dialogue.client;
 
 import com.capsule.common.settings.RuntimeSettings;
+import com.capsule.dialogue.api.DialogueEvents.LlmCalled;
 import com.capsule.dialogue.config.LlmProperties;
 import com.capsule.dialogue.domain.LlmUsage;
 import com.capsule.dialogue.dto.LlmContext;
@@ -18,6 +19,7 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Component;
 
 /**
@@ -35,18 +37,21 @@ public class LlmGateway {
     private final LlmUsageRepository usages;
     private final Clock clock;
     private final LangfuseExporter langfuse;
+    private final ApplicationEventPublisher publisher;
 
     public LlmGateway(
             List<LlmProvider> providers,
             RuntimeSettings<LlmProperties> props,
             LlmUsageRepository usages,
             Clock clock,
-            LangfuseExporter langfuse) {
+            LangfuseExporter langfuse,
+            ApplicationEventPublisher publisher) {
         this.providers = providers.stream().collect(Collectors.toMap(LlmProvider::name, Function.identity()));
         this.props = props;
         this.usages = usages;
         this.clock = clock;
         this.langfuse = langfuse;
+        this.publisher = publisher;
         provider(props.defaults().provider()); // 설정 오타는 앱 시작 때 잡는다
     }
 
@@ -241,6 +246,13 @@ public class LlmGateway {
                     Instant.now(clock)));
         } catch (RuntimeException e) {
             log.warn("llm_usages 기록 실패 (호출 결과는 그대로 씀)", e);
+        }
+        try {
+            // 운영 신호 (ADR 0056): 하루 비용 · 실패 셈. 실험실 · 평가 호출은 서비스 비용이 아니라 뺀다
+            if (LlmContext.APP.equals(ctx.source()))
+                publisher.publishEvent(new LlmCalled(req.purpose().name(), req.model(), cost, error != null));
+        } catch (RuntimeException e) {
+            log.debug("LLM 호출 신호 실패 (호출 결과는 그대로 씀): {}", e.toString());
         }
     }
 
