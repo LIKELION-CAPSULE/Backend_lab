@@ -2163,19 +2163,21 @@ data: {"chunks":2,"complete":true}
 | id · name · cardImageUrl | | 메이트 (11 `mates[]`와 같음) |
 | firstMetAt · lastConnectedAt | String | 처음 · 마지막 연결 시작 시각 |
 | connectionCount | Integer | 끝난 연결 수. 연결 시간 60초 미만인 연결은 빼고 센다 (아래 '짧은 연결') |
-| totalPresentSeconds · totalConnectedSeconds | Integer | 누적 함께한 시간 · 연결 시간 (짧은 연결도 포함) |
+| totalPresentSeconds · totalConnectedSeconds | Integer | 누적 함께한 시간 · 연결 시간 (짧은 연결 제외, 2026-12-01) |
 | relation | Object | `stage` · `stageName` · `nextStageName`(5단계면 null) · `nextStageSeconds`(다음 단계까지 남은 인정 시간, 5단계면 null) · `stageProgress`(0~100, 2026-11-24 (화면 대조)) |
 | unlocks | Array | 이 메이트의 해금 콘텐츠 전부, 열리는 단계 순. `id` · `type`(EXPRESSION · VOICE_LINE) · `title` · `unlockStage` · `unlockStageName` · `expressionName` · `assetUrl` · `unlocked` |
 | recent | Array | 최근 끝난 연결 5개(짧은 연결은 빼고 고름) `connectionId` · `startedAt`(2026-11-28) · `endedAt` · `presentSeconds` · `connectedSeconds` (누르면 23). 취소한 연결(22 `CANCELLED`)은 이 화면의 모든 값에서 빠짐. 전체 목록은 54 (`mateId`) |
 
 #### 짧은 연결 (37 · 38 · 54 공통)
 
-- 연결 시간(`connectedSeconds`)이 60초 미만인 끝난 연결(바로 끊은 0초 연결 포함)은 **횟수 · 함께한 날 · 연결 목록에서 뺀다**: 37 `connectionCount` · `recent`, 38 `connectionCount` · `connectedDays` · `buckets[].connectionCount` · `mates[].connectionCount` · `recent`, 54 목록
-- 시간 합계(`presentSeconds` · `connectedSeconds` · `total*` · `buckets[].*Seconds`)에는 그대로 넣는다
-- 프론트는 60초 미만 연결을 목록에 보이지 않고 캡슐도 주지 않는다. 횟수와 목록이 같은 기준이 되게 하려는 것
-- 37의 메이트 목록(`mates[]`)은 그대로: 짧은 연결만 있는 메이트도 나오고 `connectionCount`가 0일 수 있다
+- 연결 시간(`connectedSeconds`)이 60초 미만인 끝난 연결(바로 끊은 0초 연결 포함)은 **37 · 38 · 54의 모든 값에서 뺀다**: 횟수(37 `connectionCount`, 38 `connectionCount` · `connectedDays` · `buckets[].connectionCount` · `mates[].connectionCount`), 시간 합계(37 `total*`, 38 `total*` · `buckets[].*Seconds` · `mates[].*Seconds`), 목록(37 · 38 `recent`, 54). 그래서 합계는 54 목록의 합과 같다
+- 프론트는 60초 미만 연결을 목록에 보이지 않고 캡슐도 주지 않는다. 합계 · 횟수 · 목록이 같은 기준이 되게 하려는 것
+- 37의 메이트 목록(`mates[]`)은 그대로: 짧은 연결만 있는 메이트도 나오고 `connectionCount` · 시간 합계가 0일 수 있다. `firstMetAt` · `lastConnectedAt`은 짧은 연결도 본다
+- 친밀도 인정(22)과 홈의 오늘 시간(11)은 이 규칙과 상관없다 (짧은 연결도 들어감)
 
 > 2026-12-01: 프론트 요청(38 '확정 필요'였던 0초 연결). 60초 미만 연결은 횟수 · 함께한 날 · 목록에서 뺀다
+
+> 2026-12-01 (프론트 요청 2): 시간 합계에서도 뺀다. 합계(38 날짜 칸 742초)와 54 목록 합(615초)이 짧은 연결만큼 달랐다
 
 ```json
 {
@@ -2222,10 +2224,10 @@ data: {"chunks":2,"complete":true}
 | connectedDays · connectionCount | Integer | 연결한 날 수 · 연결 수 (짧은 연결 제외, 37 '짧은 연결'. 짧은 연결만 있는 날은 세지 않음) |
 | buckets | Array | DAY · WEEK · MONTH는 날짜별, YEAR는 월별(`YYYY-MM`) `key` · `presentSeconds` · `connectedSeconds` · `connectionCount`(그 칸의 연결 수, 짧은 연결 제외). 연결이 없는 칸도 0으로 |
 | mates | Array | 기간 안 메이트별 `mateId` · `name` · `presentSeconds` · `connectedSeconds` · `connectionCount`(짧은 연결 제외) · `stage`(지금 친밀도) |
-| recent | Array | 기간 안 최근 끝난 연결 5개(DAY는 그날 연결 전부). 짧은 연결은 빼고 고른다. 전체 목록은 54 `connectionId` · `mateId` · `mateName` · `startedAt`(2026-11-28) · `endedAt` · `presentSeconds` · `connectedSeconds`. 취소한 연결(22 `CANCELLED`)과 연결 시간 0초인 연결은 이 화면의 모든 값에서 빠짐 |
+| recent | Array | 기간 안 최근 끝난 연결 5개(DAY는 그날 연결 전부). 짧은 연결은 빼고 고른다. 전체 목록은 54 `connectionId` · `mateId` · `mateName` · `startedAt`(2026-11-28) · `endedAt` · `presentSeconds` · `connectedSeconds`. 취소한 연결(22 `CANCELLED`)과 짧은 연결(60초 미만)은 이 화면의 모든 값에서 빠짐 |
 
 - 연결은 시작한 날(0시 기준)에 센다. 끝난 연결만 (진행 중은 빠짐)
-- 0초 연결: 모든 값에서 빠짐(메이트 목록 `mates`에도 안 나옴). 1~59초 연결: 시간 합계에만 들어가고 횟수 · 함께한 날 · `recent`에서 빠짐 (37 '짧은 연결')
+- 60초 미만 연결: 모든 값에서 빠짐(메이트 목록 `mates`에도 안 나옴, 37 '짧은 연결', 2026-12-01)
 
 > 2026-12-01: 프론트 요청. `buckets[].connectionCount` 추가(날짜 칸의 「연결 N회」, 합계와 같은 기준), `range=DAY` 추가(날짜를 누르면 그날 연결 전부를 `recent`로). 0초로 끝난 연결(취소 아님)도 이 화면의 모든 값에서 뺀다 (승희 확정)
 
