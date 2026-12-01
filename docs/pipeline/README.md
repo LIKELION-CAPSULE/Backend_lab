@@ -30,7 +30,7 @@ flowchart TD
   HIS --> G
   CARD --> G
   SCH --> G
-  G -->|"지금까지의 JSON 글"| RS["ReplyStream: line 칸만 꺼냄"]
+  G -->|"지금까지의 JSON 글"| RS["ReplyStream: 문장마다 표정 · line 칸 꺼냄"]
   RS -->|"SSE reply"| FE
   RS --> TS["TtsSegmenter: 문장마다 자름<br/>SpeechText: 읽기용 정리"]
   TS --> TTS["RoutingTtsClient<br/>ElevenLabs · OpenAI · 가짜"]
@@ -282,12 +282,12 @@ sequenceDiagram
   P->>G: CHAT 스트리밍 요청 (고정 블록 + 지난 대화 + 카드 + 이번 말 + 스키마)
   loop 글 조각이 올 때마다
     G-->>S: 지금까지의 JSON 글
-    S->>S: ReplyStream.partial로 line 칸, narration 칸 꺼냄
+    S->>S: ReplyStream.lines로 문장마다 표정 · line 칸, narration 칸 꺼냄
     S-->>FE: reply (content, narration)
-    S->>V: onText(content, 목소리 태그)
+    S->>V: onText(content, 목소리 태그, 문장들)
     V->>T: 끝난 문장 하나 (앞 문장 음성이 끝나야 다음)
     T-->>V: mp3 바이트
-    V-->>FE: audio (seq, mp3 8KB씩)
+    V-->>FE: audio (seq, mp3 8KB씩, 그 문장 표정)
   end
   G-->>P: 끝, 사용량을 llm_usages에 기록
   P->>P: MateScene.reply로 JSON 칸 나누기
@@ -496,11 +496,12 @@ A: 졸려 눈 감김
 
 | 순서 | 칸 | 값 | 어디로 |
 |---|---|---|---|
-| 1 | `expression` | 그 메이트 표정 8개 중 하나 (채린: 삐짐 · 행복 · 경멸 · 하품 · 화남 · 웃음 · 수줍음 · 집중) | 응답 `emotion`, Live2D 표정 |
-| 2 | `voice` | 빈 값 또는 말투 태그 (메이트마다 8개) | 음성에만. 모든 문장 앞 |
-| 3 | `sound` | 빈 값 또는 소리 태그 (메이트마다 6개) | 음성에만. 첫 문장 앞 |
-| 4 | `line` | 글 | 말풍선 · 음성 |
-| 5 | `narration` | 지문 턴이면 글, 아니면 빈 값만(`enum [""]`) | 말풍선 위 |
+| 1 | `voice` | 빈 값 또는 말투 태그 (메이트마다 8개) | 음성에만. 모든 문장 앞 |
+| 2 | `sound` | 빈 값 또는 소리 태그 (메이트마다 6개) | 음성에만. 첫 문장 앞 |
+| 3 | `lines` | 문장마다 한 칸: `expression`(그 메이트 표정 8개 중 하나, 채린: 삐짐 · 행복 · 경멸 · 하품 · 화남 · 웃음 · 수줍음 · 집중) → `line`(그 문장) | 응답 `lines`(문장마다 표정) · `content`(이어 붙인 말) · `emotion`(첫 문장 표정), 28 `audio` 조각의 표정, 말풍선 · 음성 |
+| 4 | `narration` | 지문 턴이면 글, 아니면 빈 값만(`enum [""]`) | 말풍선 위 |
+
+- 표정이 문장마다인 이유 (v8, 2026-12-01): 한 답에 표정 하나면 음성의 마지막 문장까지 같은 얼굴이었다. 표정이 그 문장보다 먼저 만들어져서, 스트리밍 중에도 음성 조각이 어느 문장의 표정인지 안다(`ReplyStream.faceAt`).
 
 - 목소리 태그가 없는 메이트는 `voice` · `sound` 칸이 없다.
 - **칸 순서 = 만들어지는 순서.** 목소리 칸이 말보다 앞이라 첫 음성 조각에 태그가 붙는다. 말이 지문보다 앞이라 첫 대사가 빨리 나온다.
@@ -510,13 +511,14 @@ A: 졸려 눈 감김
 
 받은 답과 나누기 (`MateScene.reply` → `fromJson`):
 ```json
-{"expression":"웃음","voice":"[teasing]","sound":"","line":"딸기우유? …사 오면 생각해 볼게.","narration":""}
+{"voice":"[teasing]","sound":"","lines":[{"expression":"웃음","line":"딸기우유?"},{"expression":"수줍음","line":"…사 오면 생각해 볼게."}],"narration":""}
 ```
-- `content` = "딸기우유? …사 오면 생각해 볼게." (말 속 `*…*`는 뗀다, `MateScene.spoken`)
-- `emotion` = "웃음" (목록 밖이거나 비면 null = 얼굴 그대로, `MateScene.expression`)
+- `lines` = [딸기우유?(웃음), …사 오면 생각해 볼게.(수줍음)] (빈 문장은 뺀다, 문장마다 말 속 `*…*`는 뗀다 `MateScene.spoken`, 표정이 목록 밖이거나 비면 null = 얼굴 그대로 `MateScene.expression`)
+- `content` = "딸기우유? …사 오면 생각해 볼게." (문장들을 공백 하나로)
+- `emotion` = "웃음" (첫 문장 표정)
 - `narration` = null (빈 값)
-- 숨긴 칸 = `표정: 웃음\n목소리: [teasing]` (다음 턴 프롬프트 · 32 `narration`의 출처)
-- JSON이 아니거나 `line`이 비면 예외 → 대체 대사.
+- 숨긴 칸 = `표정: 웃음\n목소리: [teasing]` (첫 문장 표정만. 다음 턴 프롬프트 · 32 `narration`의 출처)
+- JSON이 아니거나 말이 비면 예외 → 대체 대사. 옛 한 칸 모양(`expression` · `line`)도 한 문장으로 읽는다(실험실에 붙여 넣은 옛 답).
 
 ### 4-5. 코드가 정하는 것과 LLM이 정하는 것
 

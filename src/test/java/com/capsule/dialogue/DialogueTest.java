@@ -1,6 +1,7 @@
 package com.capsule.dialogue;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.endsWith;
 import static org.hamcrest.Matchers.in;
 import static org.hamcrest.Matchers.nullValue;
@@ -400,7 +401,11 @@ class DialogueTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.content").value("미안, 잠깐 딴생각했어. 다시 말해줄래?"))
                 .andExpect(jsonPath("$.data.fallback").value(true))
-                .andExpect(jsonPath("$.data.emotion").value(nullValue()));
+                .andExpect(jsonPath("$.data.emotion").value(nullValue()))
+                // 대체 대사는 한 줄에 표정 없음 (명세 20 lines)
+                .andExpect(jsonPath("$.data.lines.length()").value(1))
+                .andExpect(jsonPath("$.data.lines[0].content").value("미안, 잠깐 딴생각했어. 다시 말해줄래?"))
+                .andExpect(jsonPath("$.data.lines[0].expression").value(nullValue()));
         verify(llm, never()).complete(eq(LlmPurpose.CHAT), any(), any(), any(), any(), any());
         assertThat(rows(requestId)).isEqualTo(2);
     }
@@ -661,10 +666,11 @@ class DialogueTest {
 
     @Test
     void replyEmotionPicksMotionAndExpression() throws Exception {
-        // 메이트 답의 표정 칸(채린 표정 목록 안)이 감정 → 반응 표에서 모션 · 표정 (ADR 0044 · 0050)
+        // 메이트 답의 표정 칸(채린 표정 목록 안)이 감정 → 반응 표에서 모션 · 표정 (ADR 0044 · 0050). 표정은 문장마다 (명세 20 lines)
         doAnswer(inv -> inv.getArgument(0) == LlmPurpose.CHAT
                         ? new Llm.Result(
-                                "{\"expression\":\"웃음\",\"line\":\"어렵긴 하지, 그거.\",\"narration\":\"\"}",
+                                "{\"lines\":[{\"expression\":\"웃음\",\"line\":\"어렵긴 하지,\"},"
+                                        + "{\"expression\":\"삐짐\",\"line\":\"그거.\"}],\"narration\":\"\"}",
                                 null,
                                 null,
                                 0,
@@ -677,13 +683,18 @@ class DialogueTest {
                 .thenReturn(new Reaction(
                         new MotionRef("Idle", "motions/nod.motion3.json"),
                         new ExpressionRef("웃음", "exp/smile.exp3.json")));
+        when(reactionQuery.pick(CHARACTER_ID, "삐짐", null))
+                .thenReturn(new Reaction(null, new ExpressionRef("삐짐", "exp/sulky.exp3.json")));
 
         send(UUID.randomUUID(), "이거 너무 어려워")
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.content").value("어렵긴 하지, 그거."))
                 .andExpect(jsonPath("$.data.emotion").value("웃음"))
                 .andExpect(jsonPath("$.data.motion.file").value("motions/nod.motion3.json"))
-                .andExpect(jsonPath("$.data.expression.name").value("웃음"));
+                .andExpect(jsonPath("$.data.expression.name").value("웃음"))
+                .andExpect(jsonPath("$.data.lines[*].content").value(contains("어렵긴 하지,", "그거.")))
+                .andExpect(jsonPath("$.data.lines[*].emotion").value(contains("웃음", "삐짐")))
+                .andExpect(jsonPath("$.data.lines[1].expression.file").value("exp/sulky.exp3.json"));
     }
 
     @Test

@@ -4,12 +4,14 @@ import com.capsule.content.api.ContentTypes.ExpressionRef;
 import com.capsule.content.api.ContentTypes.MotionRef;
 import com.capsule.credit.api.CreditTypes.Credits;
 import com.capsule.relation.api.RelationTypes.AffinityChange;
+import java.util.List;
 import java.util.UUID;
 
 /**
  * 메시지 답장 (명세 20). 요청에서 고른 캐릭터 1명분. content ~ audioBase64는 19번 characters[] 한 칸과 같은 모양.
  * emotion은 LLM이 정하고, 고정 대사(fallback)·재전송이면 null
  *
+ * @param lines 문장마다 표정 (2026-12-01). emotion · expression은 첫 문장 것. 대체 대사 · 안전 경고 · 재전송은 content 한 줄에 표정 null
  * @param narration 대사 위에 보이는 지문 (메이트 답, 2026-11-29). 캐릭터 모습 · 표정 · 배경 · 의상은 화면이 보여 주므로 쓰지 않는다.
  *     지문 턴(MateScene.narrate)이 아니거나 없으면 null
  * @param mode 이 답장에 쓴 대화 모드 (2026-11-23)
@@ -27,6 +29,7 @@ public record MessageResponse(
         String emotion,
         MotionRef motion,
         ExpressionRef expression,
+        List<Line> lines,
         AffinityChange affinity,
         boolean fallback,
         String audioBase64,
@@ -38,6 +41,9 @@ public record MessageResponse(
         boolean voice) {
 
     public static final String SAFETY_WARNING = "WARNING";
+
+    /** 한 문장과 그 표정 (명세 20 lines). 표정이 없으면 emotion · expression null (앞 표정 그대로) */
+    public record Line(String content, String emotion, ExpressionRef expression) {}
 
     /** 바뀐 배경 (명세 20 '배경'). imageUrl은 CDN 주소를 붙인 값 */
     public record Background(String code, String name, String imageUrl) {}
