@@ -60,6 +60,9 @@ public class MateConnection {
     private int messageCount;
 
     private int returnCount;
+    /** 쓰다듬은 횟수 (api.md 21 · 22 tapCount 누적값 중 가장 큰 값, 2026-12-01) */
+    private int tapCount;
+
     private String mood;
     private String closingLine;
     /**
@@ -132,4 +135,18 @@ public class MateConnection {
     public void recordClosingLine(String closingLine) {
         this.closingLine = closingLine;
     }
+
+    /** 쓰다듬기 누적값 (api.md 21 · 22). 지금보다 큰 값만: 늦게 온 heartbeat가 줄이지 못하게. null이면 그대로 */
+    public void recordTaps(Integer tapCount) {
+        if (tapCount != null && tapCount > this.tapCount) {
+            this.tapCount = tapCount;
+        }
+    }
+
+    /** 0 ≤ tapCount ≤ 100,000 (없으면 통과) */
+    public static boolean validTaps(Integer tapCount) {
+        return tapCount == null || (tapCount >= 0 && tapCount <= MAX_TAPS);
+    }
+
+    public static final int MAX_TAPS = 100_000;
 }

@@ -14,6 +14,7 @@ public record ReportResponse(
         int cameraOnSeconds,
         int messageCount,
         int returnCount,
+        int tapCount,
         MateRef mate,
         IntimacyView relation,
         String closingLine,

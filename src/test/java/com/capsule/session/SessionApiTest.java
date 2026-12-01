@@ -430,6 +430,55 @@ class SessionApiTest {
 
     static final UnlockInfo NIGHT_UNLOCK = new UnlockInfo(10, "VOICE_LINE", "밤 인사", 3, null, "voice/night.mp3");
 
+    /** 쓰다듬기 횟수 (api.md 21 · 22 · 23 tapCount, 2026-12-01): 누적값 중 큰 값만, 끊기 · 기록 응답에 */
+    @Test
+    void tapCountKeepsTheLargestAndShowsInTheReport() throws Exception {
+        long id = start(userId);
+        backdate(id, 30);
+
+        heartbeatJson(id, "{" + timesJson(600, 500, 600, 0) + ",\"tapCount\":5}")
+                .andExpect(status().isOk());
+        heartbeatJson(id, "{" + timesJson(700, 600, 700, 0) + ",\"tapCount\":3}") // 늦게 온 heartbeat: 줄지 않음
+                .andExpect(status().isOk());
+        heartbeatJson(id, "{" + timesJson(800, 700, 800, 0) + "}").andExpect(status().isOk()); // 없으면 그대로
+        expectError(
+                heartbeatJson(id, "{" + timesJson(900, 800, 900, 0) + ",\"tapCount\":-1}"),
+                400,
+                "INVALID_CONNECTION_TIME");
+        expectError(
+                heartbeatJson(id, "{" + timesJson(900, 800, 900, 0) + ",\"tapCount\":100001}"),
+                400,
+                "INVALID_CONNECTION_TIME");
+        assertThat(jdbc.queryForObject("SELECT tap_count FROM connections WHERE id = ?", Integer.class, id))
+                .isEqualTo(5);
+
+        mvc.perform(post("/api/connections/{id}/end", id)
+                        .with(login(userId))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{" + timesJson(1000, 900, 1000, 0) + ",\"tapCount\":9}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.tapCount").value(9));
+        mvc.perform(get("/api/connections/{id}", id).with(login(userId)))
+                .andExpect(jsonPath("$.data.tapCount").value(9));
+
+        // 끊기에 없으면 마지막 heartbeat 값, 아무것도 없으면 0
+        long other = start(userId);
+        backdate(other, 30);
+        heartbeatJson(other, "{" + timesJson(600, 500, 600, 0) + ",\"tapCount\":4}")
+                .andExpect(status().isOk());
+        end(other, 700, 600, 700, 0, null).andExpect(jsonPath("$.data.tapCount").value(4));
+        long none = start(userId);
+        backdate(none, 30);
+        end(none, 700, 600, 700, 0, null).andExpect(jsonPath("$.data.tapCount").value(0));
+    }
+
+    ResultActions heartbeatJson(long id, String body) throws Exception {
+        return mvc.perform(post("/api/connections/{id}/heartbeat", id)
+                .with(login(userId))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(body));
+    }
+
     @Test
     void heartbeatStoresTimesAndResumeReturnsThem() throws Exception {
         long id = start(userId);
