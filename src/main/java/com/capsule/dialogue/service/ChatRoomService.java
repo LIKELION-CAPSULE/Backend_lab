@@ -85,6 +85,19 @@ public class ChatRoomService {
         characterMemories.deleteByUserIdAndCharacterId(userId, mateId);
     }
 
+    /**
+     * 55 메시지 지우기: 그 한 줄만 가린다(hidden_at, 41 · 47과 같음). 32 · 다음 답장의 이전 대화 · 흐름 카드에서 빠진다.
+     * 이미 가린 줄도 204. 정리된 기억은 그대로 (지우려면 47)
+     */
+    @Transactional
+    public void delete(long userId, long mateId, long messageId) {
+        ChatMessage m = conversations
+                .findByUserIdAndCharacterId(userId, mateId)
+                .flatMap(c -> messages.findByIdAndConversationId(messageId, c.getId()))
+                .orElseThrow(() -> new ApiException(DialogueErrorCode.MESSAGE_NOT_FOUND));
+        m.hide(Instant.now(clock));
+    }
+
     private static long before(String cursor) {
         if (cursor == null || cursor.isBlank()) return Long.MAX_VALUE;
         try {
@@ -101,8 +114,10 @@ public class ChatRoomService {
         String sender = ChatMessage.USER.equals(m.getSender()) ? "USER" : "MATE";
         // inputType은 사용자 말에만, rating은 답장에만 (2026-11-23)
         return new ChatRoomResponse.Message(
+                m.getId(),
                 m.getRequestId(),
                 sender,
+                m.getReaction(),
                 m.getContent(),
                 MateScene.narration(m.getAside()),
                 m.getInputType(),
