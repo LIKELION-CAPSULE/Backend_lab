@@ -131,7 +131,7 @@ class CharacterContentTest {
         assertThat(contents.next(1, "GREETING", null, 5, session + "-5", "민수") // 순번은 단계와 상관없이 키마다 하나
                         .orElseThrow()
                         .content())
-                .startsWith("…아, 연결됐네.");
+                .startsWith("아, 연결됐네.");
         // 강도 칸(AWAY_2)이 없으면 기본 칸(AWAY), 없는 상황은 빈 값 (공통 고정 대사로)
         assertThat(contents.next(1, "AWAY_2", "AWAY", 1, session, "민수")
                         .orElseThrow()
@@ -141,7 +141,7 @@ class CharacterContentTest {
         assertThat(contents.next(1, "REPLY_FALLBACK", null, 1, session, "민수")
                         .orElseThrow()
                         .content())
-                .isEqualTo("…응? 잠깐 딴생각했어. 다시 말해 봐.");
+                .isEqualTo("응? 잠깐 딴생각했어. 다시 말해 봐.");
     }
 
     @Test
