@@ -170,6 +170,9 @@
 --
 -- 2026-12-01 변경 (쓰다듬기 횟수, api.md 21 · 22 · 23)
 --   - connections.tap_count 추가 (이번 연결에서 쓰다듬은 횟수, heartbeat · 끊기로 받은 누적값 중 가장 큰 값)
+--
+-- 2026-12-01 변경 (운영 신호, ADR 0056)
+--   - ops_outbox 추가 (새 모듈 ops): 서버 이벤트(Mixpanel) · 알림(Slack)을 보낼 표
 -- =====================================================================
 
 BEGIN;
@@ -971,5 +974,23 @@ CREATE TABLE llm_eval_results (
     created_at  timestamptz    NOT NULL DEFAULT now()
 );
 CREATE INDEX idx_llm_eval_results_run ON llm_eval_results (run_id, case_id, repeat_no);
+
+-- ---------------------------------------------------------------------
+-- 운영 신호 (ops, 2026-12-01, ADR 0056)
+-- ---------------------------------------------------------------------
+-- 보낼 표: 다른 모듈의 이벤트를 받은 트랜잭션 안에서 한 행 (롤백되면 같이 사라짐). 배치가 SKIP LOCKED로 집어 보낸다
+-- 이벤트 이름 · 속성은 docs/specs/analytics.md. 대화 원문 · 닉네임 · 이메일은 넣지 않는다. 보낸 행은 7일 뒤 지움
+CREATE TABLE ops_outbox (
+    id              bigint      GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    sink            text        NOT NULL CHECK (sink IN ('MIXPANEL', 'SLACK')),
+    target          text,                                   -- SLACK이면 채널 키 (alerts · safety · voices · daily), MIXPANEL이면 NULL
+    payload         jsonb       NOT NULL,                   -- MIXPANEL: {event, properties}, SLACK: {text}
+    created_at      timestamptz NOT NULL DEFAULT now(),
+    attempts        int         NOT NULL DEFAULT 0 CHECK (attempts >= 0),
+    next_attempt_at timestamptz NOT NULL DEFAULT now(),     -- 실패하면 늦춰 다시 (10번이면 포기: sent_at NULL로 남음)
+    sent_at         timestamptz,
+    CHECK ((sink = 'SLACK') = (target IS NOT NULL))
+);
+CREATE INDEX idx_ops_outbox_pending ON ops_outbox (next_attempt_at) WHERE sent_at IS NULL;
 
 COMMIT;
