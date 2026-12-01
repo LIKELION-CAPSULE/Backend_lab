@@ -1209,6 +1209,7 @@ H02에서 아바타를 저장하면 `onboardingRequired`가 false가 되고 H03 
 | --- | --- | --- |
 | requestId | String | 요청 id 그대로 (늦게 온 답 걸러내기) |
 | characterId | Long | 요청의 `characterId` 그대로 |
+| userMessageId · replyMessageId | Long | 이번 사용자 말 · 메이트 답장의 `messageId` (32와 같은 값, 55 메시지 지우기에 씀). 재전송이어도 같은 값. 대체 대사 · 안전 경고 답장도 저장되므로 값이 있다 (2026-12-01 프론트 요청: 통화 중 방금 주고받은 말을 32를 다시 부르지 않고 지울 수 있게). 28은 `done`에 들어감 |
 | content · emotion · motion · expression · fallback · audioBase64 | | 19번 `characters[]` 한 칸과 같음. `emotion` · `expression`은 첫 문장의 표정 |
 | lines | Array | 문장마다의 표정 (2026-12-01). `content`(그 문장) · `emotion`(표정 이름, 없으면 null) · `expression`(`name` · `file`, 없으면 null) 순서대로. 이어 붙이면(공백 하나) 위 `content`와 같다. 프론트는 그 문장을 보여 주거나 읽는 동안 그 표정을 켠다(null이면 앞 표정 그대로). 음성이 켜진 턴은 28 `audio` 조각에도 그 조각 문장의 표정이 붙는다. 대체 대사 · 안전 경고 · 재전송은 `content` 전체 한 줄에 표정 null |
 | narration | String | 말풍선 **위에** 보여 줄 지문 (제타처럼 짧은 서술). **이 연결에 고정한 에피소드(장면) 안에서 이 말을 하는 지금 메이트의 속마음과 처한 상황**이다. 근거는 지금 장면과 이 대화에 나온 것뿐. 눈에 보이는 것(손 · 시선 같은 동작, 표정, 옷, 배경)은 화면이 보여 주므로 쓰지 않는다. 길이 제한 없음. 음성으로 읽지 않는다. **지문은 코드가 정한 턴에만 있다** (2026-12-01, ADR 0053): 이번 연결에서 메이트가 아직 말하지 않았거나(첫 답), 메이트의 최근 말 두 개(16 첫마디 · 19 반응 포함)에 지문이 없을 때만. 그래서 많아야 세 답에 하나다. 다른 턴 · 대체 대사 · 안전 경고는 null (2026-11-29) |
@@ -1232,6 +1233,8 @@ H02에서 아바타를 저장하면 `onboardingRequired`가 false가 되고 H03 
 {
   "requestId": "9c3a...",
   "characterId": 4,
+  "userMessageId": 1042,
+  "replyMessageId": 1043,
   "content": "갑자기 그런 말 하지 마. …이상하잖아.",
   "narration": "칭찬 같은 말은 아직 어색하다. 창문 단속이나 마저 하고 싶다.",
   "emotion": "수줍음",
