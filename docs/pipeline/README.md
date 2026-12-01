@@ -217,7 +217,7 @@ LLM · TTS가 닿는 API만 적는다. 요청 · 응답 필드 전체는 [`docs/
 2. 안전 판정(`SafetyGuard.violation`). 위반이면 LLM 없이 거절 대사. 지금 기본 판정은 아무것도 잡지 않는다(`PassingSafetyChecker`, J-17).
 3. 정책 계획(`PolicyService.plan`, v10). 위반 턴은 건너뛴다. 대화 상태(`dialogue_states`)를 읽고:
    - 신호(`DialoguePolicy.signals`): 웃음만 · 맞장구("ㅇㅇ" · "응") · 짧음 · 질문 · 피곤 · 간다는 말.
-   - 읽기: 신호가 뚜렷하면 코드가 바로 정한다(`fastRead`. 예: 답 기다리는 질문에 웃음만 → tease, 단답 두 번 → switch, 피곤 → empathize). 아니면 결정 모델(`Decider`, 용도 DECIDE, Jev → 실패하면 Haiku)에 객관식 여섯: move(행동) · topic_status(화제 상태) · user_act(상대가 한 것) · user_mood(상대 기분) · pending(내 질문에 답했나, 답 기다리는 질문이 있을 때만). 확신이 낮으면(행동 0.5 · 기분 · 넘겨짐 0.6 미만) 그 답은 버린다. 읽기가 실패하면 follow로 계속한다.
+   - 읽기: 신호가 뚜렷하면 코드가 바로 정한다(`fastRead`. 예: 답 기다리는 질문에 웃음만 → tease, 단답 두 번 → switch, 피곤 → empathize). 아니면 결정 모델(`Decider`, 용도 DECIDE, Jev → 실패하면 Haiku)에 객관식 여섯: move(행동) · topic_status(화제 상태) · user_act(상대가 한 것) · user_mood(상대 기분) · attitude(상대 태도, 옛 말의 종류 12개 → 호감도 점수, ADR 0058) · pending(내 질문에 답했나, 답 기다리는 질문이 있을 때만). 확신이 낮으면(행동 0.5 · 기분 · 넘겨짐 · 태도 0.6 미만, 혐오/성적은 0.8 미만이면 무례로) 그 답은 버린다. 읽기가 실패하면 follow로 계속한다.
    - 가드(`guard`): 답 안 받은 질문 위에 또 묻지 않는다 · 최근 6답 중 질문 2개 이상이면 묻지 않는다 · 화제가 다 됐으면 switch · 상대가 꺼내 둔 얘기가 있으면 switch 대신 follow · 가라앉은 상대(속상 · 불안 · 피곤)에는 tease · switch 금지 · 같은 행동 3연속이면 바꿈 · 간다는 말에는 새 얘기 금지.
    - 사실 줄(`facts`): 조건이 맞는 줄만 카드 끝에(4-3). switch · initiate면 장면 소재 중 안 쓴 것 하나를 고른다(`material`).
 4. LLM을 한 번 부른다(`SceneChatPipeline.reply`). DB 트랜잭션은 열지 않는다. 20은 다 받고, 28은 스트리밍으로.
