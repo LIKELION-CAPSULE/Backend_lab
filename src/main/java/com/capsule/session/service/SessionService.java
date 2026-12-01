@@ -335,7 +335,7 @@ public class SessionService {
     public Optional<HeartbeatResponse> heartbeat(long userId, long sessionId, HeartbeatRequest req) {
         MateConnection s = inProgress(userId, sessionId);
         Instant now = now();
-        Optional<ConnectionTimes> t = req == null
+        Optional<ConnectionTimes> t = req == null || !MateConnection.validTaps(req.tapCount())
                 ? Optional.empty()
                 : times(s, req.connectedSeconds(), req.presentSeconds(), req.cameraOnSeconds(), req.pipSeconds(), now);
         if (t.isEmpty()) {
@@ -343,6 +343,7 @@ public class SessionService {
             return Optional.empty();
         }
         s.heartbeat(now, t.get());
+        s.recordTaps(req.tapCount()); // 쓰다듬기 누적 (api.md 21, 2026-12-01)
         return Optional.of(new HeartbeatResponse(minorRemaining(user(userId), s), now, stageUp(s, t.get(), now)));
     }
 
@@ -381,6 +382,7 @@ public class SessionService {
         }
         Instant now = now();
         ConnectionTimes t = requireTimes(s, req, now);
+        s.recordTaps(req.tapCount()); // 쓰다듬기 누적 (api.md 22, 없으면 마지막 heartbeat 값 그대로)
         return close(s, now, endType, t, draft);
     }
 
@@ -502,6 +504,7 @@ public class SessionService {
                 s.getCameraOnSeconds(),
                 s.getMessageCount(),
                 s.getReturnCount(),
+                s.getTapCount(),
                 new ReportResponse.MateRef(
                         characterId,
                         c.name(),
@@ -517,6 +520,9 @@ public class SessionService {
 
     /** 22: 21과 같은 검사 */
     private static ConnectionTimes requireTimes(MateConnection s, EndRequest req, Instant now) {
+        if (!MateConnection.validTaps(req.tapCount())) {
+            throw invalidConnectionTime(); // 21과 같은 검사 (0 ≤ tapCount ≤ 100,000)
+        }
         return times(s, req.connectedSeconds(), req.presentSeconds(), req.cameraOnSeconds(), req.pipSeconds(), now)
                 .orElseThrow(SessionService::invalidConnectionTime);
     }
