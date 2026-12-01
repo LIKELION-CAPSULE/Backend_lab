@@ -142,7 +142,7 @@ public record CharacterContent(
             sounds = sounds == null ? List.of() : List.copyOf(sounds);
         }
 
-        /** @param when 언제 쓰는지 (답 형식에 같이 나감) */
+        /** @param when 언제 쓰는지 (사람이 보는 메모. 프롬프트에는 태그 이름만 나간다, ADR 0053) */
         public record Tag(String name, String tag, String when) {}
 
         /** 고른 태그. 없으면 빈 값 */
@@ -177,7 +177,7 @@ public record CharacterContent(
         }
     }
 
-    /** 에피소드 없는 설정 (테스트 · 실험실에서 에피소드를 비운 설정. 서비스에서는 공통 프롬프트로 답한다) */
+    /** 에피소드 없는 설정 (테스트 · 실험실에서 에피소드를 비운 설정. 서비스에서는 LLM 없이 대체 대사로 답한다, ADR 0051) */
     public CharacterContent(
             long characterId,
             String code,

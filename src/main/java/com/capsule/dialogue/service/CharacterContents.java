@@ -45,8 +45,8 @@ public class CharacterContents {
     }
 
     /**
-     * 메이트 설정: 에피소드가 있는 캐릭터 설정 (ADR 0037). 답장 · 반응 · 말의 종류가 "메이트인가"를 이것 하나로 본다.
-     * 없으면(설정 없음 · 에피소드 없음) 공통 프롬프트로 답하는 캐릭터
+     * 메이트 설정: 에피소드가 있는 캐릭터 설정 (ADR 0037). 답장 · 반응이 "메이트인가"를 이것 하나로 본다.
+     * 없으면(설정 없음 · 에피소드 없음) LLM 없이 미리 쓴 대사 · 대체 대사로 답하는 캐릭터 (공통 프롬프트 경로는 지움, ADR 0051)
      */
     public Optional<CharacterContent> mate(long characterId) {
         return find(characterId).filter(c -> !c.episodes().isEmpty());
