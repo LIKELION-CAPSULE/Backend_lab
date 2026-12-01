@@ -620,9 +620,10 @@ public class DialogueService {
                                 .map(ReactionLine::content)
                                 .orElseGet(() -> fixedLines.replyFallback(characterId)));
         // 메이트 답의 숨긴 칸(표정 · 지문, ADR 0039). 지문은 화면에도 보인다 (명세 20 narration)
+        // 대체 대사는 숨긴 칸에 표시한다: 지난 만남 카드 · 기억이 "채린이 '놓쳤다'고 되풀이했다"처럼 적지 않게 (12/1 배포 사고 뒤)
         String aside = outcome.filter(o -> o.trace() != null)
                 .map(o -> (String) o.trace().get(SceneChatPipeline.ASIDE))
-                .orElse(null);
+                .orElse(violation.isPresent() ? null : MateScene.FALLBACK);
         MessageResponse response;
         Credits[] shortOf = {null}; // 답하는 사이 크레딧이 모자라짐 → 409 (아래)
         try {
@@ -811,10 +812,12 @@ public class DialogueService {
         // 벌점 선택은 20(비스트리밍)과 품질 측정에서만 — 스트리밍은 첫 글자가 먼저다
         boolean two = props.current().replyCandidates();
         boolean[] held = {false};
+        boolean[] received = {false}; // 토큰이 하나라도 왔으면 LLM은 살아 있다: 마감이 지나도 대체 대사로 바꾸지 않고 기다린다
         // 화면에 나간 게 있는지(대사 · 지문)를 게이트웨이에 알린다: 나간 뒤 실패하면 다시 부르지 않고, 숨긴 칸만 온 때는 대체 공급자로
         Llm.TextSink onText = new Llm.TextSink() {
             @Override
             public void accept(String raw) {
+                if (raw != null && !raw.isBlank()) received[0] = true;
                 if (two && last[0] == null) {
                     if (held[0] || !ReplyStream.firstDone(raw)) return;
                     List<ChatOutcome.Line> a = ReplyStream.lines(raw);
@@ -853,8 +856,9 @@ public class DialogueService {
         try {
             return Optional.ofNullable(call.get(props.current().llmBudget().toMillis(), TimeUnit.MILLISECONDS));
         } catch (TimeoutException e) {
-            // a가 탈락해 b를 기다리는 중: LLM은 돌고 있고 a는 이미 다 왔다. 대체 대사보다 몇 초 더 기다리는 게 낫다
-            if (held[0]) return await(call);
+            // 토큰이 흐르고 있으면(a가 아직 다 안 왔거나, a가 탈락해 b를 기다리는 중) LLM은 살아 있다: 대체 대사보다 몇 초 더
+            // 기다리는 게 낫다. 대체 대사는 마감까지 글자가 하나도 안 온 때만 (공급자가 응답을 시작도 못 한 때)
+            if (held[0] || received[0]) return await(call);
             if (state.compareAndSet(0, 2)) {
                 // 기다리기만 멈춘다: 진행 중인 LLM 호출은 끝까지 돌고 기록된다(20과 같음). 그 뒤 온 글은 state 2라 안 보낸다
                 log.warn("스트리밍 답장의 첫 대사가 {} 안에 안 옴, 고정 대사로 대체", props.current().llmBudget());
@@ -982,8 +986,10 @@ public class DialogueService {
         String header = LocalDate.now(clock.withZone(ClockConfig.KST)).format(CARD_DATE) + " "
                 + closing.connectedSeconds() / 60 + "분";
 
-        // 가린 답장 · 안전 위반 턴은 카드에도 넣지 않는다 (2026-11-23). 카드에 넣었다는 표시(pendingIds)는 같이 한다
-        List<ChatLine> cardLines = promptLines(closing.userId(), pending);
+        // 가린 답장 · 안전 위반 턴 · 대체 대사는 카드에도 넣지 않는다 (2026-11-23 · 12-02). 카드에 넣었다는 표시(pendingIds)는 같이 한다
+        List<ChatLine> cardLines = promptLines(
+                closing.userId(),
+                pending.stream().filter(DialogueService::notFallback).toList());
         boolean spoke = cardLines.stream().anyMatch(l -> USER.equals(l.sender())); // 가린 말뿐이면 카드 없음
         CompletableFuture<String> recap = cardLines.isEmpty() || !spoke
                 ? null
@@ -1083,9 +1089,11 @@ public class DialogueService {
 
     /** 지난 세션 흐름 카드를 오래된 것부터 줄마다. 없으면 null */
     private String recaps(long conversationId) {
+        // 머리말 날짜에 오늘과의 거리를 붙인다 ("12/02(오늘) 13분"): 없으면 모델이 '지난 만남 = 어제'로 읽었다 (12/2 새벽, 같은 날 연결을 "어제")
+        LocalDate today = LocalDate.now(clock.withZone(ClockConfig.KST));
         List<String> cards = recapRepository.findByConversationIdOrderByIdDesc(conversationId).stream()
                 .limit(props.current().recapMax())
-                .map(ConversationRecap::getContent)
+                .map(r -> MemoryKeeper.dated(r.getContent(), today))
                 .collect(java.util.stream.Collectors.toCollection(java.util.ArrayList::new));
         if (cards.isEmpty()) return null;
         java.util.Collections.reverse(cards);
@@ -1106,8 +1114,14 @@ public class DialogueService {
 
     private static List<ChatLine> lines(List<ChatMessage> chat) {
         return chat.stream()
-                .map(m -> new ChatLine(m.getSender(), m.getContent(), m.getAside()))
+                .map(m -> new ChatLine(
+                        m.getSender(), m.getContent(), MateScene.FALLBACK.equals(m.getAside()) ? null : m.getAside()))
                 .toList();
+    }
+
+    /** 대체 대사(LLM이 못 써서 미리 쓴 말)는 지난 만남 카드에 넣지 않는다: 메이트가 한 말이 아니라 사고의 흔적이다 */
+    private static boolean notFallback(ChatMessage m) {
+        return !MateScene.FALLBACK.equals(m.getAside());
     }
 
     private Optional<ChatMessage> question(Conversation conversation, MessageRequest request) {

@@ -513,6 +513,9 @@ public final class MateScene {
         return String.join("\n", L);
     }
 
+    /** 대체 대사(LLM 실패 · 마감)의 숨긴 칸 표식. 기록엔 남고 프롬프트 · 지난 만남 카드엔 안 간다 (DialogueService.lines · draft) */
+    public static final String FALLBACK = "대체 대사";
+
     /** 사실 줄 머리 (품질 측정 materials가 소재를 세는 데 쓴다) */
     static final String OWN = "네 쪽 얘기: ";
 

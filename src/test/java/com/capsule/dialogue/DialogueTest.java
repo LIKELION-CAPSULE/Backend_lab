@@ -420,6 +420,38 @@ class DialogueTest {
                 .andExpect(jsonPath("$.data.lines[0].expression").value(nullValue()));
         verify(llm, never()).complete(eq(LlmPurpose.CHAT), any(), any(), any(), any(), any());
         assertThat(rows(requestId)).isEqualTo(2);
+        // 대체 대사는 숨긴 칸에 표시된다: 지난 만남 카드 · 프롬프트에 메이트가 한 말로 들어가지 않게 (12/1 사고 뒤)
+        assertThat(jdbc.queryForObject(
+                        "SELECT aside FROM chat_messages WHERE request_id = ? AND sender = 'CHARACTER'",
+                        String.class,
+                        requestId))
+                .isEqualTo(com.capsule.dialogue.service.MateScene.FALLBACK);
+    }
+
+    @Test
+    void streamWaitsWhileTokensFlowEvenIfTheFirstCandidateIsNotDoneBySevenSeconds() throws Exception {
+        // 토큰은 오는데 a가 7초 안에 다 안 왔다(느린 공급자): 대체 대사로 바꾸지 않고 기다린다. 대체 대사는 글자가 하나도 안 왔을 때만
+        // (12/2 개발 서버: a를 기다리는 사이 마감이 걸려 가끔 "잠깐 놓쳤어"가 나갔다)
+        String half = "{\"a\":{\"expression\":\"웃음\",\"line\":\"잠깐";
+        String full = "{\"a\":{\"expression\":\"웃음\",\"line\":\"잠깐만 기다려.\",\"narration\":\"\"},"
+                + "\"b\":{\"expression\":\"웃음\",\"line\":\"응.\",\"narration\":\"\"}}";
+        doAnswer(invocation -> {
+                    java.util.function.Consumer<String> onText = invocation.getArgument(4);
+                    if (invocation.getArgument(0) != LlmPurpose.CHAT || onText == null)
+                        return invocation.callRealMethod();
+                    onText.accept(half);
+                    Thread.sleep(8_000);
+                    onText.accept(full);
+                    return new Llm.Result(full, null, 0L, 0, "end_turn", false);
+                })
+                .when(llm)
+                .complete(any(), any(), any(), any(), any(), any());
+        UUID requestId = UUID.randomUUID();
+        when(relationCommands.applyChatScore(eq(userId), eq(CHARACTER_ID), eq(sessionId), eq(requestId), any()))
+                .thenReturn(change(0, 80));
+
+        String body = streamed(requestId, "이거 어려워", MediaType.TEXT_EVENT_STREAM);
+        assertThat(body).contains("\"content\":\"잠깐만 기다려.\"").contains("\"fallback\":false");
     }
 
     @Test

@@ -41,9 +41,15 @@ public final class ReplyStream {
         return b < 0 ? t.substring(a) : t.substring(a, b);
     }
 
-    /** 후보 둘일 때 a가 다 왔나 ("b" 칸이 시작됨). 화면 · 음성은 그 뒤에만 흘린다: a가 검사에 걸리면 b로 바꾸는데 나간 글은 못 바꾼다 */
+    /**
+     * 후보 둘일 때 a의 문장이 다 왔나: a의 지문 칸("narration", 문장 뒤에 온다)이 시작됐거나 "b" 칸이 시작됨. 화면 · 음성은 그 뒤에만
+     * 흘린다(a가 검사에 걸리면 b로 바꾸는데 나간 글은 못 바꾼다). 지문이 다 쓰이기를 기다리지 않아 첫 글자 · 첫 소리가 그만큼 빠르다
+     */
     public static boolean firstDone(String raw) {
-        return raw != null && keyAt(raw, "b") >= 0;
+        if (raw == null) return false;
+        int a = keyAt(raw, "a");
+        if (a < 0) return false;
+        return keyAt(raw, "b") >= 0 || keyAt(raw.substring(a), "narration") >= 0;
     }
 
     /** 객체 칸 이름("a" · "b")의 자리(여는 따옴표). 따옴표 · 콜론까지 본다: 값 글 속 같은 글자는 따옴표가 이스케이프돼 안 잡힌다 */

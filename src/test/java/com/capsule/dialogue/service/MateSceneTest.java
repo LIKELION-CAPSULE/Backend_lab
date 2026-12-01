@@ -161,7 +161,8 @@ class MateSceneTest {
         // "그러니까" · "뭐래" · "품절이래"(받침 ㄹ이 아님) · "아니" · 는데 · 지 · 나는 평서문에 흔해 안 센다
         for (String q : List.of("왔냐.", "뭐 하니", "갈까…", "너도 할래?", "밥은 먹었냐", "넌 어딘데?", "먹을래", "뭘까"))
             assertThat(PromptVars.isQuestion(q)).as(q).isTrue();
-        for (String s : List.of("그러니까.", "아니.", "뭐래.", "품절이래.", "먹으래.", "뭐 하는데.", "됐지.", "그랬나.", "응", ""))
+        for (String s :
+                List.of("그러니까.", "아니.", "뭐래.", "품절이래.", "먹으래.", "뭐 하는데.", "됐지.", "그랬나.", "응", "", "당연하다니.", "믿으라니."))
             assertThat(PromptVars.isQuestion(s)).as(s).isFalse();
         assertThat(PromptVars.isQuestion(null)).isFalse();
     }
