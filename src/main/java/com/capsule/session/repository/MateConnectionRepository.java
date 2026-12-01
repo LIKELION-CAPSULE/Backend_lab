@@ -78,6 +78,14 @@ public interface MateConnectionRepository extends JpaRepository<MateConnection, 
     boolean metBefore(long userId, long characterId, long id);
 
     /**
+     * 이 연결보다 앞서(id가 작은 = 먼저 시작한) 이 메이트와 연결한 적이 있는지 (22 · 23 firstMeet, 2026-12-01).
+     * 끝난 뒤 다시 볼 때(23)는 뒤에 생긴 연결을 세면 안 돼서 metBefore와 따로 둔다. 취소한 연결은 빼고
+     */
+    @Query("select count(s) > 0 from MateConnection s where s.userId = :userId and s.characterId = :characterId"
+            + " and s.id < :id and (s.endType is null or s.endType <> 'CANCELLED')")
+    boolean metEarlier(long userId, long characterId, long id);
+
+    /**
      * 내 메이트 (api.md 37): 끝난 연결을 메이트별로 모은 값, 마지막 연결 시작이 최근인 순. 취소한 연결은 빼고.
      * 연결 수 · 시간 합계는 연결 시간 minSeconds 이상만 (짧은 연결 제외, 2026-12-01). 짧은 연결만 있는 메이트도 행은 남는다
      */
