@@ -22,7 +22,18 @@
 - 413 대신 400 INVALID_REQUEST: 명세 변경이 없지만 "JSON 형식이 틀림"과 섞여 원인을 알 수 없다.
 - 리프레시 쿠키 엔드포인트(7 · 24)에 Origin 검사 추가: Spring Security CORS 필터가 이미 허용 목록 밖 Origin을 403으로 막고 있어서(테스트로 확인) 넣지 않았다. 대신 이 동작을 user 테스트로 고정했다.
 
+## 2026-12-02 확인 결과
+- 개발 서버(= 12/1 베타 서버)에서 꾸밀 수 있었다. 로그인 화면 메이트(1분 60번)에 64번씩 보낸 결과:
+  - 그냥: 429 4번
+  - X-Forwarded-For 위조: 429 4번
+  - X-Real-IP 위조: 429 4번
+  - `Forwarded: for=` 위조: 429 0번
+- 해석: Railway 엣지는 X-Forwarded-For를 덮어쓰지만 `Forwarded`는 보낸 쪽 값을 그대로 넘긴다.
+- 대응:
+  - `framework`는 그대로 둔다. 실험실 · 관리자 검사(LabSecurityConfig · LabAdmins)가 이 값으로 프록시 뒤인지 안다.
+  - 같은 `ForwardedHeaderFilter`에서 `Forwarded` 헤더만 안 보이게 한다(`common.web.TrustedForwardedHeaders`). Boot 기본 필터는 뜨지 않는다(테스트로 고정).
+- 요청 본문 상한은 날 것의 URI(`getRequestURI`)로 봐서 `/%61pi/...`처럼 한 글자만 인코딩하면 빠졌다(운영에서 100KB 본문이 읽힘). 디코딩한 경로로 보고 `/internal/**`만 뺀다.
+
 ## 남은 일
-- 개발 서버(`framework`)에서 `Forwarded: for=…`를 바꿔 보낸 요청이 다른 주소로 세어지는지 확인. 꾸밀 수 있으면 dev-server의 `framework`를 없애고(https · 호스트 인식은 Swagger 등 쓰는 곳을 보고 따로) 실험실 로그인(`LabLoginController`)도 `ClientAddress` 방식으로.
-- 프론트가 API를 프록시(Cloudflare Worker 등)를 거쳐 부르면 백엔드가 보는 접속 주소가 몇 개로 줄어 주소별 제한이 서비스 전체 한도가 된다. 브라우저가 백엔드를 직접 부르는지 확인(지금 CORS · `SameSite=None` 설정은 직접 부르는 모양).
+- 프론트가 API를 프록시를 거쳐 부르면 백엔드가 보는 접속 주소가 몇 개로 준다. 그러면 주소별 제한이 서비스 전체 한도가 된다. 12/2에 확인: 베타 프론트는 `capsule.ai.kr/api/backend/**`(Vercel 프록시)로 부른다. Railway가 X-Forwarded-For를 덮어쓰므로 백엔드에는 Vercel 주소가 보일 것이다(미확인). 고르려면 Vercel이 붙이는 원래 주소 헤더를 믿되, 그 요청이 정말 Vercel을 거쳤는지 확인할 방법(공유 비밀 헤더 등)이 같이 필요하다. 프론트 · 인프라와 정한다.
 - JSON 검증 방식 통일(`@Valid` + DTO 애너테이션)과 의존성 취약점 스캔 도구 도입은 이 ADR 범위 밖. 각각 따로 정한다.
