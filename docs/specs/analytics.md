@@ -31,7 +31,8 @@
 | `mate_spoke` | 메이트가 먼저 한 말 (19 반응 · 말 걸기) | `mate_id`, `connection_id`, `trigger`, `intensity`, `llm`(LLM이 쓴 말인지, 아니면 미리 쓴 대사), `pipeline_version` |
 | `connection_ended` | 연결 끝 (22 · 자동 마감) | `mate_id`, `connection_id`, `end_type`, `connected_seconds`, `present_seconds`, `away_seconds`, `message_count`, `return_count`, `tap_count`, `stage_before`, `stage_after`, `stage_up` |
 | `credits_spent` | 크레딧 사용 (20 · 28 고급 · 보이스) | `amount`, `reason` (`VOICE` · `ADVANCED` · `VOICE_ADVANCED`) |
-| `credits_granted` | 출석 크레딧 (53) | `kind` (`ATTENDANCE`), `amount` |
+| `credits_granted` | 출석 크레딧 (53) · 보이스 환불 (28 '음성', 2026-12-01) | `kind` (`ATTENDANCE` · `REFUND`), `amount` |
+| `chat_limit_reached` | 기본 모드 하루 상한에 닿음 (20 '하루 상한', 2026-12-01) | `limit` |
 | `message_reported` | 답장 신고 (41) | `mate_id`, `category` |
 | `message_deleted` | 메시지 지우기 (55) | `mate_id` |
 
@@ -60,8 +61,8 @@
 
 | 채널 키 | 알림 | 기준 (5분 창) | 쉬는 시간 |
 |---|---|---|---|
-| `alerts` | 서버 오류(5xx) 급증 | 20번 | 30분 |
-| `alerts` | LLM 대체 대사 급증 | 10번 | 30분 |
+| `alerts` | 서버 오류(5xx) 비율 | 20번 이상이면서 요청의 2% 이상 (2026-12-01: 건수만 보면 규모가 커질수록 늘 울린다) | 30분 |
+| `alerts` | LLM 대체 대사 비율 | 10번 이상이면서 답장의 10% 이상 | 30분 |
 | `alerts` | 음성 실패 급증 (공급자 오류 · 동시 요청 자리 없음) | 10번 | 30분 |
 | `alerts` | 기억 정리 밀림 (자리를 10초 못 얻어 건너뜀) | 5번 | 30분 |
 | `alerts` | 배포됨 (서버가 뜰 때, 커밋) | 매번 | 없음 |

@@ -1254,7 +1254,12 @@ H02에서 아바타를 저장하면 `onboardingRequired`가 false가 되고 H03 
 
 > ✅ **200 OK**
 
-> ❌ **400** EMPTY_MESSAGE · INVALID_REQUEST (300자 초과 · 없는 `inputType` · `mode`) · CHARACTER_NOT_IN_SESSION · **403** CHAT_SUSPENDED (안전 위반 반복, `detail.until` = 풀리는 시각) · **404** CONNECTION_NOT_FOUND · **409** CONNECTION_ENDED · CREDIT_INSUFFICIENT (고급 모드인데 크레딧이 30보다 적음, `detail.credits`) · **429** TOO_MANY_REQUESTS (1분에 30번)
+> ❌ **400** EMPTY_MESSAGE · INVALID_REQUEST (300자 초과 · 없는 `inputType` · `mode`) · CHARACTER_NOT_IN_SESSION · **403** CHAT_SUSPENDED (안전 위반 반복, `detail.until` = 풀리는 시각) · **404** CONNECTION_NOT_FOUND · **409** CONNECTION_ENDED · CREDIT_INSUFFICIENT (고급 모드인데 크레딧이 30보다 적음, `detail.credits`) · **429** TOO_MANY_REQUESTS (1분에 30번) · DAILY_CHAT_LIMIT (기본 모드 공정 사용 상한, 아래 '하루 상한')
+
+#### 하루 상한 (2026-12-01, ADR 0056)
+
+- 기본 모드(크레딧 0) 답장은 사용자마다 하루(0시 KST) **300번**까지. 넘으면 **429 DAILY_CHAT_LIMIT**, `detail.resetAt` = 풀리는 시각(다음 0시, ISO). 고급 모드(크레딧을 씀)는 세지 않는다. 같은 `requestId` 재전송은 세지 않는다
+- 남용(자동 입력 등)으로 비용이 끝없이 나가는 것을 막는 선이다. 평소 사용(하루 20번 안팎)은 닿지 않는다. 값은 운영 설정 `capsule.dialogue.basic-daily-limit` (0이면 끔)
 
 #### 대화 모드 · 크레딧 (2026-11-23, 33 '크레딧 규칙')
 
@@ -1768,7 +1773,7 @@ event: done
 data: {"requestId":"9c3a...","characterId":4,"content":"딸기우유? …사 오면, 생각해 볼게.","narration":"딸기우유 얘기가 나오니 괜히 기분이 풀린다.","emotion":"웃음","motion":null,"expression":{"name":"웃음","file":"…"},"affinity":{"delta":0,"points":50,"stage":1,"stageName":"처음 만남","level":1,"levelUp":false},"fallback":false,"audioBase64":null}
 ```
 
-> ❌ 스트림을 열기 전 오류는 20번과 같은 **보통 JSON 에러 응답**(HTTP 상태 그대로): **400** EMPTY_MESSAGE · INVALID_REQUEST · CHARACTER_NOT_IN_SESSION · **404** CONNECTION_NOT_FOUND · **409** CONNECTION_ENDED · **429** TOO_MANY_REQUESTS (20번과 횟수를 같이 셈)
+> ❌ 스트림을 열기 전 오류는 20번과 같은 **보통 JSON 에러 응답**(HTTP 상태 그대로): **400** EMPTY_MESSAGE · INVALID_REQUEST · CHARACTER_NOT_IN_SESSION · **404** CONNECTION_NOT_FOUND · **409** CONNECTION_ENDED · **429** TOO_MANY_REQUESTS (20번과 횟수를 같이 셈) · DAILY_CHAT_LIMIT (20 '하루 상한')
 
 #### 서버가 하는 일
 
@@ -1793,6 +1798,7 @@ data: {"requestId":"9c3a...","characterId":4,"content":"딸기우유? …사 오
 - 자르는 단위: 문장 끝(`.` `!` `?` `…` `~` 줄바꿈)마다 TTS에 넘긴다. 첫 조각은 빨리 소리를 내려고 쉼표에서도 자름. 조각 순서는 `seq`로 지킨다
 - 읽기용 정리: 음성으로 보낼 때만 소리로 읽으면 어색한 것을 뺀다. 괄호 · 별표 지문(`(한숨)` `*웃음*`), 이모지, 자음 · 모음만 있는 말(`ㅋㅋ` `ㅠㅠ`), 늘이는 `~`, 겹친 부호(`!!` → `!`), 꺾쇠(`「」`)는 글자만 남김. 글(`reply` · `done`)은 그대로. 다 빼고 남는 게 없는 조각은 음성을 만들지 않음 (2026-11-24)
 - 대체 대사 · 안전 경고 턴도 음성을 보내지만 크레딧은 깎지 않음. 보이스 20은 LLM 답장이 성공한 턴만 (`charged`에 합쳐 나옴: 보이스 20 · 고급 30 · 둘 다 50, 같은 `requestId`는 한 번만)
+- **음성이 끝까지 못 나가면 보이스 20을 돌려준다** (2026-12-01, ADR 0056): `audio_end.complete`가 false인 턴(공급자 오류 · 동시 요청 자리 없음 · 중간에 끊김)에서 보이스 몫을 깎았으면, 그 턴이 끝날 때 34 내역에 `REFUND`(+20, "보이스 환불 · 메이트 이름")로 돌려준다. 사라지지 않는 크레딧. 같은 `requestId`는 한 번만. `done.charged`는 이미 보낸 값이라 그대로다(33 · 34로 확인)
 - 같은 `requestId` 재전송은 음성 없이 `done`만 (`voice` false)
 - 음성 공급자는 메이트마다 고른다 (2026-11-30, ADR 0046): 메이트 데이터의 모델(`characters.tts_model`)이 공급자를 정한다. `eleven_`로 시작하면 ElevenLabs, 그 밖(`gpt-4o-mini-tts` · `tts-1` 등)은 OpenAI. 모델이 비었으면 운영 설정의 기본 공급자 (`capsule.tts.provider`: `fake` · `openai` · `elevenlabs`). 기본은 가짜 음성(무음 조각)이라 비용이 들지 않음. 공급자가 달라도 API · 프론트는 그대로 (`audio`는 늘 mp3)
 - 메이트별 목소리 · 모델 · 말투 지시는 메이트 데이터(`characters.tts_voice` · `tts_model` · `tts_instructions`, 2026-11-25, ADR 0036). ElevenLabs면 `tts_voice` = 목소리 ID, `tts_model` = 모델 ID(예: `eleven_v4_turbo`), 말투 지시는 쓰지 않음. 메이트 모델의 공급자 키가 서버에 없으면 메이트 칸을 무시하고 기본 공급자의 기본 목소리. 목소리만 비었으면 그 공급자의 기본 목소리. 31의 `voiceSampleUrl`은 같은 값으로 만든 샘플이라 대화 목소리와 같음. 비어 있으면 운영 설정 기본값. 메이트별로 어떤 목소리를 쓸지는 확정 필요 (J-10)
@@ -2070,7 +2076,7 @@ data: {"chunks":2,"complete":true}
 
 | 이름 | 타입 | 설명 |
 | --- | --- | --- |
-| items | Array | `id` · `type`(`ATTENDANCE` · `INVITE` · `BUSINESS` · `USE` · `EXPIRE`) · `title` · `change`(지급 +, 사용 · 소멸 −) · `balanceAfter`(이 변동 뒤 전체 잔액) · `createdAt`. `BUSINESS`(운영 지급, 2026-11-29)는 `filter=ALL`에만 나온다 |
+| items | Array | `id` · `type`(`ATTENDANCE` · `INVITE` · `BUSINESS` · `REFUND` · `USE` · `EXPIRE`) · `title` · `change`(지급 +, 사용 · 소멸 −) · `balanceAfter`(이 변동 뒤 전체 잔액) · `createdAt`. `BUSINESS`(운영 지급, 2026-11-29) · `REFUND`(음성이 끝까지 못 나간 턴의 보이스 환불, 2026-12-01, 28 '음성')는 `filter=ALL`에만 나온다 |
 | nextCursor | String | 더 이전 내역. 없으면 null |
 
 - `title`: 출석 "출석" · 소멸 "출석분 소멸" · 초대 "친구 초대 · <상대 닉네임>님 …" · 운영 지급 "캡슐 지급" · 사용은 차감하는 쪽이 정함 (예: "보이스 대화 · 채린"). 문구는 확정 필요

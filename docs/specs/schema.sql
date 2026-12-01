@@ -173,6 +173,7 @@
 --
 -- 2026-12-01 변경 (운영 신호, ADR 0056)
 --   - ops_outbox 추가 (새 모듈 ops): 서버 이벤트(Mixpanel) · 알림(Slack)을 보낼 표
+--   - credit_grants.kind · credit_ledger.type에 REFUND 추가: 음성이 끝까지 못 나간 턴의 보이스 20 환불 (api.md 28 '음성'). 사라지지 않음, source = 'voice:<requestId>'로 한 번만
 -- =====================================================================
 
 BEGIN;
@@ -279,33 +280,34 @@ CREATE TABLE mate_alerts (
 CREATE TABLE credit_grants (
     id          bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     user_id     bigint      NOT NULL REFERENCES users (id),
-    kind        text        NOT NULL CHECK (kind IN ('ATTENDANCE', 'INVITE', 'BUSINESS')),
+    kind        text        NOT NULL CHECK (kind IN ('ATTENDANCE', 'INVITE', 'BUSINESS', 'REFUND')),
     amount      int         NOT NULL CHECK (amount > 0),
     remaining   int         NOT NULL,
     granted_on  date,                                   -- ATTENDANCE만
-    source      text,                                   -- INVITE만 (중복 지급 방지)
+    source      text,                                   -- INVITE · REFUND만 (중복 지급 방지. REFUND는 'voice:<requestId>')
     expires_at  timestamptz,                            -- ATTENDANCE만
     expired_at  timestamptz,                            -- 소멸 처리한 시각 (남은 양은 그대로 두고 표시)
     created_at  timestamptz NOT NULL DEFAULT now(),
     CHECK (remaining BETWEEN 0 AND amount),
     CHECK ((kind = 'ATTENDANCE') = (granted_on IS NOT NULL AND expires_at IS NOT NULL)),
-    CHECK ((kind = 'INVITE') = (source IS NOT NULL))
+    CONSTRAINT credit_grants_source_check CHECK ((kind IN ('INVITE', 'REFUND')) = (source IS NOT NULL))
 );
 CREATE UNIQUE INDEX uq_credit_grants_attendance ON credit_grants (user_id, granted_on) WHERE kind = 'ATTENDANCE';
 CREATE UNIQUE INDEX uq_credit_grants_invite ON credit_grants (user_id, source) WHERE kind = 'INVITE';
+CREATE UNIQUE INDEX uq_credit_grants_refund ON credit_grants (user_id, source) WHERE kind = 'REFUND';
 
 -- 크레딧 내역 (34). 바뀔 때마다 한 행, balance_after = 그 뒤 전체 잔액
 CREATE TABLE credit_ledger (
     id            bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     user_id       bigint      NOT NULL REFERENCES users (id),
-    type          text        NOT NULL CHECK (type IN ('ATTENDANCE', 'INVITE', 'BUSINESS', 'USE', 'EXPIRE')),
+    type          text        NOT NULL CHECK (type IN ('ATTENDANCE', 'INVITE', 'BUSINESS', 'REFUND', 'USE', 'EXPIRE')),
     title         text        NOT NULL,
     change        int         NOT NULL CHECK (change <> 0),
     balance_after int         NOT NULL CHECK (balance_after >= 0),
     request_id    uuid,                                 -- USE면 요청 id (같은 요청은 한 번만 차감)
     created_at    timestamptz NOT NULL DEFAULT now(),
     CHECK ((type = 'USE') = (request_id IS NOT NULL)),
-    CONSTRAINT credit_ledger_change_sign_check CHECK ((change > 0) = (type IN ('ATTENDANCE', 'INVITE', 'BUSINESS')))
+    CONSTRAINT credit_ledger_change_sign_check CHECK ((change > 0) = (type IN ('ATTENDANCE', 'INVITE', 'BUSINESS', 'REFUND')))
 );
 CREATE INDEX idx_credit_ledger_user ON credit_ledger (user_id, id);
 CREATE UNIQUE INDEX uq_credit_ledger_request ON credit_ledger (user_id, request_id) WHERE request_id IS NOT NULL;
