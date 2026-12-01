@@ -4,6 +4,7 @@ import com.capsule.dialogue.config.LlmProperties;
 import com.capsule.dialogue.config.TtsProperties;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.function.Consumer;
@@ -23,9 +24,13 @@ public class ElevenLabsTtsClient implements TtsClient {
     private final TtsProperties.ElevenLabs props;
 
     public ElevenLabsTtsClient(LlmProperties llm, TtsProperties.ElevenLabs props, String apiKey) {
+        this(llm, props, apiKey, llm.httpTimeout());
+    }
+
+    /** @param timeout 조각 하나의 응답 한도 (TtsProperties.httpTimeout) */
+    public ElevenLabsTtsClient(LlmProperties llm, TtsProperties.ElevenLabs props, String apiKey, Duration timeout) {
         this.props = props;
-        this.http = LlmHttp.client(
-                props.baseUrl(), llm.connectTimeout(), llm.httpTimeout(), h -> h.set("xi-api-key", apiKey));
+        this.http = LlmHttp.client(props.baseUrl(), llm.connectTimeout(), timeout, h -> h.set("xi-api-key", apiKey));
     }
 
     @Override

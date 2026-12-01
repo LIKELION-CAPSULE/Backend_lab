@@ -45,8 +45,22 @@ public class OutboxSender {
         }
         if (rows.isEmpty()) return;
         sendMixpanel(rows.stream().filter(r -> "MIXPANEL".equals(r.sink())).toList());
-        rows.stream().filter(r -> "SLACK".equals(r.sink())).forEach(this::sendSlack);
+        List<Row> slackRows =
+                rows.stream().filter(r -> "SLACK".equals(r.sink())).toList();
+        // Slack은 한 건씩(최대 15초)이라 느리면 빌림 시간(5분)을 넘겨 다른 서버가 같은 행을 다시 집는다(알림 두 번).
+        // 예산을 넘으면 남은 행은 바로 다음 차례로 돌려놓는다
+        long deadline = System.nanoTime() + SLACK_BUDGET.toNanos();
+        for (int i = 0; i < slackRows.size(); i++) {
+            if (System.nanoTime() > deadline) {
+                outbox.later(ids(slackRows.subList(i, slackRows.size())), Duration.ZERO);
+                return;
+            }
+            sendSlack(slackRows.get(i));
+        }
     }
+
+    /** 한 번 비우기에서 Slack에 쓰는 시간 (빌림 5분 - Mixpanel 최악 80초보다 짧게) */
+    static final Duration SLACK_BUDGET = Duration.ofMinutes(2);
 
     private void sendMixpanel(List<Row> rows) {
         if (rows.isEmpty()) return;

@@ -27,7 +27,7 @@ public class OpenAiTtsClient implements TtsClient {
     public OpenAiTtsClient(LlmProperties llm, TtsProperties props) {
         LlmProperties.Provider settings = llm.openai();
         this.props = props;
-        this.http = LlmHttp.client(settings.baseUrl(), llm.connectTimeout(), llm.httpTimeout(), h -> {
+        this.http = LlmHttp.client(settings.baseUrl(), llm.connectTimeout(), props.httpTimeout(), h -> {
             if (settings.hasKey()) h.setBearerAuth(settings.apiKey());
         });
     }

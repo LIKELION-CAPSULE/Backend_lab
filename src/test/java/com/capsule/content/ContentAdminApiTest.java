@@ -350,6 +350,11 @@ class ContentAdminApiTest {
 
             send("PUT", url, "{\"voice\": \"Nova!\"}", TOKEN).andExpect(status().isBadRequest());
             send("PUT", url, "{\"model\": \"../x\"}", TOKEN).andExpect(status().isBadRequest());
+            // 목소리 · 모델이 다른 공급자: 매 턴 음성이 실패하니 저장하지 않는다 (ADR 0046)
+            send("PUT", url, "{\"model\": \"eleven_v4_turbo\"}", TOKEN).andExpect(status().isBadRequest());
+            send("PUT", url, "{\"voice\": \"7az603kwxfeI4TOvhVSu\"}", TOKEN).andExpect(status().isBadRequest());
+            send("PUT", url, "{\"voice\": \"7az603kwxfeI4TOvhVSu\", \"model\": \"eleven_v4_turbo\"}", TOKEN)
+                    .andExpect(status().isOk());
             send("PUT", url, "{\"samplePath\": \"" + prefix + "a.png\"}", TOKEN).andExpect(status().isBadRequest());
             send("PUT", url, "{\"instructions\": \"" + "가".repeat(1001) + "\"}", TOKEN)
                     .andExpect(status().isBadRequest());

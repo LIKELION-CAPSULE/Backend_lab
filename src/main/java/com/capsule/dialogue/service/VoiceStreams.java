@@ -79,6 +79,8 @@ public class VoiceStreams {
             }
             try {
                 inner.speak(speech, onChunk);
+            } catch (VoiceStream.Closed e) {
+                throw e; // 받는 쪽이 닫혀 멈춘 것: 공급자 실패가 아니다
             } catch (RuntimeException e) {
                 failed(e.getClass().getSimpleName());
                 throw e;
@@ -131,7 +133,10 @@ public class VoiceStreams {
     private Speech speech(long userId, long mateId, String text, String tags) {
         String speed = settings.settings(userId).voiceSpeed();
         // 메이트 모델이 공급자를 고른다 (ADR 0046). 그 공급자 키가 서버에 없으면 메이트 칸을 통째로 무시하고 기본 공급자 · 기본 목소리
-        VoiceInfo mate = mates.voice(mateId).filter(v -> tts.accepts(v.model())).orElse(NONE);
+        VoiceInfo saved = mates.voice(mateId).orElse(NONE);
+        VoiceInfo mate = tts.accepts(saved.model()) ? saved : NONE;
+        if (mate == NONE && saved != NONE)
+            log.warn("메이트 {} 목소리 모델 {}의 공급자 키가 서버에 없어 기본 목소리로 읽는다", mateId, saved.model());
         String model = blank(mate.model()) ? null : mate.model();
         // 모델로 공급자를 골랐는데 목소리가 비었으면 null: 그 공급자의 기본 목소리 (기본 공급자 목소리를 다른 공급자에 보내지 않게)
         String voice = !blank(mate.voice()) ? mate.voice() : model == null ? props.voiceFor(mateId) : null;

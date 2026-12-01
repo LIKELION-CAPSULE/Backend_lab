@@ -26,6 +26,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 public class OpsSignals {
 
     private static final Logger log = LoggerFactory.getLogger(OpsSignals.class);
+    private static final java.util.concurrent.atomic.AtomicLong lastWarn = new java.util.concurrent.atomic.AtomicLong();
 
     private static final ExecutorService THREADS = Executors.newVirtualThreadPerTaskExecutor();
 
@@ -73,7 +74,10 @@ public class OpsSignals {
             try {
                 work.run();
             } catch (RuntimeException e) {
-                log.warn("운영 신호 실패 (업무에는 영향 없음): {}", e.toString());
+                // Redis 장애 중에는 요청마다 실패한다: 로그는 1분에 한 줄만
+                long now = System.currentTimeMillis(), prev = lastWarn.get();
+                if (now - prev >= 60_000 && lastWarn.compareAndSet(prev, now))
+                    log.warn("운영 신호 실패 (업무에는 영향 없음, 1분에 한 번만 남김): {}", e.toString());
             }
         };
         // 늘 다른 스레드에서: 커밋 직후(afterCommit)엔 끝난 트랜잭션 자원이 아직 묶여 있어 그 자리에서 쓴 행은 커밋되지 않는다.
