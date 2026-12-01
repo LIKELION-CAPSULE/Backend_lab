@@ -714,10 +714,21 @@ class DialogueTest {
         UUID requestId = UUID.randomUUID();
         when(relationCommands.applyChatScore(eq(userId), eq(CHARACTER_ID), eq(sessionId), eq(requestId), any()))
                 .thenReturn(change(1, 81));
-        send(requestId, "졸려").andExpect(status().isOk());
+        // 20 userMessageId · replyMessageId (2026-12-01): 32 messageId와 같은 값, 재전송이어도 같은 값
+        send(requestId, "졸려")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.userMessageId").isNumber())
+                .andExpect(jsonPath("$.data.replyMessageId").isNumber());
+        long userMessageId = jdbc.queryForObject(
+                "SELECT id FROM chat_messages WHERE request_id = ? AND sender = 'USER'", Long.class, requestId);
+        long replyMessageId = jdbc.queryForObject(
+                "SELECT id FROM chat_messages WHERE request_id = ? AND sender = 'CHARACTER'", Long.class, requestId);
+        assertThat(replyMessageId).isGreaterThan(userMessageId);
 
         send(requestId, "졸려")
                 .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.userMessageId").value(userMessageId))
+                .andExpect(jsonPath("$.data.replyMessageId").value(replyMessageId))
                 .andExpect(jsonPath("$.data.content").value(endsWith(FAKE_TAIL)))
                 .andExpect(jsonPath("$.data.affinity.delta").value(0))
                 .andExpect(jsonPath("$.data.affinity.points").value(80));

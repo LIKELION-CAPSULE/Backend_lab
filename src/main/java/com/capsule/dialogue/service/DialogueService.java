@@ -591,6 +591,8 @@ public class DialogueService {
                 return new MessageResponse(
                         requestId,
                         characterId,
+                        userMessageId(conversation, requestId),
+                        saved.getId(),
                         reply,
                         MateScene.narration(aside),
                         emotion,
@@ -801,6 +803,8 @@ public class DialogueService {
                     return new MessageResponse(
                             request.requestId(),
                             session.characterId(),
+                            userMessageId(conversation, request.requestId()),
+                            m.getId(),
                             m.getContent(),
                             MateScene.narration(m.getAside()),
                             null,
@@ -979,6 +983,13 @@ public class DialogueService {
 
     private Optional<ChatMessage> question(Conversation conversation, MessageRequest request) {
         return messages.findByConversationIdAndRequestIdAndSender(conversation.getId(), request.requestId(), USER);
+    }
+
+    /** 20 · 28 userMessageId: 이번 requestId의 사용자 말 id (32 messageId, 55로 지움). 없으면(이미 지움) null */
+    private Long userMessageId(Conversation conversation, UUID requestId) {
+        return messages.findByConversationIdAndRequestIdAndSender(conversation.getId(), requestId, USER)
+                .map(ChatMessage::getId)
+                .orElse(null);
     }
 
     /** 서비스 LLM 호출의 마감: 이 시각이 지나면 게이트웨이가 새 호출을 시작하지 않는다 (결과가 버려지므로) */
