@@ -59,6 +59,8 @@
 | 53 | 크레딧 | POST | `/api/attendance/check-in` | 오늘 출석하기 |
 | 54 | 연결 | GET | `/api/connections` | 끝난 연결 목록 |
 | 55 | 대화 | DELETE | `/api/mates/{mateId}/messages/{messageId}` | 메시지 지우기 |
+| 56 | 온보딩 · 홈 | GET | `/api/me/consents` | 약관 동의 내역 |
+| 57 | 온보딩 · 홈 | PUT | `/api/me/consents/{code}` | 선택 약관 동의 · 철회 |
 
 순서 15는 노션에 없음 (번호 비어 있음). 본문의 순서는 대체로 번호순이고, 49는 6 바로 뒤에 있다.
 
@@ -1323,12 +1325,17 @@ H02에서 아바타를 저장하면 `onboardingRequired`가 false가 되고 H03 
 | presentSeconds | Integer | O | 함께한 시간 = 카메라가 켜져 있고 얼굴이 보인 시간 |
 | cameraOnSeconds | Integer | O | 카메라를 켠 시간 |
 | pipSeconds | Integer | O | PIP로 띄운 시간 |
+| tapCount | Integer | X | 이번 연결에서 메이트를 쓰다듬은 횟수 (연결 시작부터 누적, 2026-12-01). 없으면 지난 값 그대로 |
 
 ```json
-{ "connectedSeconds": 1800, "presentSeconds": 1620, "cameraOnSeconds": 1700, "pipSeconds": 900 }
+{ "connectedSeconds": 1800, "presentSeconds": 1620, "cameraOnSeconds": 1700, "pipSeconds": 900, "tapCount": 12 }
 ```
 
-검사: 0 ≤ `presentSeconds` ≤ `cameraOnSeconds` ≤ `connectedSeconds` ≤ 시작부터 지난 시간, 0 ≤ `pipSeconds` ≤ `connectedSeconds`
+검사: 0 ≤ `presentSeconds` ≤ `cameraOnSeconds` ≤ `connectedSeconds` ≤ 시작부터 지난 시간, 0 ≤ `pipSeconds` ≤ `connectedSeconds`, 0 ≤ `tapCount` ≤ 100,000
+
+- `tapCount`는 누적값이라 서버는 지금까지 받은 값보다 큰 값만 저장한다(줄어든 값 · 늦게 온 heartbeat는 무시). 자동 마감(6시간)되면 마지막으로 받은 값이 연결 기록에 남는다
+
+> 2026-12-01: `tapCount` 추가 (프론트 요청: 연결 기록의 「이번 통화에서 쓰다듬은 횟수」를 다른 기기 · 탭에서도 보이게)
 
 #### 🛬 Response
 
@@ -1393,6 +1400,7 @@ H02에서 아바타를 저장하면 `onboardingRequired`가 false가 되고 H03 
 | 이름 | 타입 | 필수 | 설명 |
 | --- | --- | --- | --- |
 | connectedSeconds · presentSeconds · cameraOnSeconds · pipSeconds | Integer | O | 21 heartbeat와 같음 (검사도 같음) |
+| tapCount | Integer | X | 쓰다듬은 횟수 누적 (21과 같음, 2026-12-01). 없으면 마지막 heartbeat 값 |
 | endType | String | X | `NORMAL`(직접 끊기, 기본) · `AUTO_AWAY`(자리 비움 · 입력 없음 10분) · `MINOR_LIMIT`(청소년 3시간) · `CANCELLED`(전화 받기 연출 중 취소, 통화 화면을 열기 전, 2026-11-28 아래 '취소') |
 
 ```json
@@ -1414,6 +1422,7 @@ H02에서 아바타를 저장하면 `onboardingRequired`가 false가 되고 H03 
 | cameraOnSeconds | Integer | 카메라 켠 시간 (연결 기록 '함께한 시간(캠)', SCR-21). 2026-11-24 (화면 대조) |
 | messageCount | Integer | 이 연결에서 답장까지 받은 대화 턴 수 (메시지 전송 20 · 28이 답장을 저장할 때 +1, 2026-11-23 6단계) |
 | returnCount | Integer | 자리 비운 뒤 돌아온 횟수 (`RETURN` 이벤트 수) |
+| tapCount | Integer | 이번 연결에서 쓰다듬은 횟수 (21 · 22로 받은 누적값 중 가장 큰 값, 없으면 0. 2026-12-01) |
 | mate | Object | `id`, `name`, `illustrationUrl`(전신), `myRole` |
 | relation | Object | 친밀도 (5단계 · 2026-11-23): `stageBefore` · `stageAfter`(1~5) · `stageName`(끝난 뒤 단계 이름, 메이트마다 다름) · `stageUp` · `creditedSeconds`(이번에 인정된 시간) · `nextStageSeconds`(다음 단계까지 남은 인정 시간, 5단계면 null) · `stageProgress`(지금 단계 안에서 얼마나 왔는지 0~100, 5단계면 100. SCR-21 친밀도 막대, 2026-11-24 (화면 대조)) · `unlocked[]`(이번에 열린 것 `type`(EXPRESSION · VOICE_LINE) · `title` · `unlockStage` · `expressionName` · `assetUrl`) |
 | referralReward | Object | 이 연결로 초대 보상(받은 사람 몫)을 받았으면 `{ "amount": 1000 }`, 아니면 null (8단계 · 2026-11-23) |
@@ -1442,7 +1451,7 @@ H02에서 아바타를 저장하면 `onboardingRequired`가 false가 되고 H03 
 json
 
 ```json
-{  "connectionId": 512,  "startedAt": "2026-11-07T05:00:02Z", "endedAt": "2026-11-07T06:05:10Z", "endType": "NORMAL",  "connectedSeconds": 3300, "presentSeconds": 2880, "awaySeconds": 300, "messageCount": 18,  "returnCount": 2,  "mate": { "id": 1, "name": "채린", "illustrationUrl": "https://cdn.../chaerin/full.png", "myRole": "같은 반 친구" },  "relation": { "stageBefore": 2, "stageAfter": 3, "stageName": "친구", "stageUp": true, "creditedSeconds": 3300, "nextStageSeconds": 36000, "unlocked": [ { "type": "EXPRESSION", "title": "수줍은 웃음", "unlockStage": 3, "expressionName": "shy", "assetUrl": null } ] },  "closingLine": "내일도 늦으면 딸기우유 쏘는 거다. …조심히 가.",  "referralReward": null}
+{  "connectionId": 512,  "startedAt": "2026-11-07T05:00:02Z", "endedAt": "2026-11-07T06:05:10Z", "endType": "NORMAL",  "connectedSeconds": 3300, "presentSeconds": 2880, "awaySeconds": 300, "messageCount": 18,  "returnCount": 2,  "tapCount": 12,  "mate": { "id": 1, "name": "채린", "illustrationUrl": "https://cdn.../chaerin/full.png", "myRole": "같은 반 친구" },  "relation": { "stageBefore": 2, "stageAfter": 3, "stageName": "친구", "stageUp": true, "creditedSeconds": 3300, "nextStageSeconds": 36000, "unlocked": [ { "type": "EXPRESSION", "title": "수줍은 웃음", "unlockStage": 3, "expressionName": "shy", "assetUrl": null } ] },  "closingLine": "내일도 늦으면 딸기우유 쏘는 거다. …조심히 가.",  "referralReward": null}
 ```
 
 > ✅ **200 OK** (이미 끝난 연결도 200 + 같은 결과)
@@ -2701,3 +2710,88 @@ data: {"chunks":2,"complete":true}
 - 지우지 않고 가린다(`hidden_at`, 41 · 47과 같음): 대화방(32) · 다음 답장의 이전 대화 · 연결 끝 흐름 카드에서 빠진다
 - 이미 정리된 기억(메이트가 기억한 사실)은 지우지 않는다. 기억까지 지우려면 47
 - 연결 중에도 지울 수 있다. 다음 답장부터 빠짐
+
+## 56. GET /api/me/consents — 약관 동의 내역
+- 분류: 온보딩 · 홈
+- 설명: 계정 설정 「약관」 탭. 약관마다 동의 여부 · 동의한 버전 · 동의일
+- 와이어프레임: 계정 설정 약관 탭 (프론트 요청 2026-12-01)
+
+> 2026-12-01: 추가 (프론트 요청)
+
+- 테이블: `terms`, `term_versions`, `user_terms` · 인증: 필요
+- 대상: 지금 시행 중인 약관 전부(1 `GET /api/terms`와 같은 약관 · 같은 순서)
+- 동의 여부는 그 약관(어느 버전이든)의 `user_terms` 마지막 행으로 정한다. `user_terms`는 추가만 하는 기록이라 철회도 `agreed = false` 행으로 남는다 (schema.sql)
+
+#### [GET] /api/me/consents
+
+#### 🛬 Response
+
+| 이름 | 타입 | 설명 |
+| --- | --- | --- |
+| consents | Array | 약관 표시 순서(1과 같음) |
+
+`consents[]`
+
+| 이름 | 타입 | 설명 |
+| --- | --- | --- |
+| code · name · required | String · String · Boolean | 1의 `code` · `name` · `required` |
+| termVersionId | Long | 마지막으로 동의하거나 철회한 버전 id. 기록이 없으면 null |
+| latestTermVersionId | Long | 지금 시행 중인 최신 버전 id (1의 `termVersionId`) |
+| agreed | Boolean | 지금 동의한 상태인지 |
+| agreedAt | String | 동의한 시각 (UTC ISO-8601, 공통 규칙). 지금 동의 상태가 아니면 null |
+| withdrawnAt | String | 철회한 시각. 마지막 기록이 철회일 때만, 아니면 null |
+
+```json
+{ "consents": [
+  { "code": "SERVICE", "name": "이용약관", "required": true, "termVersionId": 1, "latestTermVersionId": 1,
+    "agreed": true, "agreedAt": "2026-11-28T01:12:00Z", "withdrawnAt": null },
+  { "code": "MARKETING", "name": "마케팅 정보 수신 동의", "required": false, "termVersionId": 4, "latestTermVersionId": 4,
+    "agreed": false, "agreedAt": null, "withdrawnAt": "2026-12-01T00:00:00Z" }
+] }
+```
+
+> ✅ **200 OK** · ❌ **401** UNAUTHORIZED
+
+#### 프론트 참고
+
+- 시각은 공통 규칙대로 UTC(`Z`)다. 요청 예시의 `+09:00`가 아니라서 화면에서 한국 시간으로 바꿔 보여 준다
+- `termVersionId` ≠ `latestTermVersionId`면 사용자가 동의한 뒤 약관이 새 버전으로 바뀐 것. 필수 약관의 재동의 화면은 이번 범위가 아니다(확정 필요)
+
+## 57. PUT /api/me/consents/{code} — 선택 약관 동의 · 철회
+- 분류: 온보딩 · 홈
+- 설명: 선택 약관(지금은 `MARKETING`)을 켜고 끈다. 필수 약관은 철회할 수 없다
+
+> 2026-12-01: 추가 (프론트 요청)
+
+- 테이블: `user_terms` (추가만) · 인증: 필요
+
+#### [PUT] /api/me/consents/{code}
+
+#### 🛫 Request
+
+| 이름 | 타입 | 필수 | 설명 |
+| --- | --- | --- | --- |
+| agreed | Boolean | O | true 동의 · false 철회 |
+| termVersionId | Long | 동의할 때 O | 동의하는 버전 id. 그 약관의 지금 최신 버전(56 `latestTermVersionId`)이어야 함. 철회할 때는 보내지 않아도 됨 |
+
+```json
+{ "agreed": false }
+{ "agreed": true, "termVersionId": 4 }
+```
+
+#### 🛬 Response
+
+56 `consents[]` 한 건과 같은 모양 (바꾼 뒤 상태)
+
+#### 서버가 하는 일
+
+1. `code`가 지금 시행 중인 약관이 아니면 404 NOT_FOUND
+2. 필수 약관을 철회하면(`agreed: false`) 400 TERMS_REQUIRED. 필수 약관도 최신 버전에 다시 동의하는 것(`agreed: true`)은 된다
+3. 동의: `termVersionId`가 없거나 그 약관의 최신 버전이 아니면 400 INVALID_REQUEST
+4. 지금 상태와 같으면(이미 같은 버전에 동의 · 이미 철회 · 동의한 적 없는데 철회) 기록을 더하지 않고 지금 상태를 돌려준다. 다르면 `user_terms`에 한 행 추가 (철회는 마지막으로 동의한 버전으로 `agreed = false`)
+
+> ✅ **200 OK** · ❌ **400** TERMS_REQUIRED (필수 약관 철회) · INVALID_REQUEST (`agreed` 없음 · 동의인데 `termVersionId` 없음 · 최신 버전이 아님) · **401** UNAUTHORIZED · **404** NOT_FOUND (없는 약관 code)
+
+#### 프론트 참고
+
+- 마케팅 수신 동의를 보고 보내는 발송은 지금 없다. 서버가 보내는 메일은 인증번호(2) · 비밀번호 재설정(25)뿐이고 알림(43)은 서비스 안 알림이다. 마케팅 메일 · 알림을 만들 때 이 동의(`MARKETING`의 마지막 기록)를 보고 보내도록 한다
