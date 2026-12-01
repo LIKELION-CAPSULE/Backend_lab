@@ -1428,6 +1428,15 @@ H02에서 아바타를 저장하면 `onboardingRequired`가 false가 되고 H03 
 | referralReward | Object | 이 연결로 초대 보상(받은 사람 몫)을 받았으면 `{ "amount": 1000 }`, 아니면 null (8단계 · 2026-11-23) |
 | betaFeedbackAvailable | Boolean | 오늘(0시 기준) 베타 평가(42 `RATING`)를 아직 안 했으면 true → 연결 기록 위에 평가 카드 (SCR-55, 2026-11-23) |
 | closingLine | String | 마무리 한마디 (연결 끝 화면). 캐릭터 설정에 연결 종료 대사(`character_lines` CLOSING, 에피소드 시트의 '연결 종료 시')가 있으면 지금 친밀도 단계의 그 문장을 사용자 단위로 순서대로, 없으면 서버 공통 대체 문구. AI로 쓰지 않는다 (2026-11-30: LLM 완료 대사 `closing.system`을 지움, ADR 0051. 옛 공부 포기 대사 GIVE_UP은 2026-11-29 코드에서 지움) |
+| closingLineAudioUrl | String | `closingLine`을 미리 녹음한 음성 파일 URL (아래 '한마디 음성'). 그 문장의 음성이 없으면 null (2026-12-01) |
+
+#### 한마디 음성 (2026-12-01, 프론트 요청)
+
+- 미리 만든 음성 파일을 쓴다. 연결을 끊을 때 TTS를 부르지 않는다
+- 매핑: content 모듈의 `closing-voices.yml`(메이트 이름 + 문장 → 파일 경로). `closingLine`이 표의 문장과 **글자 그대로 같을 때만** URL을 준다. 그래서 닉네임이 들어간 문장, 서버 공통 대체 문구, 실험실에서 고친 문장(녹음과 달라짐)은 null
+- 파일 위치: 정적 파일 공개 버킷(ADR 0016 · 0024)의 `voice/closing/<메이트 코드>/<번호>.mp3`. URL = CDN 주소(`capsule.cdn.base-url`) + 경로
+- 22와 23 모두 같은 값을 준다(저장하지 않고 응답 때 `closingLine`으로 찾는다). 재생 시점(끊은 직후에만)은 프론트가 정한다
+- 음성 파일은 메이트 목소리(`characters.tts_voice`, 28 '음성')로 만들어 올린 뒤 표에 줄을 더한다. 파일이 없는 문장은 표에 넣지 않는다(깨진 URL을 주지 않게)
 
 > 2026-11-04 (호감도 최종안): 공부 시간은 호감도를 올리지 않고 레벨에만 씀. 레벨 = 자리 지킴 60분당 1 (임시, PM 확인 필요)
 
@@ -1451,7 +1460,7 @@ H02에서 아바타를 저장하면 `onboardingRequired`가 false가 되고 H03 
 json
 
 ```json
-{  "connectionId": 512,  "startedAt": "2026-11-07T05:00:02Z", "endedAt": "2026-11-07T06:05:10Z", "endType": "NORMAL",  "connectedSeconds": 3300, "presentSeconds": 2880, "awaySeconds": 300, "messageCount": 18,  "returnCount": 2,  "tapCount": 12,  "mate": { "id": 1, "name": "채린", "illustrationUrl": "https://cdn.../chaerin/full.png", "myRole": "같은 반 친구" },  "relation": { "stageBefore": 2, "stageAfter": 3, "stageName": "친구", "stageUp": true, "creditedSeconds": 3300, "nextStageSeconds": 36000, "unlocked": [ { "type": "EXPRESSION", "title": "수줍은 웃음", "unlockStage": 3, "expressionName": "shy", "assetUrl": null } ] },  "closingLine": "내일도 늦으면 딸기우유 쏘는 거다. …조심히 가.",  "referralReward": null}
+{  "connectionId": 512,  "startedAt": "2026-11-07T05:00:02Z", "endedAt": "2026-11-07T06:05:10Z", "endType": "NORMAL",  "connectedSeconds": 3300, "presentSeconds": 2880, "awaySeconds": 300, "messageCount": 18,  "returnCount": 2,  "tapCount": 12,  "mate": { "id": 1, "name": "채린", "illustrationUrl": "https://cdn.../chaerin/full.png", "myRole": "같은 반 친구" },  "relation": { "stageBefore": 2, "stageAfter": 3, "stageName": "친구", "stageUp": true, "creditedSeconds": 3300, "nextStageSeconds": 36000, "unlocked": [ { "type": "EXPRESSION", "title": "수줍은 웃음", "unlockStage": 3, "expressionName": "shy", "assetUrl": null } ] },  "closingLine": "내일도 늦으면 딸기우유 쏘는 거다. …조심히 가.",  "closingLineAudioUrl": "https://cdn.../voice/closing/chaerin/01.mp3",  "referralReward": null}
 ```
 
 > ✅ **200 OK** (이미 끝난 연결도 200 + 같은 결과)
