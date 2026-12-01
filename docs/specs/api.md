@@ -58,6 +58,7 @@
 | 52 | 크레딧 | GET | `/api/attendance` | 출석 상태 |
 | 53 | 크레딧 | POST | `/api/attendance/check-in` | 오늘 출석하기 |
 | 54 | 연결 | GET | `/api/connections` | 끝난 연결 목록 |
+| 55 | 대화 | DELETE | `/api/mates/{mateId}/messages/{messageId}` | 메시지 지우기 |
 
 순서 15는 노션에 없음 (번호 비어 있음). 본문의 순서는 대체로 번호순이고, 49는 6 바로 뒤에 있다.
 
@@ -844,7 +845,7 @@ H02에서 아바타를 저장하면 `onboardingRequired`가 false가 되고 H03 
 | serverTime | String | 서버 시각 (타이머 보정) |
 | firstMeet | Boolean | 이 메이트와 처음 연결이면 true (SCR-49 첫 만남) |
 | relation | Object | 친밀도 `stage`(1~5) · `stageName` (상단 바, 5단계 · 2026-11-23) |
-| greeting | Object | 인사 반응 `trigger`(`GREETING`) · `intensity`(null) · `line` · `expression` · `audio`. `line`은 메이트의 첫마디: 이 연결 장면의 '최초 연결 시' 미리 쓴 대사(캐릭터 설정 `character_lines` GREETING 중 그 장면이 열리는 단계 묶음, 연결마다 돌려 씀. 에피소드가 없는 메이트는 친밀도 단계 묶음). 대사가 없으면 null. 프론트는 연결 화면 말풍선에 띄운다. 19 반응 대사처럼 대화(`chat_messages`, `reaction` = `GREETING`, 숨긴 칸에 "사용자와 영상통화가 막 연결됐다" 상황 줄 · 표정)에 저장돼 이번 연결의 다음 답장(20 · 28) · 반응(19)이 메이트가 방금 인사한 것을 안다(첫 답장에서 다시 인사하지 않게, 2026-12-01). 연결마다 한 줄이라 17 이어하기가 다시 저장하지 않는다. 대화방 기록(32)에는 나오지 않는다(19 반응과 같음). `expression`은 대사에 붙은 표정이 있으면 그 표정, 없으면 반응표의 GREETING 표정 (둘 다 없으면 null). `audio`는 null (2026-11-30) |
+| greeting | Object | 인사 반응 `trigger`(`GREETING`) · `intensity`(null) · `line` · `expression` · `audio`. `line`은 메이트의 첫마디: 이 연결 장면의 '최초 연결 시' 미리 쓴 대사(캐릭터 설정 `character_lines` GREETING 중 그 장면이 열리는 단계 묶음, 연결마다 돌려 씀. 에피소드가 없는 메이트는 친밀도 단계 묶음). 대사가 없으면 null. 프론트는 연결 화면 말풍선에 띄운다. 19 반응 대사처럼 대화(`chat_messages`, `reaction` = `GREETING`, 숨긴 칸에 "사용자와 영상통화가 막 연결됐다" 상황 줄 · 표정)에 저장돼 이번 연결의 다음 답장(20 · 28) · 반응(19)이 메이트가 방금 인사한 것을 안다(첫 답장에서 다시 인사하지 않게, 2026-12-01). 연결마다 한 줄이라 17 이어하기가 다시 저장하지 않는다. 대화방 기록(32)에 `trigger: GREETING`으로 나온다(2026-12-01, 옛: 안 나옴). `expression`은 대사에 붙은 표정이 있으면 그 표정, 없으면 반응표의 GREETING 표정 (둘 다 없으면 null). `audio`는 null (2026-11-30) |
 | minorRemainingSeconds | Integer | 만 19세 미만이면 오늘(0시 기준) 남은 연결 시간(초), 아니면 null |
 | credits | Object | 상단 바 '오늘 남은 크레딧' (33의 `Credits`, 7단계 · 2026-11-23) |
 | backgrounds | Array | 이 메이트의 배경 전체 `code` · `name` · `imageUrl` (정렬 순서). 프론트가 미리 받아 두고 20 · 28의 `background`가 오면 바꿈. 배경이 없는 메이트면 빈 배열 |
@@ -1127,7 +1128,7 @@ H02에서 아바타를 저장하면 `onboardingRequired`가 false가 되고 H03 
 
 1. 이벤트 타입으로 trigger 결정 (응답에는 넣지 않음): `AWAY` · `RETURN` 그대로, 말 걸기 `IDLE_TALK` = `IDLE` (2026-11-25). AI 대사를 쓰는 trigger는 운영 설정 `reaction-llm-triggers`(`GREETING` · `AWAY` · `RETURN` · `IDLE`)
 2. 메이트(에피소드가 있는 캐릭터, 2026-11-29): LLM 한 번이 답장(20)과 같은 고정 블록(`mate.system`, 2026-11-30 ADR 0047. 옛 `scene.reaction` 틀 · 말투 예시는 없앰)으로 답장과 같은 구조화 출력(표정 · 말투 · 소리 · 말 · 지문 칸, 2026-11-30 ADR 0050)을 쓴다. 넣는 것: 이번 연결 최근 대화 6줄(앞 반응 대사 · 16 첫마디 포함) + 상대 이름 · 지난 연결 흐름 · "방금 일어난 일" 한 줄. 장면 · 말투는 이 연결에 고정한 에피소드, 표정 칸이 비거나 목록 밖이면 null (2026-11-30, 20과 같은 규칙). 지문 칸은 반응마다 열린다(2026-12-01 ADR 0053, 20 `narration`의 지문 턴 규칙은 답장에만). 말 걸기(`IDLE`)는 그 장면의 소재 목록에서 하나를 랜덤으로 꺼낸다 (2026-11-30, 20 '서버가 하는 일'). 7초 넘거나 실패하면 미리 쓴 대사(`fallback: true`)
-   - **반응 대사는 저장된다** (2026-11-30, ADR 0047): LLM이든 미리 쓴 대사든 `chat_messages`에 CHARACTER 줄로 남고(`reaction` = trigger 이름 `AWAY` · `AWAY_2` · `RETURN` · `IDLE`), 다음 답장(20) · 반응(19)의 이번 연결 대화와 22 흐름 카드에 들어간다. 그래서 말을 건 뒤 사용자가 "그게 뭔데?"라고 받으면 메이트가 자기가 꺼낸 얘기를 안다. 32 대화방 기록에는 나오지 않는다(프론트가 반응 말풍선을 따로 그림. 보일지는 확정 필요: PM). 같은 `requestId`로 다시 오면 처음 저장한 줄을 둔다
+   - **반응 대사는 저장된다** (2026-11-30, ADR 0047): LLM이든 미리 쓴 대사든 `chat_messages`에 CHARACTER 줄로 남고(`reaction` = trigger 이름 `AWAY` · `AWAY_2` · `RETURN` · `IDLE`), 다음 답장(20) · 반응(19)의 이번 연결 대화와 22 흐름 카드에 들어간다. 그래서 말을 건 뒤 사용자가 "그게 뭔데?"라고 받으면 메이트가 자기가 꺼낸 얘기를 안다. 32 대화방 기록에 `trigger`와 함께 나온다(2026-12-01, 옛: 안 나옴). 같은 `requestId`로 다시 오면 처음 저장한 줄을 둔다
 3. 감정에 맞는 모션 · 표정을 `live2d_reaction_maps`에서 하나 고름 (같은 감정의 행이 여러 개면 같은 확률)
 4. `tts: true`면 음성 생성 (아래 '음성')
 - 친밀도 · 호감도는 바꾸지 않음. 같은 `eventId`로 intensity를 올려 다시 불러도 마찬가지
@@ -1896,7 +1897,7 @@ data: {"chunks":2,"complete":true}
 | intro | String | 인트로 ('왜 지금 나랑 같이 있는지'가 드러나는 첫 상황). 없으면 null |
 | model | Object | `format`, `modelJsonUrl`, `scale`, `offsetX`, `offsetY`, `engineUrl` · `playerUrl` · `reactionsUrl`(Aliving2D 엔진 · 플레이어 · 반응표 스크립트, CUBISM이거나 없으면 null, 2026-11-25) (9번 아바타 `model`과 같은 모양) |
 | comingSoon | Boolean | 준비 중 메이트면 true → 연결 버튼 막기 |
-| hasConversation | Boolean | 이 메이트와 나눈 대화가 하나라도 있으면 true → 같은 대화방으로 이어서 연결 (32로 이전 대화를 불러옴). 19 반응 대사만 있으면 false (32에 안 나오는 줄이라, 2026-11-30 ADR 0047) |
+| hasConversation | Boolean | 이 메이트와 나눈 대화가 하나라도 있으면 true → 같은 대화방으로 이어서 연결 (32로 이전 대화를 불러옴). 19 반응 대사 · 16 첫마디만 있으면 false (답장을 받은 적 없는 대화방, 2026-11-30 ADR 0047) |
 
 ```json
 {
@@ -1924,7 +1925,9 @@ data: {"chunks":2,"complete":true}
 
 #### 설명
 
-메이트 하나 = 대화방 하나(`conversations`)입니다. 연결을 끊었다가 다시 연결해도 같은 대화방이라, 채팅 패널을 열 때 이전 대화를 불러옵니다. 답장을 못 받은 사용자 말(답하는 사이 연결이 끝남)은 저장하지 않으므로 나오지 않습니다. 19 상태 반응 대사(말 걸기 · 자리 비움 · 복귀)는 저장되지만 이 목록에는 나오지 않습니다 (2026-11-30, ADR 0047. 프론트가 반응 말풍선을 따로 그림. 보일지는 확정 필요: PM).
+메이트 하나 = 대화방 하나(`conversations`)입니다. 연결을 끊었다가 다시 연결해도 같은 대화방이라, 채팅 패널을 열 때 이전 대화를 불러옵니다. 답장을 못 받은 사용자 말(답하는 사이 연결이 끝남)은 저장하지 않으므로 나오지 않습니다. 메이트가 먼저 한 말(16 첫마디 · 19 상태 반응 대사: 말 걸기 · 자리 비움 · 복귀)도 메이트 줄로 나옵니다. `trigger`로 보통 답장과 구분합니다 (2026-12-01, 승희 확정. 옛: 이 목록에서 뺌). 지운 메시지(55)는 나오지 않습니다.
+
+> 2026-12-01: 먼저 한 말을 목록에 넣고 `messageId` · `trigger` 칸 추가. 메시지 지우기(55)
 
 - 테이블: `conversations`, `chat_messages` · 인증: 필요
 
@@ -1941,18 +1944,19 @@ data: {"chunks":2,"complete":true}
 
 | 이름 | 타입 | 설명 |
 | --- | --- | --- |
-| messages | Array | 최신순. `requestId`(사용자 말과 그 답장이 같은 값) · `sender`(`USER` · `MATE`) · `content` · `narration`(메이트 답장의 지문, 20과 같음. 사용자 말은 null, 2026-11-29) · `inputType` · `rating` · `createdAt` · `connectionId` |
+| messages | Array | 최신순. `messageId`(55로 지울 때 씀, 2026-12-01) · `requestId`(사용자 말과 그 답장이 같은 값) · `sender`(`USER` · `MATE`) · `trigger`(메이트가 먼저 한 말이면 `GREETING` · `IDLE` · `AWAY` · `AWAY_2` · `RETURN`, 보통 말 · 답장은 null, 2026-12-01) · `content` · `narration`(메이트 답장의 지문, 20과 같음. 사용자 말은 null, 2026-11-29) · `inputType` · `rating` · `createdAt` · `connectionId` |
 | nextCursor | String | 더 이전 대화가 있으면 다음 요청에 넣는 값. 없으면 null |
 
 - `inputType`(TEXT · QUICK · VOICE): 사용자 말에만 있음(메이트 답장은 null). 2026-11-23 전에 저장된 말은 null
 - `rating`(UP · DOWN · null): 메이트 답장에 내가 남긴 평가(40). 사용자 말은 늘 null
-- 신고(41)한 답장은 빠진다 (2026-11-23)
+- 신고(41)한 답장 · 지운 메시지(55)는 빠진다 (2026-11-23 · 2026-12-01)
 
 ```json
 {
   "messages": [
-    { "requestId": "7c1e2f0a-...", "sender": "MATE", "content": "또 마감이야? 끝나면 나한테 자랑해.", "narration": "화면 너머로 작게 한숨 쉬는 소리가 들린다.", "inputType": null, "rating": null, "createdAt": "2026-12-01T12:10:02Z", "connectionId": 812 },
-    { "requestId": "7c1e2f0a-...", "sender": "USER", "content": "오늘 마감 있어서 좀 바빠", "narration": null, "inputType": null, "rating": null, "createdAt": "2026-12-01T12:10:00Z", "connectionId": 812 }
+    { "messageId": 1043, "requestId": "7c1e2f0a-...", "sender": "MATE", "trigger": null, "content": "또 마감이야? 끝나면 나한테 자랑해.", "narration": "화면 너머로 작게 한숨 쉬는 소리가 들린다.", "inputType": null, "rating": null, "createdAt": "2026-12-01T12:10:02Z", "connectionId": 812 },
+    { "messageId": 1042, "requestId": "7c1e2f0a-...", "sender": "USER", "trigger": null, "content": "오늘 마감 있어서 좀 바빠", "narration": null, "inputType": null, "rating": null, "createdAt": "2026-12-01T12:10:00Z", "connectionId": 812 },
+    { "messageId": 1040, "requestId": "0b9d41c2-...", "sender": "MATE", "trigger": "IDLE", "content": "…야, 아직 있어? 조용하길래.", "narration": null, "inputType": null, "rating": null, "createdAt": "2026-12-01T12:08:30Z", "connectionId": 812 }
   ],
   "nextCursor": "1042"
 }
@@ -2677,3 +2681,23 @@ data: {"chunks":2,"complete":true}
 
 - 남의 메이트 id나 연결이 없는 조건이면 빈 목록(`[]`, `nextCursor: null`). 404가 아님
 - `nextCursor`를 그대로 다음 요청에 붙이고 다른 조건(`mateId` · `date` · `from` · `to`)은 같게 보낸다. 조건을 바꾸면 처음(`cursor` 없이)부터
+
+## 55. DELETE /api/mates/{mateId}/messages/{messageId} — 메시지 지우기
+- 분류: 대화
+- 설명: 채팅 패널에서 메시지 하나를 지운다
+- 백엔드: 2026-12-01
+
+> 2026-12-01: 추가 (승희 확정). 대화방 전체는 47
+
+- 테이블: `chat_messages`(`hidden_at`) · 인증: 필요
+
+#### 🛬 Response
+
+> ✅ **204 No Content** (이미 지운 메시지도 204)
+
+> ❌ **404** MESSAGE_NOT_FOUND (없는 id · 다른 메이트나 남의 대화방 메시지)
+
+- 내 말 · 메이트 말(답장 · 먼저 한 말) 모두 지울 수 있다. 그 한 줄만 지운다 (사용자 말을 지워도 그 답장은 남음)
+- 지우지 않고 가린다(`hidden_at`, 41 · 47과 같음): 대화방(32) · 다음 답장의 이전 대화 · 연결 끝 흐름 카드에서 빠진다
+- 이미 정리된 기억(메이트가 기억한 사실)은 지우지 않는다. 기억까지 지우려면 47
+- 연결 중에도 지울 수 있다. 다음 답장부터 빠짐
