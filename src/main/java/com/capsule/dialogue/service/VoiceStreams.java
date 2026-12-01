@@ -2,6 +2,7 @@ package com.capsule.dialogue.service;
 
 import com.capsule.content.api.ContentTypes.VoiceInfo;
 import com.capsule.content.api.VoiceQuery;
+import com.capsule.dialogue.api.DialogueEvents.VoiceFailed;
 import com.capsule.dialogue.client.TtsClient;
 import com.capsule.dialogue.client.TtsClient.Speech;
 import com.capsule.dialogue.config.TtsProperties;
@@ -10,21 +11,90 @@ import com.capsule.user.api.UserSettingsQuery;
 import java.io.ByteArrayOutputStream;
 import java.time.Duration;
 import java.util.Optional;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Predicate;
-import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Component;
 
 /** 답장 음성 열기 (api.md 28 '음성', ADR 0034): 설정 voiceEnabled · 말 빠르기 · 메이트 목소리를 모아 VoiceStream을 만든다 */
 @Component
-@RequiredArgsConstructor
 public class VoiceStreams {
 
     private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(VoiceStreams.class);
 
+    /** 음성 자리를 이만큼 못 얻으면 그 조각은 실패 (글만 나감, 명세 28 audio_end complete false) */
+    private static final Duration SLOT_WAIT = Duration.ofSeconds(5);
+
+    /** 공급자를 감싼 것: 동시 요청 상한(ADR 0056) · 실패 신호. 답장 · 반응 음성이 모두 이걸 쓴다 */
     private final TtsClient tts;
+
     private final TtsProperties props;
     private final UserSettingsQuery settings;
     private final VoiceQuery mates;
+
+    /**
+     * @param maxConcurrency 이 서버에서 동시에 부르는 음성 요청 수. 공급자 요금제의 동시 요청 한도를 서버 대수로 나눈 값보다 작게
+     *     (넘으면 공급자가 429로 거절해 그 턴은 글만 나간다)
+     */
+    public VoiceStreams(
+            TtsClient tts,
+            TtsProperties props,
+            UserSettingsQuery settings,
+            VoiceQuery mates,
+            ApplicationEventPublisher publisher,
+            @Value("${capsule.tts.max-concurrency:8}") int maxConcurrency) {
+        this.tts = new Gated(tts, new Semaphore(maxConcurrency), publisher);
+        this.props = props;
+        this.settings = settings;
+        this.mates = mates;
+    }
+
+    /** 동시 요청 상한과 실패 신호 (DialogueEvents.VoiceFailed: 운영 신호가 5분 창으로 세어 급증이면 #장애) */
+    private record Gated(TtsClient inner, Semaphore slots, ApplicationEventPublisher publisher) implements TtsClient {
+
+        @Override
+        public String name() {
+            return inner.name();
+        }
+
+        @Override
+        public boolean accepts(String model) {
+            return inner.accepts(model);
+        }
+
+        @Override
+        public void speak(Speech speech, java.util.function.Consumer<byte[]> onChunk) {
+            boolean got;
+            try {
+                got = slots.tryAcquire(SLOT_WAIT.toMillis(), TimeUnit.MILLISECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException("음성 자리 기다리다 멈춤", e);
+            }
+            if (!got) {
+                failed("BUSY");
+                throw new IllegalStateException("음성 동시 요청 자리가 " + SLOT_WAIT + " 안에 안 남");
+            }
+            try {
+                inner.speak(speech, onChunk);
+            } catch (RuntimeException e) {
+                failed(e.getClass().getSimpleName());
+                throw e;
+            } finally {
+                slots.release();
+            }
+        }
+
+        private void failed(String reason) {
+            try {
+                publisher.publishEvent(new VoiceFailed(inner.name(), reason));
+            } catch (RuntimeException e) {
+                log.debug("음성 실패 신호를 못 보냄: {}", e.toString());
+            }
+        }
+    }
 
     /** 설정 29 voiceEnabled (끄면 크레딧도 들지 않음) */
     public boolean enabled(long userId) {

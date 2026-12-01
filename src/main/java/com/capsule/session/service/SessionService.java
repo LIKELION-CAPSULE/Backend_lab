@@ -27,8 +27,10 @@ import com.capsule.credit.api.CreditQuery;
 import com.capsule.relation.api.RelationCommands;
 import com.capsule.relation.api.RelationQuery;
 import com.capsule.relation.api.RelationTypes.IntimacySettlement;
+import com.capsule.session.api.ConnectionEndedEvent;
 import com.capsule.session.api.ConnectionOpeningHandler;
 import com.capsule.session.api.ConnectionOpeningHandler.Opening;
+import com.capsule.session.api.ConnectionStartedEvent;
 import com.capsule.session.api.SessionClosingHandler;
 import com.capsule.session.api.SessionTypes.SessionClosing;
 import com.capsule.session.config.SessionProperties;
@@ -116,6 +118,7 @@ public class SessionService {
     private final TransactionTemplate tx;
     private final Clock clock;
     private final SessionProperties props;
+    private final org.springframework.context.ApplicationEventPublisher publisher;
 
     // ---- 11 홈
 
@@ -188,6 +191,10 @@ public class SessionService {
         if (opening.background() != null) sessions.updateBackground(s.getId(), opening.background());
         Optional<OutfitInfo> outfit = outfits.find(character.id(), opening.outfit());
         AvatarInfo avatar = avatar(user);
+        int stage = relationQuery.stage(userId, character.id());
+        // 운영 신호 (ADR 0056): 같은 트랜잭션이라 시작이 롤백되면 이벤트도 남지 않음
+        publisher.publishEvent(new ConnectionStartedEvent(
+                userId, s.getId(), character.id(), mate.name(), opening.episode(), stage, firstMeet, s.getStartedAt()));
         return new StartResponse(
                 s.getId(),
                 s.getStartedAt(),
@@ -199,7 +206,7 @@ public class SessionService {
                 firstMeet,
                 greeting(character.id(), opening),
                 minorRemaining,
-                stageNow(mate, relationQuery.stage(userId, character.id())),
+                stageNow(mate, stage),
                 credits.current(userId),
                 backgroundViews(character.id()),
                 currentBackground(character.id(), opening.background()),
@@ -456,10 +463,14 @@ public class SessionService {
         long characterId = s.characterId();
         if (s.cancelled()) {
             // 전화 받기 연출 중 취소 (api.md 22 '취소'): 끝난 것으로만 저장. 친밀도 정산 · 해금 · 알림 · 완료 대사 · 초대 보상 없음
-            return toReport(s, relationQuery.intimacyOf(s.getUserId(), characterId, s.getId()), Optional.empty());
+            IntimacySettlement kept = relationQuery.intimacyOf(s.getUserId(), characterId, s.getId());
+            int stage = kept == null ? 0 : kept.stageAfter();
+            publishEnded(s, endedAt, stage, stage);
+            return toReport(s, kept, Optional.empty());
         }
         IntimacySettlement settlement = relationCommands.settleIntimacy(
                 s.getUserId(), characterId, s.getId(), endedAt, t.present(), t.connected());
+        publishEnded(s, endedAt, settlement.stageBefore(), settlement.stageAfter());
         if (settlement.stageUp()) {
             List<Long> opened = unlocks.between(characterId, settlement.stageBefore(), settlement.stageAfter()).stream()
                     .map(UnlockInfo::id)
@@ -479,6 +490,24 @@ public class SessionService {
         // 초대 보상 (22 '서버가 하는 일' 7): 코드를 입력한 뒤 처음 끝나는 연결. 크레딧 잠금이라 맨 끝에
         Optional<ReferralReward> reward = referralRewards.qualify(s.getUserId(), s.getId());
         return toReport(s, settlement, reward);
+    }
+
+    /** 운영 신호 (ADR 0056): 끊기 트랜잭션 안이라 롤백되면 남지 않음 */
+    private void publishEnded(MateConnection s, Instant endedAt, int stageBefore, int stageAfter) {
+        publisher.publishEvent(new ConnectionEndedEvent(
+                s.getUserId(),
+                s.getId(),
+                s.characterId(),
+                s.getEndType(),
+                s.getConnectedSeconds(),
+                s.getPresentSeconds(),
+                s.getAwaySeconds(),
+                s.getMessageCount(),
+                s.getReturnCount(),
+                s.getTapCount(),
+                stageBefore,
+                stageAfter,
+                endedAt));
     }
 
     /** 초안 · 저장 둘 다 이걸로 만든다 */
