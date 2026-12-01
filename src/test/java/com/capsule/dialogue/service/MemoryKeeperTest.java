@@ -85,7 +85,7 @@ class MemoryKeeperTest {
 
         keeper.reflect(
                 new com.capsule.content.api.ContentTypes.CharacterInfo(
-                        2, 1, "채린", null, List.of(), "", true, null, null),
+                        2, "채린", null, List.of(), "", true, null),
                 1,
                 "민수",
                 NOW.minus(Duration.ofHours(1)),
