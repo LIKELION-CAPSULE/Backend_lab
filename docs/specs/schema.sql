@@ -152,6 +152,10 @@
 --   - character_profiles.episodes 항목: samples · dialogues · talks 대신 topics(할 말 없을 때 꺼내는 소재 한 줄씩)
 --   - character_profiles.samples · mate, character_lines TODAY: 읽는 코드 없음 (컬럼 · 행 지우기는 운영 배포 뒤 새 마이그레이션)
 --
+-- 2026-12-01 변경 (메이트 대화 예시 한 벌, ADR 0055. jsonb · 주석만, 구조 변경 없음)
+--   - character_profiles.samples를 다시 쓴다: 메이트당 대화 예시 [{"user", "mate"}] (장면 소품 없이 사용자 얘기를 받는 법만).
+--     고정 블록 '# 말하는 예'에 들어간다. 지우기 대상에서 뺀다 (mate · TODAY는 그대로 지우기 대상)
+--
 -- 2026-11-30 변경 (음성 ElevenLabs · 목소리 태그, ADR 0045)
 --   - character_profiles.voice 추가: 메이트 답의 '목소리:' 줄이 고르는 이름 → 음성 공급자 태그 {"delivery": [...], "sounds": [...]}
 --   - characters.tts_voice · tts_model 주석: ElevenLabs면 목소리 ID · 모델 ID
@@ -822,7 +826,7 @@ CREATE TABLE character_profiles (
     stage_tones          jsonb       NOT NULL DEFAULT '{}',  -- 관계 단계 → 그 단계의 관계 설명 (거리감 · 호칭 · 챙김 수위, ADR 0022 결정 19)
     study_style          text        NOT NULL,           -- 안 씀(2026-11-30). 옛 칸 (스터디 시절 답 길이 지시, 읽는 프롬프트 없음. 지우기는 운영 배포 뒤 새 마이그레이션)
     break_style          text        NOT NULL,           -- 안 씀(2026-11-30). 옛 칸 (위와 같음)
-    samples              jsonb       NOT NULL DEFAULT '[]',  -- 옛 칸 (관계 단계별 말투 샘플. 2026-11-30부터 읽는 코드 없음, ADR 0042)
+    samples              jsonb       NOT NULL DEFAULT '[]',  -- 메이트 대화 예시 [{"user", "mate"}] (2026-12-01부터 다시 씀, ADR 0055. 옛 뜻: 관계 단계별 말투 샘플, ADR 0042)
     lore                 jsonb       NOT NULL DEFAULT '[]',  -- 로어북 [{"title", "keys": [...], "text"}]. 방금 주고받은 말에 keys 중 하나가 있으면 그 카드만 답장 프롬프트에 (옛 구조 2장 · 메이트 구조 3장). 설정도, 그 상황에서만 필요한 규칙도 같은 모양 (ADR 0040)
     episodes             jsonb       NOT NULL DEFAULT '[]',  -- 에피소드(장면) [{"code", "title", "prompt", "unlockStage", "tone", "lore", "topics": ["할 말 없을 때 꺼내는 소재", ...], "background", "outfit", "place", "summary", "sampleLine"}]. 있으면 답장이 메이트 구조로 돈다 (ADR 0037 · 0039 · 0040 · 0042)
     mate                 jsonb       NOT NULL DEFAULT '{}',  -- 옛 칸 (장면 밖 말할거리 · 이어지는 이야기. 2026-11-30부터 읽는 코드 없음, ADR 0042)
