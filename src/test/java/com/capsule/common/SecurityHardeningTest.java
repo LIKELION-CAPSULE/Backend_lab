@@ -120,4 +120,13 @@ class SecurityHardeningTest {
         assertThat(new SecurityConfig().corsConfigurationSource(List.of(" https://ok.example ", "")))
                 .isNotNull();
     }
+
+    /** 40 · 51 · 57이 PUT이다. 허용 메서드에 없으면 다른 주소의 브라우저 요청은 사전 확인(preflight)에서 막힌다 */
+    @Test
+    void corsAllowsEveryMethodTheApiUses() {
+        var cors = new SecurityConfig()
+                .corsConfigurationSource(List.of("https://ok.example"))
+                .getCorsConfiguration(new MockHttpServletRequest("PUT", "/api/consents"));
+        assertThat(cors.getAllowedMethods()).contains("GET", "POST", "PUT", "PATCH", "DELETE");
+    }
 }
