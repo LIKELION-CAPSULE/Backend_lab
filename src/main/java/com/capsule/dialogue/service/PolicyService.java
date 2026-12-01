@@ -91,6 +91,18 @@ public class PolicyService {
                 rd.why = "읽기 실패: " + e;
                 log.warn("정책 읽기 실패, 받기로 계속: {}", e.toString());
             }
+        } else if (sig.tired()) {
+            // 빠른 길 중 피곤 턴은 호감도 태도만 따로 묻는다 (ADR 0058): "힘들"이 고민 털어놓음(+2)과 겹친다. 실패하면 0점
+            try {
+                String scene = ep == null ? null : ep.code() + " " + (ep.title() == null ? "" : ep.title());
+                rd.attitude = DialoguePolicy.attitudeOf(decider.decide(
+                                DialoguePolicy.view(st, sig, history, text, speaker, scene),
+                                DialoguePolicy.attitudeQuestion(speaker),
+                                ctx)
+                        .get("attitude"));
+            } catch (RuntimeException e) {
+                log.warn("태도 읽기 실패, 0점: {}", e.toString());
+            }
         }
         ChatScore score = DialoguePolicy.score(rd, st); // 호감도 (ADR 0058): 이번 태도를 상태에 적기 전에
         DialoguePolicy.applyRead(st, rd, text, sig);
