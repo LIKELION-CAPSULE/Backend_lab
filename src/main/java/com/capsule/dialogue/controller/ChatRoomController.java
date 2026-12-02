@@ -48,7 +48,7 @@ public class ChatRoomController {
 
     @Operation(
             summary = "47. 대화 초기화",
-            description = "이 메이트와의 대화를 처음부터: 대화방 기록 가림 · 지난 대화 카드 · 기억한 사실 지움. 연결 중이면 409 (명세: api.md 47)")
+            description = "이 메이트와의 대화를 처음부터: 대화방 기록 가림 · 지난 대화 카드 · 기억한 사실 지움. 연결 중이면 그 연결의 대화 상태도 비움 (명세: api.md 47)")
     @PostMapping("/api/mates/{mateId}/conversation/reset")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void reset(@LoginUser long userId, @PathVariable long mateId) {

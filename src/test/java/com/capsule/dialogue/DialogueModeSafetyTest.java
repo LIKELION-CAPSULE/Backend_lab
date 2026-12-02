@@ -735,7 +735,40 @@ class DialogueModeSafetyTest {
     // --- 47 대화 초기화 (2026-11-24) ---
 
     @Test
-    void resetHidesTheRoomAndForgetsCardsAndFactsButNotWhileConnected() throws Exception {
+    void resetDuringTheConnectionStartsTheNextReplyWithoutTheEarlierTalk() throws Exception {
+        send(UUID.randomUUID(), "토마토 키우는 얘기", "TEXT", null).andExpect(status().isOk());
+        // 대화에서 나온 상태(꺼낸 얘기 · 마지막 질문)는 비우고, 하던 일 · 호감도 되풀이 상한은 남긴다 (같은 점수를 다시 받지 않게)
+        jdbc.update(
+                "UPDATE dialogue_states SET state = state || '{\"confided\":true,\"attitudes\":[\"CONFIDE\"],"
+                        + "\"mateDoing\":\"화분 물주기\",\"userThread\":{\"text\":\"토마토 키우는 얘기\",\"turn\":1},"
+                        + "\"lastQuestion\":{\"text\":\"토마토 언제 심었어?\",\"status\":\"open\"}}'::jsonb"
+                        + " WHERE connection_id = ?",
+                sessionId);
+
+        // 2026-12-02: 연결 중에도 204 (옛: 409)
+        reset(CHARACTER_ID).andExpect(status().isNoContent());
+        room().andExpect(jsonPath("$.data.messages.length()").value(0));
+        assertThat(jdbc.queryForObject(
+                        "SELECT concat_ws('/', state->>'turns', state->>'confided', state->'attitudes'->>0,"
+                                + " state->>'mateDoing', coalesce(state->>'userThread', '-'),"
+                                + " coalesce(state->>'lastQuestion', '-'))"
+                                + " FROM dialogue_states WHERE connection_id = ?",
+                        String.class,
+                        sessionId))
+                .isEqualTo("0/true/CONFIDE/화분 물주기/-/-");
+
+        // 이 연결의 다음 답장은 이전 대화 없이
+        clearInvocations();
+        send(UUID.randomUUID(), "다음 말", "TEXT", null).andExpect(status().isOk());
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List<Llm.ChatTurn>> turns = ArgumentCaptor.forClass(List.class);
+        verify(llm, atLeastOnce()).complete(eq(LlmPurpose.CHAT), any(), turns.capture(), any(), any(), any());
+        assertThat(turns.getValue()).extracting(Llm.ChatTurn::text).noneMatch(t -> t.contains("토마토"));
+        room().andExpect(jsonPath("$.data.messages.length()").value(2));
+    }
+
+    @Test
+    void resetHidesTheRoomAndForgetsCardsAndFacts() throws Exception {
         send(UUID.randomUUID(), "안녕", "TEXT", null).andExpect(status().isOk());
         room().andExpect(jsonPath("$.data.messages.length()").value(2));
         long conversationId = jdbc.queryForObject(
@@ -752,10 +785,6 @@ class DialogueModeSafetyTest {
                 userId,
                 CHARACTER_ID);
 
-        // 이 메이트와 연결 중이면 409 (답장 저장과 겹치지 않게)
-        reset(CHARACTER_ID)
-                .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.code").value("CONNECTION_IN_PROGRESS"));
         jdbc.update("UPDATE connections SET ended_at = now(), end_type = 'NORMAL' WHERE id = ?", sessionId);
 
         reset(CHARACTER_ID).andExpect(status().isNoContent());
