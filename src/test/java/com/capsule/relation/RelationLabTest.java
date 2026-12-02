@@ -88,6 +88,31 @@ class RelationLabTest {
     }
 
     @Test
+    void intimacyStageJumpsBothWaysForEpisodeTesting() throws Exception {
+        // 5단계는 누적 40시간 (하루 2시간 한도라 20일): 에피소드 해금 테스트용으로 바로 맞춘다. 연결 없이도 된다
+        long userId = jdbc.queryForObject(
+                "INSERT INTO users (nickname, email, password) VALUES ('단계', ?, 'x') RETURNING id",
+                Long.class,
+                "stage-" + UUID.randomUUID() + "@test.invalid");
+
+        adjust(userId, "{\"intimacyStage\": 5}")
+                .andExpect(jsonPath("$.intimacyStage").value(5));
+        assertThat(jdbc.queryForObject(
+                        "SELECT credited_seconds FROM user_character_relations WHERE user_id = ?",
+                        Integer.class,
+                        userId))
+                .isEqualTo(144_000);
+        adjust(userId, "{\"intimacyStage\": 2}")
+                .andExpect(jsonPath("$.intimacyStage").value(2));
+        mvc.perform(put("/internal/llm-lab/api/relations")
+                        .param("userId", String.valueOf(userId))
+                        .param("characterId", String.valueOf(CHARACTER))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"intimacyStage\": 6}"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
     void flowPageAndAdjustOnlyFromThisComputer() throws Exception {
         mvc.perform(get("/internal/llm-lab/flow"))
                 .andExpect(status().isOk())

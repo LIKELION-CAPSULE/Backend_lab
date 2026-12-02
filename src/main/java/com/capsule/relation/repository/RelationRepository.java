@@ -51,6 +51,11 @@ public interface RelationRepository extends JpaRepository<Relation, Long> {
             + " r.totalConnectedSeconds = r.totalConnectedSeconds + :connected, r.stage = :stage where r.id = :id")
     void addIntimacy(long id, int credited, int connected, int stage);
 
+    /** 실험실 테스트 계정: 친밀도 단계를 바로 맞춘다 (누적 인정 = 그 단계 시작값, 내리기도 됨) */
+    @Modifying(flushAutomatically = true)
+    @Query("update Relation r set r.creditedSeconds = :credited, r.stage = :stage where r.id = :id")
+    void setIntimacy(long id, int credited, int stage);
+
     @Query(
             value = "SELECT credited_seconds FROM relation_daily WHERE relation_id = :relationId AND day = :day",
             nativeQuery = true)
