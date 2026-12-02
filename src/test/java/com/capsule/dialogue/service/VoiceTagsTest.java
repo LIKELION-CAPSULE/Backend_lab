@@ -30,7 +30,8 @@ class VoiceTagsTest {
                 List.of(),
                 List.of(),
                 List.of(),
-                voice);
+                voice,
+                List.of());
     }
 
     @Test
@@ -134,8 +135,7 @@ class VoiceTagsTest {
     void aStructuredReplyIsReadIntoTheSameFieldsAndStoredAsTheOldAside() {
         String raw = "{\"expression\":\"기쁨\",\"voice\":\"[whispers]\",\"sound\":\"[chuckles]\",\"line\":\"왔어?\","
                 + "\"narration\":\"고개를 든다.\"}";
-        MateScene.Reply r =
-                MateScene.reply(new com.capsule.dialogue.client.Llm.Result(raw, null, null, 0, "end_turn", false));
+        MateScene.Reply r = MateScene.reply(new com.capsule.dialogue.client.Llm.Result(raw, null, null, 0, "end_turn"));
         assertThat(r.line()).isEqualTo("왔어?");
         assertThat(r.narration()).isEqualTo("고개를 든다.");
         assertThat(r.emotion()).isEqualTo("기쁨");

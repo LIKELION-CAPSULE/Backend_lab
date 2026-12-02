@@ -7,8 +7,6 @@ import java.util.Map;
 public record LabMeta(
         String defaultProvider,
         List<Provider> providers,
-        List<String> pipelines,
-        String defaultPipeline,
         List<Route> routes,
         List<Key> promptKeys,
         List<Character> characters,

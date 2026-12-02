@@ -65,19 +65,11 @@ public class AnthropicProvider implements LlmProvider {
         if (onText == null) {
             JsonNode res = LlmHttp.post(http, name(), "/v1/messages", body, in -> LlmJson.tree(LlmHttp.readAll(in)));
             StringBuilder text = new StringBuilder();
-            boolean thinking = false;
             for (JsonNode c : res.path("content")) {
-                String type = str(c.path("type"));
-                if ("text".equals(type)) text.append(str(c.path("text")));
-                else if (type != null && type.contains("thinking")) thinking = true;
+                if ("text".equals(str(c.path("type")))) text.append(str(c.path("text")));
             }
             return new Llm.Result(
-                    text.toString(),
-                    usage(res.path("usage")),
-                    null,
-                    LlmHttp.msSince(t0),
-                    str(res.path("stop_reason")),
-                    thinking);
+                    text.toString(), usage(res.path("usage")), null, LlmHttp.msSince(t0), str(res.path("stop_reason")));
         }
 
         body.put("stream", true);
@@ -86,15 +78,10 @@ public class AnthropicProvider implements LlmProvider {
             Llm.Usage[] usage = {Llm.Usage.ZERO};
             Long[] ttft = {null};
             String[] stop = {null};
-            boolean[] thinking = {false};
             LlmHttp.forEachData(in, data -> {
                 JsonNode ev = LlmJson.tree(data);
                 switch (String.valueOf(str(ev.path("type")))) {
                     case "message_start" -> usage[0] = usage(ev.path("message").path("usage"));
-                    case "content_block_start" -> {
-                        String type = str(ev.path("content_block").path("type"));
-                        if (type != null && type.contains("thinking")) thinking[0] = true;
-                    }
                     case "content_block_delta" -> {
                         if ("text_delta".equals(str(ev.path("delta").path("type")))) {
                             if (ttft[0] == null) ttft[0] = LlmHttp.msSince(t0);
@@ -115,10 +102,10 @@ public class AnthropicProvider implements LlmProvider {
                         throw LlmCallException.http(
                                 name(), "overloaded_error".equals(type) ? 529 : 500, type + ": " + message);
                     }
-                    default -> {} // ping, content_block_stop, message_stop
+                    default -> {} // ping, content_block_start · stop, message_stop
                 }
             });
-            return new Llm.Result(text.toString(), usage[0], ttft[0], LlmHttp.msSince(t0), stop[0], thinking[0]);
+            return new Llm.Result(text.toString(), usage[0], ttft[0], LlmHttp.msSince(t0), stop[0]);
         });
     }
 

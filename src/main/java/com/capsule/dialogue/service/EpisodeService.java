@@ -23,8 +23,6 @@ import com.capsule.user.api.UserTypes.UserProfile;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Instant;
-import java.util.ArrayList;
-import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -107,9 +105,12 @@ public class EpisodeService {
      * 친밀도가 오르거나 새로 골라도 다음 접속부터 바뀐다 (2026-11-29). 에피소드 없는 캐릭터면 null
      */
     public String forConnection(long connectionId, long userId, long characterId, int stage) {
+        // 매 턴 부르므로 고정한 행부터 읽는다 (없을 때만 고르고 넣는다). episodeFor는 에피소드가 없을 때만 null
         return contents.find(characterId)
-                .map(c -> c.episodeFor(stage, chosen(userId, characterId)))
-                .map(code -> choices.forConnection(connectionId, userId, characterId, code))
+                .filter(c -> !c.episodes().isEmpty())
+                .map(c -> choices.ofConnection(connectionId)
+                        .orElseGet(() -> choices.forConnection(
+                                connectionId, userId, characterId, c.episodeFor(stage, chosen(userId, characterId)))))
                 .orElse(null);
     }
 
@@ -160,26 +161,17 @@ public class EpisodeService {
     // ponytail: 같은 연결을 동시에 두 번 열면(17 겹침) 한쪽이 UNIQUE로 실패한다. 16은 사용자당 진행 중 연결 하나라 못 겹친다
     private void saveGreeting(long connectionId, long userId, long characterId, ReactionLine line) {
         UUID requestId = UUID.nameUUIDFromBytes(("greeting-" + connectionId).getBytes(StandardCharsets.UTF_8));
-        Conversation conv = conversations
-                .findByUserIdAndCharacterId(userId, characterId)
-                .orElseGet(() -> {
-                    conversations.insertIfAbsent(userId, characterId, Instant.now(clock));
-                    return conversations
-                            .findByUserIdAndCharacterId(userId, characterId)
-                            .orElseThrow();
-                });
+        Conversation conv = conversations.getOrCreate(userId, characterId, Instant.now(clock));
         if (messages.findByConversationIdAndRequestIdAndSender(conv.getId(), requestId, ChatMessage.CHARACTER)
                 .isPresent()) return;
-        List<String> aside = new ArrayList<>();
-        aside.add(MateScene.SITUATION + fixedLines.situation(characterId, "GREETING", null, Map.of()));
-        if (line.emotion() != null) aside.add("표정: " + line.emotion());
         messages.save(ChatMessage.reaction(
                 conv.getId(),
                 connectionId,
                 requestId,
                 "GREETING",
                 line.content(),
-                String.join("\n", aside),
+                MateScene.reactionAside(
+                        fixedLines.situation(characterId, "GREETING", null, Map.of()), line.emotion(), null),
                 Instant.now(clock)));
     }
 

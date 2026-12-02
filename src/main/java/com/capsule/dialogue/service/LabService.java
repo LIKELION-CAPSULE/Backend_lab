@@ -48,13 +48,12 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.function.Function;
 import java.util.stream.IntStream;
-import org.springframework.jdbc.core.JdbcTemplate;
+import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -64,6 +63,7 @@ import org.springframework.transaction.annotation.Transactional;
  * 실제 세션·사용자 데이터는 건드리지 않고, 결과는 실험실 테이블과 llm_usages(source=LAB)에만 남긴다.
  */
 @Service
+@RequiredArgsConstructor
 public class LabService {
 
     /** 반응 trigger (베타 이벤트 2026-11-23: 동작 DROWSY · YAWN · WAVE · HEAD_TURN은 없어짐) */
@@ -104,39 +104,6 @@ public class LabService {
     private final JdbcClient jdbc;
     private final Clock clock;
 
-    public LabService(
-            LabSessionRepository sessions,
-            LabTurnRepository turns,
-            LlmUsageRepository usages,
-            SceneChatPipeline scene,
-            PolicyService policy,
-            ReactionWriter reactionWriter,
-            ClosingWriter closingWriter,
-            MemoryKeeper memoryKeeper,
-            LlmGateway gateway,
-            CharacterQuery characters,
-            MateQuery mates,
-            RuntimeSettings<LlmProperties> llmProps,
-            RuntimeSettings<DialogueProperties> dialogueProps,
-            JdbcTemplate jdbcTemplate,
-            Clock clock) {
-        this.sessions = sessions;
-        this.turns = turns;
-        this.usages = usages;
-        this.scene = scene;
-        this.policy = policy;
-        this.reactionWriter = reactionWriter;
-        this.closingWriter = closingWriter;
-        this.memoryKeeper = memoryKeeper;
-        this.gateway = gateway;
-        this.characters = characters;
-        this.mates = mates;
-        this.llmProps = llmProps;
-        this.dialogueProps = dialogueProps;
-        this.jdbc = JdbcClient.create(jdbcTemplate);
-        this.clock = clock;
-    }
-
     public LabMeta meta() {
         List<LabMeta.Route> routes = Arrays.stream(LlmPurpose.values())
                 .map(p -> {
@@ -152,8 +119,6 @@ public class LabService {
                         .sorted(Map.Entry.comparingByKey())
                         .map(e -> new LabMeta.Provider(e.getKey(), e.getValue()))
                         .toList(),
-                List.of(SceneChatPipeline.SCENE),
-                SceneChatPipeline.SCENE,
                 routes,
                 Arrays.stream(PromptKey.values())
                         .map(k -> new LabMeta.Key(k.key(), k.format(), k.description()))
@@ -256,7 +221,7 @@ public class LabService {
                     text,
                     config.episode(),
                     ctx);
-            out = chatTurn(input(character(s.getCharacterId()), config, history, text, plan.policy()), ctx);
+            out = scene.reply(input(character(s.getCharacterId()), config, history, text, plan.policy()), ctx);
             policy.commit(-sessionId, plan, out.reply());
             // 호감도 (ADR 0058): 서비스처럼 이 턴 점수를 방의 지금 호감도에 더한 만큼. 하루 상한 등 계정 규칙은 없음
             score = plan.score();
@@ -323,7 +288,7 @@ public class LabService {
                             message,
                             config.episode(),
                             ctx);
-                    ChatOutcome o = chatTurn(input(c, config, history, message, plan.policy()), ctx);
+                    ChatOutcome o = scene.reply(input(c, config, history, message, plan.policy()), ctx);
                     return map("reply", o.reply(), "emotion", o.emotion(), "trace", o.trace());
                 };
             }
@@ -394,12 +359,6 @@ public class LabService {
         return usages.findTop100ByOrderByIdDesc().stream().map(UsageView::from).toList();
     }
 
-    public List<UsageView> trace(UUID traceId) {
-        return usages.findByTraceIdOrderById(traceId).stream()
-                .map(UsageView::from)
-                .toList();
-    }
-
     public List<UsageSummary> usageSummary(int days) {
         return jdbc.sql(USAGE_SUMMARY)
                 .param("zone", ClockConfig.KST.getId())
@@ -443,11 +402,6 @@ public class LabService {
 
     public static LabConfig config(String json) {
         return json == null ? LabConfig.EMPTY : LlmJson.read(json, LabConfig.class);
-    }
-
-    /** 서비스(20)와 같은 한 턴 */
-    public ChatOutcome chatTurn(ChatInput in, LlmContext ctx) {
-        return scene.reply(in, ctx);
     }
 
     /** 파이프라인 이름 (실험 대화방 · 평가 실행에 저장). 비우면 SCENE, 다른 이름은 모름 (SIMPLE은 2026-11-30에 지움, ADR 0051) */

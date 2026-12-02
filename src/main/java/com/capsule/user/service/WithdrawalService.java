@@ -7,7 +7,6 @@ import com.capsule.user.domain.User;
 import com.capsule.user.domain.UserErrorCode;
 import com.capsule.user.repository.AlertRequestRepository;
 import com.capsule.user.repository.NotificationRepository;
-import com.capsule.user.repository.UserMemoryRepository;
 import com.capsule.user.repository.UserRepository;
 import java.time.Clock;
 import java.time.Instant;
@@ -22,7 +21,6 @@ import org.springframework.transaction.support.TransactionTemplate;
 public class WithdrawalService {
 
     private final UserRepository users;
-    private final UserMemoryRepository memories;
     private final AlertRequestRepository alertRequests;
     private final NotificationRepository notificationRows;
     private final ActiveSessionLookup activeSessions;
@@ -47,7 +45,7 @@ public class WithdrawalService {
             }
             user.withdraw(Instant.now(clock));
             users.deleteSocialAccounts(userId);
-            memories.deleteByUserId(userId);
+            users.deleteOldMemories(userId);
             alertRequests.deleteMateAlerts(userId); // 메이트 공개 알림 신청 (46)
             notificationRows.deleteByUserId(userId); // 알림 (43)
             events.publishEvent(new UserWithdrawnEvent(userId)); // dialogue가 대화 기억을 같은 트랜잭션에서 지움

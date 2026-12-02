@@ -64,8 +64,8 @@ public class SceneChatPipeline {
         DialogueProperties now = props.current(); // 운영 설정: 실험실에서 바꾸면 다음 답장부터
         String card = MateScene.card(c, in);
         // 고정 블록만 시스템에 (캐시). 상황 카드는 이번 사용자 말 앞에: 시스템 블록 뒤에 두면 매 턴 바뀌어 그 뒤 대화가 캐시되지 않았다 (ADR 0047)
-        List<Llm.SystemBlock> blocks = List.of(
-                new Llm.SystemBlock(PromptService.render(system.getBody(), MateScene.systemVars(c, in.stage())), true));
+        List<Llm.SystemBlock> blocks =
+                List.of(new Llm.SystemBlock(PromptService.render(system.getBody(), MateScene.systemVars(c)), true));
         List<Llm.ChatTurn> messages =
                 new ArrayList<>(PromptVars.turns(in.history(), Math.max(MateScene.HISTORY, now.historyLines())));
         PromptVars.cacheHistory(messages);

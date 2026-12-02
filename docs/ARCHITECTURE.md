@@ -124,11 +124,11 @@ flowchart LR
 | service | `AuthService`, `TokenService`(JWT 30분 + Redis 리프레시), `SignupPolicy`(베타 정원 · 가입 기기 · 내 초대 코드), `ProfileService`, `SettingsService`, `ReferralService`, `NotificationService`, `FeedbackService`, `AlertRequestService`, `MemoryService`, `PasswordResetService`, `WithdrawalService` |
 | client | `KakaoClient`(`HttpKakaoClient` / `FakeKakaoClient`), `EmailSender`(`BrevoEmailSender` / `FakeEmailSender`) |
 | adapter | `UserQueryAdapter`, `UserSettingsQueryAdapter`, `NotificationCommandsAdapter`, `ReferralRewardsAdapter`, `BetaFeedbackQueryAdapter` |
-| domain | `User`(`users`: 생년월일 · 호칭 · 나에 대해 · 설정 jsonb · 초대 코드), `Age`(가입 14세 이상, 19세 미만 = 청소년), `Referral`(`referrals`), `Notification`(`notifications`: `STAGE_UP` · `ATTENDANCE` · `REFERRAL_REWARD`, 90일 보관), `BetaFeedback`(`beta_feedback`), `UserMemory`(`user_memories`) |
+| domain | `User`(`users`: 생년월일 · 호칭 · 나에 대해 · 설정 jsonb · 초대 코드), `Age`(가입 14세 이상, 19세 미만 = 청소년), `Referral`(`referrals`), `Notification`(`notifications`: `STAGE_UP` · `ATTENDANCE` · `REFERRAL_REWARD`, 90일 보관), `BetaFeedback`(`beta_feedback`) |
 
 - 그 밖의 테이블: `user_social_accounts`(카카오 계정), `terms` · `term_versions` · `user_terms`(약관 · 동의. 실제 약관 4종 `SERVICE` · `PRIVACY` · `PRIVACY_COLLECTION` 필수 + `MARKETING` 선택은 마이그레이션 `V20261129_125405__user_terms_content`로 운영에도 들어감), 엔티티 없이 JDBC로 쓰는 `signup_devices`(가입 기기, 초대 악용 막기) · `beta_waitlist`(45) · `mate_alerts`(46).
 - 설정 7개(`UserSettings`: `talkFrequency` · `voiceEnabled` · `voiceVolume` · `voiceSpeed` · `pipBubble` · `defaultMode` · `pipSize`)는 `users.settings`에 바꾼 키만 저장하고 기본값은 `SettingsService`에 둔다.
-- 일정 저장 · 조회(13 · 14)는 2026-11-24에 지웠다. 2026-11-29부터 남은 일정도 대화에 넣지 않고, `user_memories`는 탈퇴 때 지우기만 한다(`UserMemoryRepository`). dialogue의 `character_memories`(메이트가 대화에서 알게 된 사실)와는 다른 것이다.
+- 일정 저장 · 조회(13 · 14)는 2026-11-24에 지웠다. 2026-11-29부터 남은 일정도 대화에 넣지 않고, `user_memories`는 엔티티 없이 탈퇴 때 SQL로 지우기만 한다(`UserRepository.deleteOldMemories`). dialogue의 `character_memories`(메이트가 대화에서 알게 된 사실)와는 다른 것이다.
 - 호칭 · 나에 대해(10)는 저장하고 16 연결 시작 `me.honorific`로 내주지만, 대화 프롬프트는 아직 읽지 않는다.
 
 ### content (담당 성욱) — 메이트·Live2D 모델·아바타·배경·해금 콘텐츠·목소리·반응 매핑 (api 9, 31, 48, 관리용 `/internal/content/**`)

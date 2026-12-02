@@ -333,9 +333,13 @@ public class SessionService {
         }
     }
 
-    @Transactional
+    /** 횟수 제한(Redis)은 트랜잭션 밖에서: Redis가 느리면 DB 연결을 쥔 채 기다렸다 (풀 5) */
     public EventResponse recordEvent(long userId, long sessionId, EventRequest req) {
         if (!eventsWithinLimit(userId)) throw new ApiException(CommonErrorCode.TOO_MANY_REQUESTS);
+        return tx.execute(status -> saveEvent(userId, sessionId, req));
+    }
+
+    private EventResponse saveEvent(long userId, long sessionId, EventRequest req) {
         MateConnection s = inProgress(userId, sessionId);
         String type = req.type();
         if (type == null || !SessionEvent.TYPES.contains(type) || req.occurredAt() == null) {
@@ -703,11 +707,22 @@ public class SessionService {
 
     /** 메이트 그림 · 모델. 이 장면의 의상에 모델이 있으면 그 모델 (ADR 0041) */
     private static Figure figure(CharacterInfo c, Optional<OutfitInfo> outfit) {
-        ModelInfo m = outfit.map(OutfitInfo::model).orElse(c.model());
-        return new Figure(
+        return figure(
                 c.id(),
                 c.name(),
                 c.profileImageUrl(),
+                outfit.map(OutfitInfo::model).orElse(c.model()));
+    }
+
+    private static Figure figure(AvatarInfo a) {
+        return figure(a.id(), a.name(), a.thumbnailUrl(), a.model());
+    }
+
+    private static Figure figure(long id, String name, String image, ModelInfo m) {
+        return new Figure(
+                id,
+                name,
+                image,
                 m.format(),
                 m.modelJsonUrl(),
                 m.scale(),
@@ -716,21 +731,6 @@ public class SessionService {
                 m.engineUrl(),
                 m.playerUrl(),
                 m.reactionsUrl());
-    }
-
-    private static Figure figure(AvatarInfo a) {
-        return new Figure(
-                a.id(),
-                a.name(),
-                a.thumbnailUrl(),
-                a.model().format(),
-                a.model().modelJsonUrl(),
-                a.model().scale(),
-                a.model().offsetX(),
-                a.model().offsetY(),
-                a.model().engineUrl(),
-                a.model().playerUrl(),
-                a.model().reactionsUrl());
     }
 
     private static Me me(UserProfile user, AvatarInfo avatar) {

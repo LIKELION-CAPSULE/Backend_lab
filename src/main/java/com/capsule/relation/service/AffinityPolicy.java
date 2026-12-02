@@ -46,9 +46,4 @@ public class AffinityPolicy {
     public int levelOf(int totalPresentSeconds) {
         return 1 + totalPresentSeconds / props().levelSeconds();
     }
-
-    /** 다음 레벨이 되는 누적 자리 지킴 시간 */
-    public int nextLevelSeconds(int level) {
-        return level * props().levelSeconds();
-    }
 }

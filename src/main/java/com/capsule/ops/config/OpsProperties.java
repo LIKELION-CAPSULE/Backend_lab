@@ -1,21 +1,19 @@
 package com.capsule.ops.config;
 
-import java.time.Duration;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.bind.DefaultValue;
 
 /**
  * 운영 신호 설정 (ADR 0056, application.yml capsule.ops). 값이 비면 그쪽은 꺼진다.
  *
- * @param dailyCostAlertUsd 오늘 LLM 비용이 이 값을 넘으면 #운영-매일에 한 번
- * @param sendInterval 보낼 표를 비우는 간격
+ * @param dailyCostAlertUsd 오늘 LLM 비용이 이 값을 넘으면 #운영-매일에 한 번.
+ *     보낼 표를 비우는 간격(capsule.ops.send-interval)은 OutboxSender의 @Scheduled가 바로 읽는다
  */
 @ConfigurationProperties("capsule.ops")
 public record OpsProperties(
         @DefaultValue Mixpanel mixpanel,
         @DefaultValue Slack slack,
-        @DefaultValue("30") double dailyCostAlertUsd,
-        @DefaultValue("PT5S") Duration sendInterval) {
+        @DefaultValue("30") double dailyCostAlertUsd) {
 
     public record Mixpanel(
             @DefaultValue("") String token,

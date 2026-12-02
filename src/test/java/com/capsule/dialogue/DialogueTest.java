@@ -189,7 +189,7 @@ class DialogueTest {
 
     /** 관계 단계(stage)와 호감도만 의미 있는 조회 결과 */
     private static RelationView view(int stage, int points) {
-        return new RelationView(CHARACTER_ID, 1, "단계" + stage, points, 0, null, stage, "단계" + stage, 0, 3600);
+        return new RelationView(CHARACTER_ID, 1, points, 0, stage, "단계" + stage, 0);
     }
 
     private static AffinityChange change(int delta, int points) {
@@ -489,7 +489,7 @@ class DialogueTest {
                     onText.accept(half);
                     Thread.sleep(8_000);
                     onText.accept(full);
-                    return new Llm.Result(full, null, 0L, 0, "end_turn", false);
+                    return new Llm.Result(full, null, 0L, 0, "end_turn");
                 })
                 .when(llm)
                 .complete(any(), any(), any(), any(), any(), any());
@@ -704,7 +704,7 @@ class DialogueTest {
                     onText.accept(a);
                     Thread.sleep(8_000);
                     onText.accept(full);
-                    return new Llm.Result(full, null, 0L, 0, "end_turn", false);
+                    return new Llm.Result(full, null, 0L, 0, "end_turn");
                 })
                 .when(llm)
                 .complete(any(), any(), any(), any(), any(), any());
@@ -826,8 +826,7 @@ class DialogueTest {
                                 null,
                                 null,
                                 0,
-                                "end_turn",
-                                false)
+                                "end_turn")
                         : inv.callRealMethod())
                 .when(llm)
                 .complete(any(), any(), any(), any(), any(), any());

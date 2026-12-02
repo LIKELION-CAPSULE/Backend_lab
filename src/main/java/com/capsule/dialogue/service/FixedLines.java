@@ -6,6 +6,7 @@ import com.capsule.dialogue.domain.PromptVersion;
 import com.capsule.dialogue.dto.ReactionLine;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ThreadLocalRandom;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
@@ -48,6 +49,8 @@ public class FixedLines {
     private record Table(Map<String, Entry> reactions, Fallbacks fallbacks) {}
 
     private final PromptService prompts;
+    // ponytail: 버전 수만큼만 쌓인다 (프롬프트 버전은 몇십 개). 지우지 않음
+    private final Map<Long, Table> parsed = new ConcurrentHashMap<>();
 
     /**
      * trigger 고정 대사(친밀도 단계에 맞는 묶음에서 하나)와 감정.
@@ -97,6 +100,12 @@ public class FixedLines {
 
     private Table table(long characterId, Map<String, Long> pinned) {
         PromptVersion version = prompts.resolve(PromptKey.FIXED_LINES, characterId, pinned);
+        // 버전 본문은 바뀌지 않으므로 버전마다 한 번만 파싱한다 (반응 한 번에 두세 번 불림). 새 버전이 나오면 resolve가 그 id를 준다
+        if (version.getId() == null) return parse(version); // 저장 안 된 버전(테스트)
+        return parsed.computeIfAbsent(version.getId(), id -> parse(version));
+    }
+
+    private static Table parse(PromptVersion version) {
         return LlmJson.JSON.convertValue(new Yaml().load(version.getBody()), Table.class);
     }
 

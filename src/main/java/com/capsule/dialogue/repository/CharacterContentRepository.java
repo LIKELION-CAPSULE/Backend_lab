@@ -12,7 +12,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import org.springframework.jdbc.core.JdbcTemplate;
+import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
@@ -23,6 +23,7 @@ import tools.jackson.core.type.TypeReference;
  * text[]는 jsonb 배열로 넘겨 바꾼다(드라이버 배열 타입을 쓰지 않으려고).
  */
 @Repository
+@RequiredArgsConstructor
 public class CharacterContentRepository {
 
     private static final TypeReference<Map<String, String>> STRING_MAP = new TypeReference<>() {};
@@ -31,10 +32,6 @@ public class CharacterContentRepository {
     private static final TypeReference<List<CharacterContent.Example>> EXAMPLES = new TypeReference<>() {};
 
     private final JdbcClient jdbc;
-
-    public CharacterContentRepository(JdbcTemplate jdbcTemplate) {
-        this.jdbc = JdbcClient.create(jdbcTemplate);
-    }
 
     /** 이 캐릭터에 붙은 설정의 폴더(code). 없으면 빈 값 */
     public Optional<String> codeOf(long characterId) {

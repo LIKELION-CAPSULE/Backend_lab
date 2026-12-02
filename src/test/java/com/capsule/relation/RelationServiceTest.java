@@ -79,7 +79,7 @@ class RelationServiceTest {
 
     @Test
     void startsAt50() {
-        RelationView unmet = new RelationView(CHARACTER, 1, "친한 사이", 50, 0, null, 2, "친한 사이", 0, 3600);
+        RelationView unmet = new RelationView(CHARACTER, 1, 50, 0, 2, "친한 사이", 0);
         assertThat(query.view(userId, CHARACTER)).isEqualTo(unmet);
         commands.meet(userId, CHARACTER);
         assertThat(query.view(userId, CHARACTER)).isEqualTo(unmet);

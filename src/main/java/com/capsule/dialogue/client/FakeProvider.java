@@ -48,12 +48,7 @@ public class FakeProvider implements LlmProvider {
         int input = length(r.system().stream().map(Llm.SystemBlock::text).toList())
                 + length(r.messages().stream().map(Llm.ChatTurn::text).toList());
         return new Llm.Result(
-                text,
-                new Llm.Usage(input / 2, 0, 0, text.length() / 2),
-                onText != null ? 0L : null,
-                0,
-                "end_turn",
-                false);
+                text, new Llm.Usage(input / 2, 0, 0, text.length() / 2), onText != null ? 0L : null, 0, "end_turn");
     }
 
     /** 구조화 출력 (ADR 0050): 스키마 칸 순서대로, enum 칸은 첫 값, line은 용도별 가짜 대사, 배열은 한 칸, 다른 글 칸은 빈 값 */

@@ -88,7 +88,6 @@ public class JevProvider implements LlmProvider {
                         usage.path("output_tokens").asInt(0)),
                 onText != null ? LlmHttp.msSince(t0) : null,
                 LlmHttp.msSince(t0),
-                "end_turn",
-                false);
+                "end_turn");
     }
 }

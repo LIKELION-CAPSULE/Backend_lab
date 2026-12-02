@@ -81,8 +81,7 @@ public class OpenAiProvider implements LlmProvider {
                     usage(res.path("usage")),
                     null,
                     LlmHttp.msSince(t0),
-                    stopReason(str(choice.path("finish_reason")), refused),
-                    reasoned(res.path("usage")));
+                    stopReason(str(choice.path("finish_reason")), refused));
         }
 
         body.put("stream", true);
@@ -114,12 +113,7 @@ public class OpenAiProvider implements LlmProvider {
             });
             JsonNode u = usage[0] == null ? LlmJson.tree("{}") : usage[0];
             return new Llm.Result(
-                    text.toString(),
-                    usage(u),
-                    ttft[0],
-                    LlmHttp.msSince(t0),
-                    stopReason(finish[0], refused[0]),
-                    reasoned(u));
+                    text.toString(), usage(u), ttft[0], LlmHttp.msSince(t0), stopReason(finish[0], refused[0]));
         });
     }
 
@@ -139,9 +133,5 @@ public class OpenAiProvider implements LlmProvider {
         int prompt = num(u.path("prompt_tokens"));
         int cached = num(u.path("prompt_tokens_details").path("cached_tokens"));
         return new Llm.Usage(Math.max(0, prompt - cached), 0, cached, num(u.path("completion_tokens")));
-    }
-
-    private static boolean reasoned(JsonNode u) {
-        return num(u.path("completion_tokens_details").path("reasoning_tokens")) > 0;
     }
 }

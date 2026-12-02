@@ -90,6 +90,7 @@ public class EvalService {
     private final EvalResultRepository results;
     private final LlmUsageRepository usages;
     private final LabService lab;
+    private final SceneChatPipeline scene;
     private final ReactionWriter reactions;
     private final PolicyService policy;
     private final CharacterContents contents;
@@ -160,7 +161,7 @@ public class EvalService {
                 r.repeats(),
                 r.judge(),
                 Instant.now(clock)));
-        RUNNER.submit(() -> execute(run, selected, config));
+        RUNNER.execute(() -> execute(run, selected, config)); // submit이면 아무도 안 읽는 Future에 예외가 묻힌다
         return view(run, List.of(), Map.of());
     }
 
@@ -205,12 +206,17 @@ public class EvalService {
                 }
             for (Future<?> job : jobs) job.get();
         } catch (Exception e) {
+            if (e instanceof InterruptedException) Thread.currentThread().interrupt();
             log.error("평가 실행 {} 실패", run.getId(), e);
             status = EvalRun.FAILED;
         }
-        EvalRun done = runs.findById(run.getId()).orElseThrow();
-        done.finish(status, Instant.now(clock));
-        runs.save(done);
+        try {
+            EvalRun done = runs.findById(run.getId()).orElseThrow();
+            done.finish(status, Instant.now(clock));
+            runs.save(done);
+        } catch (RuntimeException e) {
+            log.error("평가 실행 {} 끝 상태 저장 실패 (RUNNING으로 남음)", run.getId(), e);
+        }
     }
 
     /** 케이스 대본을 처음부터 끝까지 한 번 돌리고 심사 · 저장 */
@@ -326,7 +332,7 @@ public class EvalService {
                         text,
                         config.episode(),
                         ctx);
-                ChatOutcome o = lab.chatTurn(
+                ChatOutcome o = scene.reply(
                         LabService.input(character, config, List.copyOf(history), text, plan.policy()), ctx);
                 policy.commit(plan, o.reply());
                 Map<String, Object> trace = o.trace() == null ? Map.of() : o.trace();

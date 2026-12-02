@@ -321,7 +321,6 @@ class LlmProviderTest {
         assertThat(requestBody.has("temperature")).isFalse();
         assertThat(r.text()).isEqualTo("반가워");
         assertThat(r.usage()).isEqualTo(new Llm.Usage(100, 0, 2000, 30));
-        assertThat(r.thinkingSeen()).isTrue();
         assertThat(r.stopReason()).isEqualTo("stop");
     }
 

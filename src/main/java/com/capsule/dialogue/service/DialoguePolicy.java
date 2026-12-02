@@ -702,7 +702,7 @@ public final class DialoguePolicy {
     }
 
     /** 말 걸기(IDLE) 앞: 물어 놓고 조용해졌으면 넘겨진 질문 */
-    public static List<String> idleFacts(PolicyState st, String material, CharacterContent.Episode ep) {
+    public static List<String> idleFacts(PolicyState st, String material) {
         List<String> rows = new ArrayList<>();
         if (st.questionOpen()) {
             rows.add("네가 물은 '" + st.lastQuestion.text() + "'에 상대는 아직 아무 말이 없다.");

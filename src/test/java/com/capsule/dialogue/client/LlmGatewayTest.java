@@ -28,7 +28,7 @@ import org.mockito.ArgumentCaptor;
 /** 게이트웨이의 공급자 선택·재시도·대체 공급자·거절·기록 규칙. 공급자는 대본대로 답하는 가짜, Spring·DB 없음 */
 class LlmGatewayTest {
 
-    static final Llm.Result OK = new Llm.Result("답", new Llm.Usage(10, 0, 0, 5), null, 3, "end_turn", false);
+    static final Llm.Result OK = new Llm.Result("답", new Llm.Usage(10, 0, 0, 5), null, 3, "end_turn");
     static final LlmProperties.Thinking THINKING = new LlmProperties.Thinking("disabled", "low");
 
     /** script 순서대로 결과를 주거나 예외를 던진다 */
@@ -233,7 +233,7 @@ class LlmGatewayTest {
     @Test
     void refusalIsNotRetriedOrPassedOn() {
         Scripted anthropic =
-                new Scripted("anthropic", new Llm.Result("", Llm.Usage.ZERO, null, 1, LlmCallException.REFUSAL, false));
+                new Scripted("anthropic", new Llm.Result("", Llm.Usage.ZERO, null, 1, LlmCallException.REFUSAL));
         Scripted openai = new Scripted("openai", OK);
 
         assertThatThrownBy(() -> call(gateway("openai", false, anthropic, openai), LlmContext.app(1, 2, null)))

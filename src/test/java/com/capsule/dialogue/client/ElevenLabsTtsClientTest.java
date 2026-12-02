@@ -70,7 +70,8 @@ class ElevenLabsTtsClientTest {
         return new ElevenLabsTtsClient(
                 llm,
                 new TtsProperties.ElevenLabs("", base, model, "defaultVoice01", 0.5, 0.75, 0, true, ""),
-                "test-key");
+                "test-key",
+                llm.httpTimeout());
     }
 
     @Test

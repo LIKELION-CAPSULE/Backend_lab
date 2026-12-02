@@ -74,24 +74,18 @@ public final class RelationTypes {
      * 아직 안 만났으면 Lv.1 · 50점 · 0초.
      *
      * @param level 함께한 자리 지킴 시간의 레벨 (상한 없음)
-     * @param levelName 옛 필드: stageName과 같은 값. 지울 예정 (명세 12)
      * @param points 호감도 0~100
      * @param totalConnectedSeconds 누적 연결 시간
-     * @param nextLevelPoints 옛 필드: 늘 null. 지울 예정
      * @param stage 관계 단계 (호감도 구간, 1부터)
-     * @param nextLevelSeconds 다음 레벨이 되는 누적 자리 지킴 시간
      */
     public record RelationView(
             long characterId,
             int level,
-            @Deprecated String levelName,
             int points,
             int totalConnectedSeconds,
-            @Deprecated Integer nextLevelPoints,
             int stage,
             String stageName,
-            int totalPresentSeconds,
-            int nextLevelSeconds) {}
+            int totalPresentSeconds) {}
 
     /**
      * 한 번의 이벤트·대화로 바뀐 호감도 (api.md 18·20의 affinity). delta는 실제로 바뀐 만큼이다:

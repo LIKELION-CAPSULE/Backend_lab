@@ -122,7 +122,7 @@ class DialogueModeSafetyTest {
                 .thenReturn(Optional.of(new CharacterInfo(CHARACTER_ID, "채린", null, List.of("츤데레"), "짝꿍", true, null)));
         when(reactionQuery.pick(anyLong(), anyString(), any())).thenReturn(Reaction.NONE);
         when(relationQuery.view(anyLong(), eq(CHARACTER_ID)))
-                .thenReturn(new RelationView(CHARACTER_ID, 1, "단계1", 80, 0, null, 1, "단계1", 0, 3600));
+                .thenReturn(new RelationView(CHARACTER_ID, 1, 80, 0, 1, "단계1", 0));
         org.mockito.Mockito.doReturn(Optional.of(CharacterContentSeeder.load("chaerin", CHARACTER_ID)))
                 .when(characterContents)
                 .find(CHARACTER_ID);

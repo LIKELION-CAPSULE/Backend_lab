@@ -100,8 +100,7 @@ public class ReactionWriter {
         messages.add(new Llm.ChatTurn("user", card + "\n\n" + PromptVars.SITUATION_PREFIX + situation + ")"));
         Llm.Result r = llm.complete(
                 LlmPurpose.REACTION,
-                List.of(new Llm.SystemBlock(
-                        PromptService.render(system.getBody(), MateScene.systemVars(c, stage)), true)),
+                List.of(new Llm.SystemBlock(PromptService.render(system.getBody(), MateScene.systemVars(c)), true)),
                 messages,
                 ctx.withPrompts(List.of(system.getId())),
                 null,

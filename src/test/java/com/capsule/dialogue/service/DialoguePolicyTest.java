@@ -257,7 +257,7 @@ class DialoguePolicyTest {
         assertThat(st.moves).containsExactly("answer");
         assertThat(st.turns).isEqualTo(1);
         // 말 걸기 앞: 물어 놓고 조용해졌으면 넘겨진 질문 + 장면 소재
-        List<String> rows = DialoguePolicy.idleFacts(st, "창틀에 축구공이 또 맞았다", CHAERIN.episode());
+        List<String> rows = DialoguePolicy.idleFacts(st, "창틀에 축구공이 또 맞았다");
         assertThat(rows.get(0)).startsWith("네가 물은 '응이 다야?'에 상대는 아직 아무 말이 없다");
         assertThat(rows).contains("지금 네 쪽: 창틀에 축구공이 또 맞았다");
         assertThat(st.lastQuestion.status()).isEqualTo("deflected");

@@ -23,10 +23,6 @@ public class ElevenLabsTtsClient implements TtsClient {
     private final RestClient http;
     private final TtsProperties.ElevenLabs props;
 
-    public ElevenLabsTtsClient(LlmProperties llm, TtsProperties.ElevenLabs props, String apiKey) {
-        this(llm, props, apiKey, llm.httpTimeout());
-    }
-
     /** @param timeout 조각 하나의 응답 한도 (TtsProperties.httpTimeout) */
     public ElevenLabsTtsClient(LlmProperties llm, TtsProperties.ElevenLabs props, String apiKey, Duration timeout) {
         this.props = props;
