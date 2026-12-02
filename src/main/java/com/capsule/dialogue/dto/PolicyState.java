@@ -32,6 +32,7 @@ public class PolicyState {
     public String mateDoing;
     public List<String> attitudes = new ArrayList<>(); // 최근 상대 태도 (호감도 되풀이 상한, ADR 0058)
     public boolean confided; // 고민 털어놓음 +2는 연결당 한 번
+    public int resets; // 47 초기화 횟수: 초기화 전에 읽은 상태가 뒤늦게 덮어쓰지 않게 (PolicyService.save)
 
     public PolicyState() {}
 

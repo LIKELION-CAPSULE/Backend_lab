@@ -499,7 +499,7 @@ sequenceDiagram
 | 정지 | `window`(24시간) 안에 `strike-limit`(3)번이면 마지막 위반부터 `suspension`(24시간) 동안 20 · 28이 403 `CHAT_SUSPENDED` (임시값) | `SafetyGuard.suspendedUntil`, `safety_strikes` |
 | 초기화 | 47은 사용자 버튼으로만 있다. 제재 단계로 쓸지는 J-19 | `ChatRoomService.reset` |
 
-47 대화 초기화는 메시지를 가리고(지우지 않음) 지난 카드와 아는 사실을 지운다. 친밀도 · 호감도 · 해금 · 크레딧 · 안전 정지는 그대로다(PRD는 친밀도 · 해금까지 지운다고 적음, 확정 필요). 그 메이트와 연결 중이면 409 `CONNECTION_IN_PROGRESS`.
+47 대화 초기화는 메시지를 가리고(지우지 않음) 지난 카드와 아는 사실을 지운다. 친밀도 · 호감도 · 해금 · 크레딧 · 안전 정지는 그대로다(PRD는 친밀도 · 해금까지 지운다고 적음, 확정 필요). 그 메이트와 연결 중이어도 된다(12/2부터): 그 연결의 대화 상태를 비우고(`PolicyService.resetConversation`, 장면 · 하던 일 · 호감도 되풀이 상한은 남김), 초기화 전에 읽은 상태로 뒤늦게 저장하는 답장 · 반응은 덮어쓰지 않으며(`resets`), 끊기 초안이 쓴 카드도 그 줄이 가려졌으면 버린다.
 
 ### 기억 (dialogue)
 

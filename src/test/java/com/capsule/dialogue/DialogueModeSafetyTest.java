@@ -737,9 +737,11 @@ class DialogueModeSafetyTest {
     @Test
     void resetDuringTheConnectionStartsTheNextReplyWithoutTheEarlierTalk() throws Exception {
         send(UUID.randomUUID(), "토마토 키우는 얘기", "TEXT", null).andExpect(status().isOk());
-        // 호감도 되풀이 상한은 초기화로 풀리지 않게 남는다 (같은 점수를 다시 받지 않게)
+        // 대화에서 나온 상태(꺼낸 얘기 · 마지막 질문)는 비우고, 하던 일 · 호감도 되풀이 상한은 남긴다 (같은 점수를 다시 받지 않게)
         jdbc.update(
-                "UPDATE dialogue_states SET state = state || '{\"confided\":true,\"mateDoing\":\"화분 물주기\"}'::jsonb"
+                "UPDATE dialogue_states SET state = state || '{\"confided\":true,\"attitudes\":[\"CONFIDE\"],"
+                        + "\"mateDoing\":\"화분 물주기\",\"userThread\":{\"text\":\"토마토 키우는 얘기\",\"turn\":1},"
+                        + "\"lastQuestion\":{\"text\":\"토마토 언제 심었어?\",\"status\":\"open\"}}'::jsonb"
                         + " WHERE connection_id = ?",
                 sessionId);
 
@@ -747,11 +749,13 @@ class DialogueModeSafetyTest {
         reset(CHARACTER_ID).andExpect(status().isNoContent());
         room().andExpect(jsonPath("$.data.messages.length()").value(0));
         assertThat(jdbc.queryForObject(
-                        "SELECT (state->>'turns') || '/' || (state->>'confided') || '/' || (state->>'mateDoing')"
+                        "SELECT concat_ws('/', state->>'turns', state->>'confided', state->'attitudes'->>0,"
+                                + " state->>'mateDoing', coalesce(state->>'userThread', '-'),"
+                                + " coalesce(state->>'lastQuestion', '-'))"
                                 + " FROM dialogue_states WHERE connection_id = ?",
                         String.class,
                         sessionId))
-                .isEqualTo("0/true/화분 물주기");
+                .isEqualTo("0/true/CONFIDE/화분 물주기/-/-");
 
         // 이 연결의 다음 답장은 이전 대화 없이
         clearInvocations();

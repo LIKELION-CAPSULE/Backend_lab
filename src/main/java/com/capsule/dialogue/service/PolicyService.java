@@ -214,9 +214,10 @@ public class PolicyService {
 
     /** 연결 첫마디(16) 뒤: 질문이면 답 기다림 */
     public void onGreeting(long sessionId, String line) {
-        PolicyState st = load(sessionId);
-        // 이어하기(17)도 open을 불러 같은 첫마디가 다시 온다: 상태가 비어 있을 때(연결 시작)만 적는다
-        if (st.turns > 0 || st.lastMate != null) return;
+        // 이어하기(17)도 open을 불러 같은 첫마디가 다시 온다: 상태가 없을 때(연결 시작)만 적는다.
+        // 47로 비운 상태도 행은 있어서, 가린 첫마디가 '답 기다림'으로 돌아오지 않는다
+        if (states.existsById(sessionId)) return;
+        PolicyState st = new PolicyState();
         DialoguePolicy.commitOpened(st, "GREETING", line);
         save(sessionId, st);
     }
@@ -237,6 +238,7 @@ public class PolicyService {
             fresh.mateDoing = old.mateDoing;
             fresh.attitudes = old.attitudes;
             fresh.confided = old.confided;
+            fresh.resets = old.resets + 1;
             s.update(LlmJson.write(fresh), Instant.now(clock));
             states.save(s);
         });
@@ -261,6 +263,9 @@ public class PolicyService {
         states.findById(sessionId)
                 .ifPresentOrElse(
                         s -> {
+                            // 47 초기화 전에 읽은 상태(LLM을 기다리던 답장 · 반응): 덮어쓰면 비운 대화가 돌아온다.
+                            // ponytail: 읽고 쓰는 사이 잠금 없음, 초기화와 같은 순간에 겹치면 한 번 남을 수 있음
+                            if (read(s.getState()).resets != st.resets) return;
                             s.update(json, now);
                             states.save(s);
                         },

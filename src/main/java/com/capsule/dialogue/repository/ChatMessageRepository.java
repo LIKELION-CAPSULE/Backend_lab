@@ -58,6 +58,9 @@ public interface ChatMessageRepository extends JpaRepository<ChatMessage, Long> 
             + " where m.conversationId = :conversationId")
     int hideAll(long conversationId, Instant at);
 
+    /** 연결 끊기 카드 저장 직전: 초안에 넣은 줄을 그사이 47 초기화(또는 겹친 다른 끊기)가 가져갔는지 */
+    boolean existsByIdInAndRecappedAtIsNotNull(List<Long> ids);
+
     /** 55 메시지 지우기: 이 대화방의 그 메시지 (없거나 다른 대화방이면 빈 값) */
     Optional<ChatMessage> findByIdAndConversationId(long id, long conversationId);
 

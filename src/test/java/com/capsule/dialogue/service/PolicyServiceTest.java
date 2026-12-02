@@ -9,12 +9,16 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.capsule.dialogue.client.Decider;
+import com.capsule.dialogue.domain.DialogueState;
 import com.capsule.dialogue.dto.PolicyState;
+import com.capsule.dialogue.repository.DialogueStateRepository;
 import com.capsule.relation.api.RelationTypes.ChatScore;
 import com.capsule.relation.api.RelationTypes.SignalType;
 import java.time.Clock;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import org.junit.jupiter.api.Test;
 
 /** 정책 계획의 결정 모델 호출 (DB 없음, 결정 모델은 mock) */
@@ -59,5 +63,25 @@ class PolicyServiceTest {
         assertThat(java.time.Duration.ofNanos(System.nanoTime() - started))
                 .isLessThan(PolicyService.READ_BUDGET.plusSeconds(1));
         assertThat((String) plan.debug().get("read")).startsWith("fail-open");
+    }
+
+    @Test
+    void stateReadBeforeAResetDoesNotComeBackWhenTheLateReplyCommits() {
+        // 47 초기화 동안 LLM을 기다리던 답장 · 반응이 초기화 전에 읽은 상태를 뒤늦게 저장하면 비운 대화가 돌아왔다
+        DialogueStateRepository repo = mock(DialogueStateRepository.class);
+        DialogueState row = new DialogueState(
+                7L, "{\"turns\":3,\"userThread\":{\"text\":\"토마토 키우는 얘기\",\"turn\":2}}", Instant.now());
+        when(repo.findById(7L)).thenReturn(Optional.of(row));
+        PolicyService policy =
+                new PolicyService(repo, mock(Decider.class), mock(CharacterContents.class), Clock.systemUTC());
+
+        PolicyState before = policy.load(7L);
+        policy.resetConversation(7L);
+        policy.commitReaction(7L, new PolicyService.ReactionPlan(List.of(), before, null), "IDLE", "뭐 해?");
+
+        PolicyState now = PolicyService.read(row.getState());
+        assertThat(now.userThread).isNull();
+        assertThat(now.turns).isZero();
+        assertThat(now.resets).isEqualTo(1);
     }
 }

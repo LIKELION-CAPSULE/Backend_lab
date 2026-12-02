@@ -1087,7 +1087,9 @@ public class DialogueService {
     public String close(SessionClosing closing, ClosingDraft draft) {
         ClosingDraft d = draft != null ? draft : draft(closing);
         policy.forget(closing.sessionId()); // 대화 상태는 한 연결 안의 것 (v10)
-        if (d.card().isPresent()) {
+        // 초안을 쓰는 사이 47 초기화가 그 줄들을 가렸으면(카드에 넣은 것으로 표시됨) 카드를 버린다: 가린 대화가 다음 '지난 만남'에 나왔다
+        boolean taken = d.card().isPresent() && messages.existsByIdInAndRecappedAtIsNotNull(d.pendingIds());
+        if (d.card().isPresent() && !taken) {
             Conversation conversation = conversation(closing.userId(), closing.characterId());
             recapRepository.save(new ConversationRecap(
                     conversation.getId(), closing.sessionId(), d.card().get(), Instant.now(clock)));
@@ -1102,7 +1104,7 @@ public class DialogueService {
         if (d.card().isPresent()) done.addAll(d.pendingIds());
         if (!done.isEmpty()) messages.markRecapped(done, Instant.now(clock));
         // 카드 쓰기에 실패하면 메시지를 남긴다: 다음 종료 때 그 세션 카드에 같이 들어간다
-        if (d.reflect()) reflectAfterCommit(closing);
+        if (d.reflect() && !taken) reflectAfterCommit(closing);
         return d.line();
     }
 
