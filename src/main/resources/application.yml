@@ -121,6 +121,9 @@ capsule:
     refresh-cookie-same-site: Lax # 프론트와 백엔드 도메인이 다르면 None (B12)
   cors:
     allowed-origins: ${CAPSULE_CORS_ORIGINS:}
+  proxy:
+    # 프론트 프록시와 나눈 비밀. 같으면 X-Capsule-Client-Ip를 접속 주소로 믿는다 (common.web.ClientIp). 비우면 안 믿음
+    secret: ${CAPSULE_PROXY_SECRET:}
   session:
     auto-close-after: 6h # 명세 21: heartbeat가 이보다 오래 없으면 자동 종료(AUTO_CLOSED)
     auto-close-interval: PT10M # 자동 종료 배치를 도는 간격

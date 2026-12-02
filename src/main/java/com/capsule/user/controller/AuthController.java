@@ -2,6 +2,7 @@ package com.capsule.user.controller;
 
 import com.capsule.common.config.ApiTags;
 import com.capsule.common.response.ApiResponse;
+import com.capsule.common.web.ClientIp;
 import com.capsule.user.dto.AccessTokenResponse;
 import com.capsule.user.dto.ConfirmRequest;
 import com.capsule.user.dto.EmailRequest;
@@ -48,7 +49,7 @@ public class AuthController {
     @PostMapping("/api/auth/password/reset-request")
     @ResponseStatus(HttpStatus.ACCEPTED)
     public void requestPasswordReset(@RequestBody EmailRequest req, HttpServletRequest http) {
-        passwordReset.requestReset(req.email(), ClientAddress.of(http));
+        passwordReset.requestReset(req.email(), ClientIp.of(http));
     }
 
     @Operation(summary = "26. 비밀번호 재설정", description = "메일 링크의 토큰과 새 비밀번호로 변경. 바꾸면 모든 기기에서 로그아웃 (명세: api.md 26)")
@@ -68,7 +69,7 @@ public class AuthController {
     @PostMapping("/api/auth/email/verification")
     @ResponseStatus(HttpStatus.ACCEPTED)
     public ApiResponse<ExpiresResponse> requestVerification(@RequestBody EmailRequest req, HttpServletRequest http) {
-        return ApiResponse.ok(new ExpiresResponse(auth.requestVerification(req.email(), ClientAddress.of(http))));
+        return ApiResponse.ok(new ExpiresResponse(auth.requestVerification(req.email(), ClientIp.of(http))));
     }
 
     @Operation(summary = "3. 이메일 인증 확인", description = "인증번호 확인 → 가입용 토큰 발급 (명세: api.md 3)")
@@ -86,7 +87,7 @@ public class AuthController {
     @Operation(summary = "5. 이메일 로그인", description = "이메일 · 비밀번호 로그인 (명세: api.md 5)")
     @PostMapping("/api/auth/email/login")
     public ResponseEntity<ApiResponse<LoginResponse>> login(@RequestBody LoginRequest req, HttpServletRequest http) {
-        return loggedIn(HttpStatus.OK, auth.login(req.email(), req.password(), ClientAddress.of(http)));
+        return loggedIn(HttpStatus.OK, auth.login(req.email(), req.password(), ClientIp.of(http)));
     }
 
     @Operation(
