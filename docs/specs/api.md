@@ -1445,7 +1445,7 @@ H02에서 아바타를 저장하면 `onboardingRequired`가 false가 되고 H03 
 | presentSeconds | Integer | 함께한 시간 |
 | awaySeconds | Integer | 자리 비움 |
 | cameraOnSeconds | Integer | 카메라 켠 시간 (연결 기록 '함께한 시간(캠)', SCR-21). 2026-11-24 (화면 대조) |
-| messageCount | Integer | 이 연결에서 답장까지 받은 대화 턴 수 (메시지 전송 20 · 28이 답장을 저장할 때 +1, 2026-11-23 6단계) |
+| messageCount | Integer | 이 연결에서 답장까지 받은 대화 턴 수 (메시지 전송 20 · 28이 답장을 저장할 때 +1, 2026-11-23 6단계). 나중에 가린 턴(47 초기화 · 55 지우기 · 41 신고)도 센다 (2026-12-02) |
 | returnCount | Integer | 자리 비운 뒤 돌아온 횟수 (`RETURN` 이벤트 수) |
 | tapCount | Integer | 이번 연결에서 쓰다듬은 횟수 (21 · 22로 받은 누적값 중 가장 큰 값, 없으면 0. 2026-12-01) |
 | firstMeet | Boolean | 이 연결이 이 메이트와의 첫 연결이면 true (16 `firstMeet`과 같은 기준: 이보다 앞선 연결 중 취소(`CANCELLED`)가 아닌 게 없음). 취소한 연결이면 false. 첫 만남에는 1단계 에피소드(EP.01, 50 `unlockStage` 1)가 열리므로 「새 세계관이 열렸어요」를 보여 줄 수 있다 (2026-12-01) |
@@ -2510,16 +2510,21 @@ data: {"chunks":2,"complete":true}
 
 > 2026-11-24 (화면 대조): 추가. 확정 필요: SCR-36의 '초기화'가 사용자가 누르는 버튼인지, 안전 위반 제재 단계(서버가 하는 것)인지. 지금은 사용자가 누르는 API로 만들고, 제재로 정해지면 같은 동작을 안전 규칙에서 부름
 
-- 테이블: `chat_messages`(`hidden_at`), `conversation_recaps`, `character_memories` · 인증: 필요
+> 2026-12-02 (프론트 요청): 연결 중에도 허용 (옛: 409 CONNECTION_IN_PROGRESS). 통화 화면 채팅창에서 초기화
+
+- 테이블: `chat_messages`(`hidden_at`), `conversation_recaps`, `character_memories`, `dialogue_states` · 인증: 필요
 
 #### 🛬 Response
 
 > ✅ **204 No Content**
 
-> ❌ **404** MATE_NOT_FOUND · **409** CONNECTION_IN_PROGRESS (이 메이트와 연결 중이면 끝낸 뒤에)
+> ❌ **404** MATE_NOT_FOUND
 
 - 메시지는 지우지 않고 가린다(`hidden_at`, 신고 41과 같음): 대화방(32) · 다음 답장의 이전 대화에서 빠짐. 친밀도 · 호감도 · 해금 · 크레딧은 그대로
 - 안전 정지(403 CHAT_SUSPENDED)는 풀리지 않음
+- 이 메이트와 연결 중이면: 이 연결의 다음 답장(20 · 28) · 말 걸기(19)는 이전 대화 없이 만든다(연결의 대화 상태도 비움). 연결 시작 때 고정한 장면(에피소드 · 배경 · 의상)은 그대로. 호감도 되풀이 상한(같은 태도 · 고민 털어놓음 연결당 한 번)은 초기화로 풀리지 않는다
+- 답장을 만드는 중에 초기화하면 그 답장 한 줄은 남을 수 있다 (프론트는 답장을 받는 동안 버튼을 막음)
+- 22 · 23 `messageCount`는 줄지 않는다 (가린 턴도 셈)
 
 ## 50. GET /api/mates/{mateId}/episodes — 에피소드 목록
 - 분류: 연결
