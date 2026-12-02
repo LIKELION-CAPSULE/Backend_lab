@@ -38,7 +38,7 @@ class PolicyServiceTest {
 
         assertThat(plan.move()).isEqualTo("empathize"); // 빠른 길 그대로
         assertThat(plan.attitude()).isEqualTo("CONFIDE");
-        assertThat(plan.score()).isEqualTo(new ChatScore(SignalType.CONFIDE, 2, 0));
+        assertThat(plan.score()).isEqualTo(new ChatScore(SignalType.CONFIDE, 3, 0));
         verify(decider).decide(anyString(), argThat(q -> q.size() == 1 && q.containsKey("attitude")), any());
 
         // 웃음만 · 맞장구는 결정 모델을 부르지 않는다 (옛 표에서도 0점)

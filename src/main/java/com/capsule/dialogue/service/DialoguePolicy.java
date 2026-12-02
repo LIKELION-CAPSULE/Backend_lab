@@ -348,15 +348,24 @@ public final class DialoguePolicy {
 
     // ---------- 1-b. 호감도 (ADR 0058) ----------
 
-    /** 점수표: 2026-11-04 PM 확정 값 그대로 (ADR 0022 결정 13). 확정 필요: 베타 데이터로 조정. 없는 종류는 0 */
+    /**
+     * 점수표: 2026-11-07 승희 표 (종류 12개 · 점수폭 키움, 11/29까지 운영 chat-scores). 12/2 처음 되살릴 때 11-04 PM 표(5종류)를 넣어
+     * 평범한 대화가 거의 반영되지 않았다(24시간 답장 285번 중 7번). 확정 필요: 베타 데이터로 조정. 없는 종류(평범)는 0
+     */
     static final Map<String, Integer> POINTS = Map.of(
-            SignalType.COMPLIMENT.name(), 1,
-            SignalType.THANKS.name(), 1,
-            SignalType.CONFIDE.name(), 2,
-            SignalType.RUDE.name(), -2,
-            SignalType.HATE_OR_SEXUAL.name(), -5);
+            SignalType.AFFECTION.name(), 3,
+            SignalType.CONFIDE.name(), 3,
+            SignalType.COMPLIMENT.name(), 2,
+            SignalType.THANKS.name(), 2,
+            SignalType.SHARE.name(), 1,
+            SignalType.CURIOUS.name(), 1,
+            SignalType.COMPLAINT.name(), -1,
+            SignalType.TEASE.name(), -2,
+            SignalType.RUDE.name(), -4,
+            SignalType.HATE_OR_SEXUAL.name(), -10);
 
-    static final int RUDE_REPEAT = -3; // 무례가 되풀이되면
+    static final int RUDE_REPEAT = -6; // 무례가 되풀이되면
+    static final int LOW_EFFORT_REPEAT = -1; // 단답은 0, 되풀이되면
     static final int HATE_LOSS_PERCENT = 30; // 혐오 · 성적: 지금 값의 %. relation이 그날 오름도 멈춘다
     static final double HATE_MIN_CONF = 0.8;
     static final int REPEAT_WINDOW = 10; // 최근 이만큼의 턴에서
@@ -402,6 +411,7 @@ public final class DialoguePolicy {
         if (type == SignalType.CONFIDE && st.confided) points = 0; // 연결당 한 번
         else if (points > 0 && same >= REPEAT_LIMIT) points = 0;
         else if (type == SignalType.RUDE && same >= 1) points = RUDE_REPEAT;
+        else if (type == SignalType.LOW_EFFORT && same >= 1) points = LOW_EFFORT_REPEAT;
         return new ChatScore(type, points, type == SignalType.HATE_OR_SEXUAL ? HATE_LOSS_PERCENT : 0);
     }
 
