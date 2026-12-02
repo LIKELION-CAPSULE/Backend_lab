@@ -17,7 +17,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 /**
- * 요청 제한에 쓰는 접속 주소 (api.md 2 · 5 · 25 · 39 · 45 · 52, ADR 0052).
+ * 요청 제한에 쓰는 접속 주소 (api.md 2 · 5 · 25 · 39 · 45 · 48, ADR 0052).
  *
  * <ol>
  *   <li>프론트 프록시(Vercel 함수 · Cloudflare Worker)가 공유 비밀 {@code X-Capsule-Proxy-Secret}과 함께 보낸
@@ -40,6 +40,9 @@ public class ClientIp extends OncePerRequestFilter {
 
     public ClientIp(@Value("${capsule.proxy.secret:}") String secret) {
         this.secret = secret.strip().getBytes(StandardCharsets.UTF_8);
+        // 틀린 비밀에는 횟수 제한이 없어서 짧으면 하나씩 넣어 볼 수 있다 (openssl rand -hex 32 = 64자)
+        if (this.secret.length > 0 && this.secret.length < 32)
+            throw new IllegalStateException("capsule.proxy.secret은 32자 이상");
     }
 
     public static String of(HttpServletRequest http) {
@@ -69,32 +72,29 @@ public class ClientIp extends OncePerRequestFilter {
         chain.doFilter(request, response);
     }
 
-    /** IP 하나면 정규화한 값, 아니면 null. 이름 조회(DNS)는 하지 않는다 */
+    /**
+     * IP 하나면 받은 표기 그대로, 아니면 null. 이름 조회(DNS)는 하지 않는다. 정규화하지 않는 이유: X-Forwarded-For 경로도 받은
+     * 표기 그대로라, 바꾸면 같은 사용자의 제한 칸이 둘로 갈린다
+     */
     static String literal(String value) {
         if (value == null) return null;
         String s = value.strip();
         if (s.isEmpty() || s.length() > 45) return null;
-        if (s.indexOf(':') < 0) return ipv4(s);
+        if (s.indexOf(':') < 0) return ipv4(s) ? s : null;
         if (!s.matches("[0-9A-Fa-f:.]+")) return null;
         try {
             // 대괄호로 감싸면 IPv6 숫자로만 읽고, 아니면 이름 조회 없이 예외
-            return InetAddress.getByName("[" + s + "]").getHostAddress();
-        } catch (UnknownHostException e) {
+            InetAddress.getByName("[" + s + "]");
+            return s;
+        } catch (UnknownHostException | IllegalArgumentException e) {
             return null;
         }
     }
 
-    private static String ipv4(String s) {
+    private static boolean ipv4(String s) {
         String[] parts = s.split("\\.", -1);
-        if (parts.length != 4) return null;
-        StringBuilder out = new StringBuilder();
-        for (String p : parts) {
-            if (!p.matches("\\d{1,3}")) return null;
-            int n = Integer.parseInt(p);
-            if (n > 255) return null;
-            if (!out.isEmpty()) out.append('.');
-            out.append(n);
-        }
-        return out.toString();
+        if (parts.length != 4) return false;
+        for (String p : parts) if (!p.matches("\\d{1,3}") || Integer.parseInt(p) > 255) return false;
+        return true;
     }
 }
