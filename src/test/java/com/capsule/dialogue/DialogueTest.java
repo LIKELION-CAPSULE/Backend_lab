@@ -736,7 +736,7 @@ class DialogueTest {
 
     @Test
     void complimentRaisesAffinityThroughThePolicyRead() throws Exception {
-        // ADR 0058: 결정 모델이 태도를 COMPLIMENT로 읽으면 2026-11-04 점수표의 +1이 relation으로 간다 (기억 정리 질문은 그대로 가짜 결정 모델)
+        // ADR 0058: 결정 모델이 태도를 COMPLIMENT로 읽으면 2026-11-07 점수표의 +2가 relation으로 간다 (기억 정리 질문은 그대로 가짜 결정 모델)
         doAnswer(invocation -> {
                     java.util.Map<String, ?> q = invocation.getArgument(1);
                     if (q.containsKey("attitude"))
@@ -747,14 +747,14 @@ class DialogueTest {
                 .when(decider)
                 .decide(anyString(), any(), any());
         UUID requestId = UUID.randomUUID();
-        ChatScore plusOne = new ChatScore(com.capsule.relation.api.RelationTypes.SignalType.COMPLIMENT, 1, 0);
-        when(relationCommands.applyChatScore(userId, CHARACTER_ID, sessionId, requestId, plusOne))
-                .thenReturn(change(1, 81));
+        ChatScore plusTwo = new ChatScore(com.capsule.relation.api.RelationTypes.SignalType.COMPLIMENT, 2, 0);
+        when(relationCommands.applyChatScore(userId, CHARACTER_ID, sessionId, requestId, plusTwo))
+                .thenReturn(change(2, 82));
         send(requestId, "오늘 설명 진짜 잘했어, 너 똑똑하다")
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.fallback").value(false))
-                .andExpect(jsonPath("$.data.affinity.delta").value(1));
-        verify(relationCommands).applyChatScore(userId, CHARACTER_ID, sessionId, requestId, plusOne);
+                .andExpect(jsonPath("$.data.affinity.delta").value(2));
+        verify(relationCommands).applyChatScore(userId, CHARACTER_ID, sessionId, requestId, plusTwo);
     }
 
     @Test

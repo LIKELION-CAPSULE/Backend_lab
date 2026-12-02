@@ -198,7 +198,7 @@ class LabTest {
 
     @Test
     void labTurnStoresAffinityDeltaFromThePolicyRead() throws Exception {
-        // ADR 0058: 결정 모델이 태도를 COMPLIMENT(+1)로 읽으면 그 턴의 호감도 변화로 남는다. 방의 시작 호감도 위에서 0~100으로 잘린다
+        // ADR 0058: 결정 모델이 태도를 COMPLIMENT(+2)로 읽으면 그 턴의 호감도 변화로 남는다. 방의 시작 호감도 위에서 0~100으로 잘린다 (99 → 100이라 +1)
         doAnswer(inv -> {
                     Map<String, ?> q = inv.getArgument(1);
                     return q.containsKey("attitude")
