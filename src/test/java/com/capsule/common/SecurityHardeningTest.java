@@ -10,7 +10,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.capsule.TestcontainersConfiguration;
 import com.capsule.common.security.SecurityConfig;
+import com.capsule.common.web.ClientIp;
 import com.capsule.common.web.RequestBodyLimitFilter;
+import jakarta.servlet.http.HttpServletRequest;
 import java.io.IOException;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -72,6 +74,35 @@ class SecurityHardeningTest {
         new com.capsule.common.web.TrustedForwardedHeaders.WithoutForwarded()
                 .doFilter(request, new MockHttpServletResponse(), (req, res) -> seen[0] = req.getRemoteAddr());
         assertThat(seen[0]).isEqualTo("198.51.100.7");
+    }
+
+    /** 프론트 프록시가 넘긴 사용자 주소는 공유 비밀이 맞을 때만. 아니면 X-Forwarded-For 맨 오른쪽(Railway 엣지) 그대로 */
+    @Test
+    void proxyClientIpNeedsTheSharedSecret() throws Exception {
+        String s = "0123456789abcdef0123456789abcdef";
+        ClientIp filter = new ClientIp(s);
+        assertThat(seenIp(filter, s, "203.0.113.9")).isEqualTo("203.0.113.9");
+        assertThat(seenIp(filter, s, " 2001:db8::1 ")).isEqualTo("2001:db8::1");
+        assertThat(seenIp(filter, "wrong", "203.0.113.9")).isEqualTo("198.51.100.7");
+        assertThat(seenIp(filter, null, "203.0.113.9")).isEqualTo("198.51.100.7");
+        // IP 하나가 아니면 버린다 (이름 조회도 안 함)
+        for (String bad : List.of("203.0.113.9, 10.0.0.1", "999.1.1.1", "example.com", "1:2:zz", "", "1.2.3"))
+            assertThat(seenIp(filter, s, bad)).as(bad).isEqualTo("198.51.100.7");
+        // 비밀을 넣기 전(빈 값)에는 누가 보내도 안 믿는다. 짧은 비밀은 시작 실패
+        assertThat(seenIp(new ClientIp(""), "", "203.0.113.9")).isEqualTo("198.51.100.7");
+        assertThatThrownBy(() -> new ClientIp("short")).isInstanceOf(IllegalStateException.class);
+    }
+
+    private static String seenIp(ClientIp filter, String secret, String clientIp) throws Exception {
+        MockHttpServletRequest request = new MockHttpServletRequest("POST", "/api/auth/email/login");
+        request.setRemoteAddr("10.0.0.1");
+        request.addHeader("X-Forwarded-For", "1.1.1.1, 198.51.100.7");
+        if (secret != null) request.addHeader("X-Capsule-Proxy-Secret", secret);
+        request.addHeader("X-Capsule-Client-Ip", clientIp);
+        String[] seen = {null};
+        filter.doFilter(
+                request, new MockHttpServletResponse(), (req, res) -> seen[0] = ClientIp.of((HttpServletRequest) req));
+        return seen[0];
     }
 
     @Test

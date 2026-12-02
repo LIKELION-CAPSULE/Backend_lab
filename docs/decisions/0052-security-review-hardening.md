@@ -40,4 +40,7 @@
   - 이 함수는 백엔드로 새 요청을 보내면서 `authorization` · `content-type` · 쿠키만 넘긴다. 원래 주소 헤더는 넘기지 않는다
   - 그래서 백엔드에는 Vercel 함수 주소가 보이고, 주소당 제한이 여러 사용자 공용이다
   - 고치려면 프록시가 원래 주소를 넘기고, 그 요청이 정말 프록시를 거쳤는지 공유 비밀 헤더로 확인해야 한다. 프론트와 정한다
+  - 2026-12-02 정함 (프론트 제안, api.md 공통 규칙): 프록시가 `X-Capsule-Proxy-Secret`(비밀) + `X-Capsule-Client-Ip`(사용자 IP 하나)를 붙인다. 백엔드 `common.web.ClientIp` 필터가 비밀(`CAPSULE_PROXY_SECRET`)을 상수 시간으로 비교하고, 맞고 IP 하나의 모양이면 그 값을 접속 주소로 쓴다. 아니면 X-Forwarded-For 맨 오른쪽 그대로(하위 호환). user `ClientAddress`와 content의 같은 코드는 이 하나로 합쳤다
+  - 사용자 IP는 실행 환경의 플랫폼 헤더 하나에서만 꺼낸다(Vercel `x-vercel-forwarded-for`, Cloudflare Worker `cf-connecting-ip`). 프론트 첫 제안처럼 여러 헤더를 차례로 보면, Vercel에서는 사용자가 보낸 `cf-connecting-ip`가 그대로 들어와 주소를 정할 수 있다
+  - 버린 대안: 필터가 `getRemoteAddr()`를 바꾸기. 실험실 검사(`LabSecurityConfig`)가 이 값으로 루프백인지 보는데, 비밀만 있으면 루프백으로 꾸밀 수 있게 된다
 - JSON 검증 방식 통일(`@Valid` + DTO 애너테이션)과 의존성 취약점 스캔 도구 도입은 이 ADR 범위 밖. 각각 따로 정한다.

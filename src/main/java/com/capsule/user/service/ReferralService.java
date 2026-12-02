@@ -77,7 +77,7 @@ public class ReferralService {
 
     /**
      * 누구 코드인지만 알려 준다. 자기 코드 · 이미 입력 · 7일은 36에서 본다.
-     * 코드를 하나씩 넣어 보는 것을 막으려고 접속 주소(ClientAddress)마다 1분에 30번.
+     * 코드를 하나씩 넣어 보는 것을 막으려고 접속 주소(common.web.ClientIp)마다 1분에 30번.
      * 2026-12-01: 전에는 getRemoteAddr()라 운영(forward-headers 설정 없음)에서 프록시 주소 하나를 모두가 나눠 썼다
      */
     @Transactional(readOnly = true)

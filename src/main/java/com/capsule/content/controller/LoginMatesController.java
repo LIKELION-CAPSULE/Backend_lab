@@ -5,6 +5,7 @@ import com.capsule.common.error.ApiException;
 import com.capsule.common.error.CommonErrorCode;
 import com.capsule.common.ratelimit.RateLimiter;
 import com.capsule.common.response.ApiResponse;
+import com.capsule.common.web.ClientIp;
 import com.capsule.content.api.ContentTypes.MateInfo;
 import com.capsule.content.api.MateQuery;
 import com.capsule.content.dto.LoginMatesResponse;
@@ -39,7 +40,7 @@ public class LoginMatesController {
             description = "로그인 전 화면에서 움직일 메이트와 모델. 공개 · 활성 · 전연령 · 모델이 있는 메이트만 (명세: api.md 48)")
     @GetMapping("/api/login-mates")
     public ResponseEntity<ApiResponse<LoginMatesResponse>> list(HttpServletRequest http) {
-        if (!withinLimit(clientIp(http))) {
+        if (!withinLimit(ClientIp.of(http))) {
             throw new ApiException(CommonErrorCode.TOO_MANY_REQUESTS);
         }
         LoginMatesResponse body = new LoginMatesResponse(mates.activeMates().stream()
@@ -67,13 +68,5 @@ public class LoginMatesController {
     private static LoginMatesResponse.Mate view(MateInfo m) {
         // model은 31 메이트 상세와 같은 매퍼 · 같은 값 (프론트가 로그인 뒤 다시 불러오지 않게)
         return new LoginMatesResponse.Mate(m.id(), m.name(), m.ageRating(), m.cardImageUrl(), m.model());
-    }
-
-    /** Railway 프록시 뒤: X-Forwarded-For 맨 오른쪽 = 프록시가 붙인 보낸 쪽 주소. 없으면 접속 주소 (user 45와 같은 규칙) */
-    static String clientIp(HttpServletRequest http) {
-        String forwarded = http.getHeader("X-Forwarded-For");
-        if (forwarded == null || forwarded.isBlank()) return http.getRemoteAddr();
-        String[] hops = forwarded.split(",");
-        return hops[hops.length - 1].strip();
     }
 }

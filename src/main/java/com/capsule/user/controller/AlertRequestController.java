@@ -2,6 +2,7 @@ package com.capsule.user.controller;
 
 import com.capsule.common.config.ApiTags;
 import com.capsule.common.security.LoginUser;
+import com.capsule.common.web.ClientIp;
 import com.capsule.user.service.AlertRequestService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -28,7 +29,7 @@ public class AlertRequestController {
     @PostMapping("/api/beta/waitlist")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void joinWaitlist(@RequestBody WaitlistRequest req, HttpServletRequest http) {
-        alerts.joinWaitlist(req.email(), ClientAddress.of(http));
+        alerts.joinWaitlist(req.email(), ClientIp.of(http));
     }
 
     @Operation(summary = "46. 메이트 공개 알림 신청", description = "준비 중 메이트의 '알림 받기' (명세: api.md 46)")
