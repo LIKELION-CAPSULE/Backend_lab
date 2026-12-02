@@ -31,8 +31,7 @@ public final class Llm {
         public static final Usage ZERO = new Usage(0, 0, 0, 0);
     }
 
-    public record Result(
-            String text, Usage usage, Long ttftMs, long totalMs, String stopReason, boolean thinkingSeen) {}
+    public record Result(String text, Usage usage, Long ttftMs, long totalMs, String stopReason) {}
 
     /** 달러/백만 토큰. 캐시 쓰기는 5분 캐시 기준. */
     public record Price(double in, double cacheWrite, double cacheRead, double out) {

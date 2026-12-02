@@ -4,6 +4,7 @@ import com.capsule.user.domain.User;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.Repository;
+import org.springframework.transaction.annotation.Transactional;
 
 /**
  * 출시 알림 신청(api.md 45) · 메이트 공개 알림 신청(46). 둘 다 "한 번만 남기고 다시 와도 그대로"라 INSERT … ON CONFLICT 하나씩.
@@ -12,6 +13,7 @@ import org.springframework.data.repository.Repository;
 public interface AlertRequestRepository extends Repository<User, Long> {
 
     /** @return 새로 남겼으면 1, 이미 있으면 0 */
+    @Transactional
     @Modifying
     @Query(
             value = "INSERT INTO beta_waitlist (email) VALUES (:email) ON CONFLICT (email) DO NOTHING",

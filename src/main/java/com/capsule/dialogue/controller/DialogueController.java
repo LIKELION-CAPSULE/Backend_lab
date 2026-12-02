@@ -142,8 +142,11 @@ public class DialogueController {
         }
     }
 
-    /** 사용자가 창을 닫아 연결이 끊겨도 답장은 끝까지 만들어 저장한다 (같은 requestId로 다시 보내면 받음) */
-    /** @return 보냈으면 true. 스트림이 닫혔으면 false (음성은 이걸 보고 멈춘다) */
+    /**
+     * 사용자가 창을 닫아 연결이 끊겨도 답장은 끝까지 만들어 저장한다 (같은 requestId로 다시 보내면 받음)
+     *
+     * @return 보냈으면 true. 스트림이 닫혔으면 false (음성은 이걸 보고 멈춘다)
+     */
     private static boolean send(SseEmitter emitter, String event, Object data) {
         // 음성 조각은 다른 스레드에서 오므로 한 번에 한 이벤트만 쓴다 (SseEmitter는 동시 쓰기에 안전하지 않음)
         synchronized (emitter) {

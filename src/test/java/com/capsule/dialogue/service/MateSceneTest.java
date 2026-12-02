@@ -40,7 +40,7 @@ class MateSceneTest {
     @Test
     void chaerinRunsOnAnEpisode() {
         assertThat(CHAERIN.episode().code()).isEqualTo("EP01");
-        assertThat(MateScene.systemVars(CHAERIN, 1).get("episode")).contains("방과 후 교실");
+        assertThat(MateScene.systemVars(CHAERIN).get("episode")).contains("방과 후 교실");
     }
 
     @Test
@@ -60,7 +60,7 @@ class MateSceneTest {
         // 공부 세션 개념 · 실제 날짜 · 근황은 카드에 없다 (장면 시간을 따른다, E-8. 근황은 LLM이 장면 안에서, ADR 0042)
         assertThat(first + later).doesNotContain("공부한 지", "쉬는 시간", "실제 날짜", "채린 오늘");
         // 대화 예시(ADR 0055)는 v10에서 뺐다 (ADR 0057): 고정 블록에도 카드에도 없다
-        assertThat(MateScene.systemVars(CHAERIN, 1)).doesNotContainKey("examples");
+        assertThat(MateScene.systemVars(CHAERIN)).doesNotContainKey("examples");
         assertThat(first + later)
                 .doesNotContain("예시", CHAERIN.examples().getFirst().mate());
         // 정책이 준 사실 줄은 카드 끝에 그대로 (지시 줄은 없다)
@@ -80,7 +80,7 @@ class MateSceneTest {
         // 답 형식은 답장 · 상태 반응이 같은 글 (표정은 단계와 상관없이 전부). 표정 · 목소리는 이름만 (ADR 0053: 설명 줄 없이.
         // 고를 값은 스키마가 막는다). 지문 정의는 속마음 · 상황 한 줄: "소설처럼" · "왜 이렇게 말하는지"(메타 지문) · 앞 지문 금지(코드가
         // 간격을 둔다) · 영상통화 전제(mate.system 첫 줄과 중복)는 뺐다 (독립 심사 2026-12-01)
-        assertThat(MateScene.systemVars(CHAERIN, 1).get("format"))
+        assertThat(MateScene.systemVars(CHAERIN).get("format"))
                 .contains(
                         "lines:",
                         "expression: 이 문장을 말할 때 네 표정",
@@ -243,7 +243,7 @@ class MateSceneTest {
                 "{\"voice\":\"[playfully]\",\"sound\":\"[pauses]\",\"lines\":[{\"expression\":\"집중\",\"line\":\"알았어, 핵심만 말할게.\"},"
                         + "{\"expression\":\"집중\",\"line\":\"지평선 안쪽은 r < 2M이야.\"},{\"expression\":\"집중\",\"line\":\"그러면 양변에";
         MateScene.Reply r =
-                MateScene.reply(new com.capsule.dialogue.client.Llm.Result(cut, null, null, 0, "max_tokens", false));
+                MateScene.reply(new com.capsule.dialogue.client.Llm.Result(cut, null, null, 0, "max_tokens"));
         assertThat(r.sentences())
                 .extracting(ChatOutcome.Line::content)
                 .containsExactly("알았어, 핵심만 말할게.", "지평선 안쪽은 r < 2M이야.");
@@ -256,19 +256,14 @@ class MateSceneTest {
         // 첫 문장도 못 끝냈거나 한도가 아닌 이유로 깨진 답은 그대로 대체 대사로
         org.assertj.core.api.Assertions.assertThatThrownBy(
                         () -> MateScene.reply(new com.capsule.dialogue.client.Llm.Result(
-                                "{\"lines\":[{\"expression\":\"집중\",\"line\":\"그러면",
-                                null,
-                                null,
-                                0,
-                                "max_tokens",
-                                false)))
+                                "{\"lines\":[{\"expression\":\"집중\",\"line\":\"그러면", null, null, 0, "max_tokens")))
                 .isInstanceOf(IllegalStateException.class);
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> MateScene.reply(result(cut)))
                 .isInstanceOf(IllegalStateException.class);
     }
 
     static com.capsule.dialogue.client.Llm.Result result(String text) {
-        return new com.capsule.dialogue.client.Llm.Result(text, null, null, 0, "end_turn", false);
+        return new com.capsule.dialogue.client.Llm.Result(text, null, null, 0, "end_turn");
     }
 
     /** v10 (ADR 0057): 소재는 '할 말 없을 때 한 줄'이 아니라 정책의 화제 전환 · 먼저 행동 사실 줄로 간다. 카드 자체는 소재를 넣지 않는다 */
@@ -291,7 +286,7 @@ class MateSceneTest {
         assertThat(CHAERIN.tone()).contains("아직 어색한 단계");
         assertThat(CHAERIN.at("EP03").tone()).contains("편한 친구");
         // 그 상황에서 하는 식(AI 질문 · 고백)은 카드가 아니라 늘 들어가는 규칙 (ADR 0047): 키워드로는 "너 혹시 AI 아니야?"를 놓쳤다
-        String rules = MateScene.systemVars(CHAERIN, 1).get("rules");
+        String rules = MateScene.systemVars(CHAERIN).get("rules");
         assertThat(rules).contains("AI냐고", "AI라는 것까지만", "고백하거나 연애 쪽으로", "연락처 · 주소 교환");
         assertThat(MateScene.card(CHAERIN, input("너 혹시 ai 아니야?", one))).doesNotContain("AI냐고");
         // 설정 카드는 그대로 키워드로, 키가 없는 다음 말에도 한 턴 더 남는다

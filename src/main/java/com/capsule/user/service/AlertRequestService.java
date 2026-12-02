@@ -29,8 +29,7 @@ public class AlertRequestService {
     private final RateLimiter rateLimiter;
     private final UserRepository users;
 
-    /** 이미 신청한 이메일이어도 성공 (가입 여부처럼 신청 여부를 드러내지 않음) */
-    @Transactional
+    /** 이미 신청한 이메일이어도 성공 (가입 여부처럼 신청 여부를 드러내지 않음). 횟수 제한(Redis)은 트랜잭션 밖에서 */
     public void joinWaitlist(String rawEmail, String clientIp) {
         if (!rateLimiter.tryAcquire("rl:waitlist:" + clientIp, WAITLIST_LIMIT, Duration.ofMinutes(1))
                 || !rateLimiter.tryAcquire("rl:waitlist:all", WAITLIST_GLOBAL_LIMIT, Duration.ofMinutes(1))) {

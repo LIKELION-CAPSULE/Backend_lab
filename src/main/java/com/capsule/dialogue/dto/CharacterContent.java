@@ -53,68 +53,6 @@ public record CharacterContent(
     /** 대화 예시 한 쌍: 상대의 말과 메이트의 받는 말 */
     public record Example(String user, String mate) {}
 
-    /** 대화 예시 없는 설정 */
-    public CharacterContent(
-            long characterId,
-            String code,
-            int version,
-            String speaker,
-            String bible,
-            String rules,
-            String safety,
-            List<String> expressions,
-            Map<String, String> expressionGuide,
-            List<Line> lines,
-            List<Lore> lore,
-            List<Episode> episodes,
-            Voice voice) {
-        this(
-                characterId,
-                code,
-                version,
-                speaker,
-                bible,
-                rules,
-                safety,
-                expressions,
-                expressionGuide,
-                lines,
-                lore,
-                episodes,
-                voice,
-                List.of());
-    }
-
-    /** 목소리 태그 없는 설정 */
-    public CharacterContent(
-            long characterId,
-            String code,
-            int version,
-            String speaker,
-            String bible,
-            String rules,
-            String safety,
-            List<String> expressions,
-            Map<String, String> expressionGuide,
-            List<Line> lines,
-            List<Lore> lore,
-            List<Episode> episodes) {
-        this(
-                characterId,
-                code,
-                version,
-                speaker,
-                bible,
-                rules,
-                safety,
-                expressions,
-                expressionGuide,
-                lines,
-                lore,
-                episodes,
-                Voice.NONE);
-    }
-
     /**
      * 목소리 태그 (ADR 0045): 메이트 답의 '목소리:' 줄이 고르는 이름 → 음성 공급자 태그(예: ElevenLabs "[whispers]").
      * 태그는 음성에만 붙고 글에는 안 나간다
@@ -163,34 +101,6 @@ public record CharacterContent(
                     .findFirst()
                     .orElse("");
         }
-    }
-
-    /** 에피소드 없는 설정 (테스트 · 실험실에서 에피소드를 비운 설정. 서비스에서는 LLM 없이 대체 대사로 답한다, ADR 0051) */
-    public CharacterContent(
-            long characterId,
-            String code,
-            int version,
-            String speaker,
-            String bible,
-            String rules,
-            String safety,
-            List<String> expressions,
-            Map<String, String> expressionGuide,
-            List<Line> lines,
-            List<Lore> lore) {
-        this(
-                characterId,
-                code,
-                version,
-                speaker,
-                bible,
-                rules,
-                safety,
-                expressions,
-                expressionGuide,
-                lines,
-                lore,
-                List.of());
     }
 
     /**

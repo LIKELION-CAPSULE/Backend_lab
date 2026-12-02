@@ -125,14 +125,14 @@ public class DialogueSettingsConfig {
                             || r.provider().equals(ymlProvider), // fake는 yml이 fake일 때만 (가짜 대사가 화면에 나가지 않게)
                     path,
                     purpose + " provider는 비움 · anthropic · openai · jev");
-            requireKey(r.provider(), ymlProvider, yml, path);
+            requireKey(r.provider(), yml, path);
             Stream.of(r.provider(), v.provider(), fallback)
                     .filter(p -> !blank(p))
                     .forEach(p -> require(
                             modelOf(v, p, r) != null, path, purpose + ": " + p + "에 등급 " + r.tier() + " 모델이 없음"));
         });
-        requireKey(v.provider(), yml.provider(), yml, "provider");
-        requireKey(fallback, yml.fallbackProvider(), yml, "fallbackProvider");
+        requireKey(v.provider(), yml, "provider");
+        requireKey(fallback, yml, "fallbackProvider");
         String effort = v.openai() == null ? null : v.openai().reasoningEffort();
         require(blank(effort) || in(REASONING_EFFORTS, effort), "openai.reasoningEffort", "비움 · " + REASONING_EFFORTS);
         if (v.anthropic() != null && v.anthropic().thinking() != null)
@@ -152,7 +152,7 @@ public class DialogueSettingsConfig {
      * 키는 환경변수로만 들어오므로 yml(시작 때) 값으로 본다. 시작 때 yml 값 자체도 검사한다(예전엔 yml 값이면 건너뛰어
      * 기본 · 대체 공급자 키가 없어도 떴다). 키가 있는지만 본다 (맞는 키인지는 첫 호출에서)
      */
-    private static void requireKey(String provider, String ymlValue, LlmProperties yml, String path) {
+    private static void requireKey(String provider, LlmProperties yml, String path) {
         if (blank(provider)) return;
         LlmProperties.Provider s = yml.providerSettings(provider);
         require(s == null || s.hasKey(), path, provider + " API 키가 이 서버에 없음 (Railway 변수)");

@@ -178,6 +178,11 @@ public class PolicyService {
     /** 반응(19) 앞: 말 걸기(IDLE)는 먼저 행동 — 넘겨진 질문 · 장면 소재 · 꺼내 둔 얘기를 사실로. 다른 사건은 사실 줄 없음 */
     public record ReactionPlan(List<String> facts, PolicyState state, String material) {}
 
+    /** 사실 줄 없이 지금 상태만 (고정 대사로 떨어진 반응: 계획의 소재는 안 나갔다) */
+    public ReactionPlan stateOnly(long sessionId) {
+        return new ReactionPlan(List.of(), load(sessionId), null);
+    }
+
     public ReactionPlan reactionPlan(long sessionId, long characterId, int stage, String trigger, String episode) {
         return reactionPlan(load(sessionId), characterId, stage, trigger, episode);
     }
@@ -187,7 +192,7 @@ public class PolicyService {
         CharacterContent c = content(characterId, episode, stage);
         CharacterContent.Episode ep = c == null ? null : c.episode();
         String material = DialoguePolicy.material("initiate", st, ep);
-        return new ReactionPlan(DialoguePolicy.idleFacts(st, material, ep), st, material);
+        return new ReactionPlan(DialoguePolicy.idleFacts(st, material), st, material);
     }
 
     /** 반응 대사가 저장된 뒤 */

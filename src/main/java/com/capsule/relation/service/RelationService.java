@@ -57,18 +57,7 @@ public class RelationService implements RelationQuery, RelationCommands {
         int present = found.map(Relation::getTotalPresentSeconds).orElse(0);
         int level = policy.levelOf(present);
         int stage = policy.stageOf(points);
-        String stageName = policy.stageName(stage);
-        return new RelationView(
-                characterId,
-                level,
-                stageName,
-                points,
-                connected,
-                null,
-                stage,
-                stageName,
-                present,
-                policy.nextLevelSeconds(level));
+        return new RelationView(characterId, level, points, connected, stage, policy.stageName(stage), present);
     }
 
     @Override
@@ -225,6 +214,9 @@ public class RelationService implements RelationQuery, RelationCommands {
 
     /** 관계가 없으면 만들고 행을 잠근다 */
     private Relation lock(long userId, long characterId) {
+        // 매 턴 부르므로 있는 행은 바로 잠근다 (INSERT 시도가 매번 시퀀스 값을 하나씩 썼다)
+        Relation found = relations.findLockedByUserIdAndCharacterId(userId, characterId);
+        if (found != null) return found;
         relations.insertIfAbsent(userId, characterId, Instant.now(clock));
         return relations.findLockedByUserIdAndCharacterId(userId, characterId);
     }

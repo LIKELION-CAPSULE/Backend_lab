@@ -32,6 +32,7 @@ class EvalServiceTest {
     @Test
     void idleTurnCallsReactionWriterAndStaysInHistoryAsCharacterLine() {
         LabService lab = mock(LabService.class);
+        SceneChatPipeline scene = mock(SceneChatPipeline.class);
         ReactionWriter reactions = mock(ReactionWriter.class);
         CharacterContents contents = mock(CharacterContents.class);
         // 정책 (v10)은 실제 객체: 메이트 설정이 없는(mock) 캐릭터라 사실 줄 없이, 결정 모델이 없어도 받기로 계속 (fail-open)
@@ -43,6 +44,7 @@ class EvalServiceTest {
                 null,
                 null,
                 lab,
+                scene,
                 reactions,
                 policy,
                 contents,
@@ -63,7 +65,7 @@ class EvalServiceTest {
         when(reactions.generate(
                         eq(CHAERIN), eq("AWAY"), eq(2), eq(3), eq("민준"), isNull(), any(), any(), eq(ctx), any()))
                 .thenThrow(new IllegalStateException("메이트 반응에 대사가 없음"));
-        when(lab.chatTurn(any(), eq(ctx)))
+        when(scene.reply(any(), eq(ctx)))
                 .thenReturn(ChatOutcome.of("아 그래?", "NEUTRAL", Map.of(SceneChatPipeline.ASIDE, "표정: NEUTRAL")));
 
         List<TranscriptTurn> transcript = eval.play(CHAERIN, config, List.of("@IDLE", "응 뭐", "@AWAY_2", "다시 왔어"), ctx);
@@ -81,7 +83,7 @@ class EvalServiceTest {
 
         // 다음 답장은 첫마디 · 메이트가 방금 건 말을 CHARACTER 줄(상황 · 표정 · 지문)로 본다
         ArgumentCaptor<ChatInput> in = ArgumentCaptor.forClass(ChatInput.class);
-        verify(lab, org.mockito.Mockito.times(2)).chatTurn(in.capture(), eq(ctx));
+        verify(scene, org.mockito.Mockito.times(2)).reply(in.capture(), eq(ctx));
         assertThat(in.getAllValues().getFirst().history())
                 .containsExactly(
                         new ChatLine(ChatMessage.CHARACTER, "왔냐.", "상황: GREETING\n표정: 삐짐"),

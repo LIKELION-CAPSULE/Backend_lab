@@ -41,7 +41,7 @@ public final class MateScene {
     public static final int LORE = 3;
 
     /** 고정 블록 변수: 바이블 · 규칙 · 이름 · 지금 장면 · 장면 말투 · 대화 예시 · 답 형식(답의 '표정' 줄) */
-    public static Map<String, String> systemVars(CharacterContent c, int stage) {
+    public static Map<String, String> systemVars(CharacterContent c) {
         Map<String, String> vars = new java.util.LinkedHashMap<>();
         vars.put("bible", c.bible());
         vars.put("rules", c.rules());
@@ -299,8 +299,8 @@ public final class MateScene {
     public static final String SITUATION = "상황: ";
 
     /**
-     * 반응 대사(19 · 16 첫마디)의 숨긴 칸: 상황 줄 + 답장과 같은 표정 · 지문 줄. 평가 대본(EvalService)이 쓴다.
-     * DialogueService.saveReaction · EpisodeService.saveGreeting은 같은 꼴을 따로 조립한다: 후속으로 합친다 (ADR 0054)
+     * 반응 대사(19 · 16 첫마디)의 숨긴 칸: 상황 줄 + 답장과 같은 표정 · 지문 줄 (ADR 0054).
+     * DialogueService.saveReaction · EpisodeService.saveGreeting · 평가 대본(EvalService)이 같이 쓴다
      */
     public static String reactionAside(String situation, String emotion, String narration) {
         List<String> rows = new ArrayList<>();

@@ -205,32 +205,6 @@ public class QualityService {
                 examples);
     }
 
-    /** 대화 예시 없이 (예시가 없는 메이트 · 테스트) */
-    static Row row(
-            String name,
-            List<String> replies,
-            List<String> narrations,
-            List<List<String>> materialsPerTurn,
-            List<String> expect,
-            List<String> forbid,
-            int reactions,
-            Map<String, Double> judgeScores,
-            String judgeNote,
-            String error) {
-        return row(
-                name,
-                replies,
-                narrations,
-                materialsPerTurn,
-                expect,
-                forbid,
-                reactions,
-                judgeScores,
-                judgeNote,
-                error,
-                List.of());
-    }
-
     /**
      * 코드가 세는 것: 질문으로 끝난 비율 · 평균 길이 · 말에 섞인 지문 · 이모티콘 · 나와야 할 말 · 나오면 안 되는 말,
      * 지문(말풍선 위)이 있는 턴 · 앞 지문과 첫 두 어절이 같은 턴 · 상황 카드에 들어간 소재, 심사 항목 평균, 대화 예시를 베낀 답

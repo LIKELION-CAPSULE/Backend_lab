@@ -75,15 +75,13 @@ class ReplyStreamTest {
                 .isFalse();
         // 최종 답: a가 기본, 둘 다 읽을 수 있다. b가 잘렸으면 a만
         String done = both + "\"}],\"narration\":\"\"}}";
-        assertThat(MateScene.reply(new com.capsule.dialogue.client.Llm.Result(done, null, null, 0, "end_turn", false))
+        assertThat(MateScene.reply(new com.capsule.dialogue.client.Llm.Result(done, null, null, 0, "end_turn"))
                         .line())
                 .isEqualTo("왔냐.");
-        assertThat(MateScene.candidates(
-                        new com.capsule.dialogue.client.Llm.Result(done, null, null, 0, "end_turn", false)))
+        assertThat(MateScene.candidates(new com.capsule.dialogue.client.Llm.Result(done, null, null, 0, "end_turn")))
                 .extracting(MateScene.Reply::line)
                 .containsExactly("왔냐.", "늦었네");
-        assertThat(MateScene.candidates(
-                        new com.capsule.dialogue.client.Llm.Result(both, null, null, 0, "max_tokens", false)))
+        assertThat(MateScene.candidates(new com.capsule.dialogue.client.Llm.Result(both, null, null, 0, "max_tokens")))
                 .extracting(MateScene.Reply::line)
                 .containsExactly("왔냐.");
     }

@@ -79,19 +79,7 @@ public class VoiceStream {
             String instructions,
             int firstClauseMin,
             Predicate<AudioChunk> sink) {
-        this(tts, voice, null, speed, instructions, firstClauseMin, sink);
-    }
-
-    /** @param model 메이트 목소리의 모델 (ADR 0036). null이면 운영 설정 */
-    public VoiceStream(
-            TtsClient tts,
-            String voice,
-            String model,
-            double speed,
-            String instructions,
-            int firstClauseMin,
-            Predicate<AudioChunk> sink) {
-        this(tts, voice, model, speed, instructions, CharacterContent.Voice.NONE, firstClauseMin, sink);
+        this(tts, voice, null, speed, instructions, CharacterContent.Voice.NONE, firstClauseMin, sink);
     }
 
     /** @param tags 메이트의 목소리 태그 (ADR 0045). 답의 '목소리:' 줄 이름을 여기서 찾는다 */

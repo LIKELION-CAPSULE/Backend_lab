@@ -35,7 +35,6 @@ import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.core.io.ClassPathResource;
@@ -304,11 +303,6 @@ public class LlmLabController {
     @GetMapping("/api/usages/summary")
     public List<UsageSummary> usageSummary(@RequestParam(defaultValue = "7") int days) {
         return lab.usageSummary(days);
-    }
-
-    @GetMapping("/api/usages/trace/{traceId}")
-    public List<UsageView> trace(@PathVariable UUID traceId) {
-        return lab.trace(traceId);
     }
 
     private static PromptKey key(String key) {

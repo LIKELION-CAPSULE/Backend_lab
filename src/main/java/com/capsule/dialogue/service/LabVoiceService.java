@@ -115,7 +115,8 @@ public class LabVoiceService {
                                 r.languageCode() == null
                                         ? d.languageCode()
                                         : r.languageCode().strip()),
-                        key);
+                        key,
+                        tts.httpTimeout()); // 서비스 음성과 같은 조각 한도 (LLM 한도 아님)
                 if (tags != null && ElevenLabsTtsClient.readsTags(model)) sent = tags + " " + text;
             }
             default -> {

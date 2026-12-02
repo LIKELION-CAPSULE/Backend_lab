@@ -78,8 +78,7 @@ class MemoryKeeperTest {
                         com.capsule.dialogue.client.Llm.Usage.ZERO,
                         null,
                         0,
-                        "end_turn",
-                        false));
+                        "end_turn"));
         MemoryKeeper keeper = new MemoryKeeper(
                 null, llm, repo, null, RuntimeSettings.fixed(YmlDefaults.DIALOGUE), Clock.fixed(NOW, ZoneOffset.UTC));
 
