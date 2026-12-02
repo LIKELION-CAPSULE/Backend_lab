@@ -4,7 +4,6 @@ import static com.capsule.relation.api.RelationTypes.MAX_POINTS;
 import static com.capsule.relation.api.RelationTypes.MIN_POINTS;
 
 import com.capsule.common.settings.RuntimeSettings;
-import com.capsule.relation.api.RelationTypes.ChatScore;
 import com.capsule.relation.config.RelationProperties;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
@@ -27,19 +26,6 @@ public class AffinityPolicy {
 
     public static int clamp(int points) {
         return Math.clamp(points, MIN_POINTS, MAX_POINTS);
-    }
-
-    /** 대화 한 번에 오를 수 있는 최대. 설정이 아니라 상수: DB CHECK relation_logs_chat_range(−100~5, V20261104_165439)와 같음 */
-    private static final int CHAT_MAX_GAIN = 5;
-
-    /**
-     * 자르기 전 변화량. 비율 감점이면 지금 값의 %를 올림해서 깎되, 최소 감점(points)보다 덜 깎지 않는다.
-     * 오르는 쪽은 설정에 큰 값이 들어와도 CHAT_MAX_GAIN까지만 (DB CHECK에 걸려 답장 저장이 실패하지 않게)
-     */
-    public static int chatDelta(int current, ChatScore score) {
-        if (score.lossPercent() <= 0) return Math.min(score.points(), CHAT_MAX_GAIN);
-        int loss = (current * score.lossPercent() + 99) / 100;
-        return Math.min(score.points(), -loss);
     }
 
     /** 관계 단계 (1부터): 호감도가 그 단계 min 이상인 마지막 단계. 호감도가 내려가면 단계도 내려간다 */

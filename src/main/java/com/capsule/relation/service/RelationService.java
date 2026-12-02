@@ -85,7 +85,7 @@ public class RelationService implements RelationQuery, RelationCommands {
         // 친밀도: 그날 대화 턴 수 (0이면 인정 절반). 재전송(위)은 세지 않는다.
         // ponytail: 점수가 0이라 기록이 안 남은 턴을 다시 받으면 한 번 더 센다 (0인지 아닌지만 보므로 영향 없음)
         relations.addChatTurn(rel.getId(), KstDay.today(clock));
-        int delta = AffinityPolicy.chatDelta(rel.points(), score);
+        int delta = score.deltaFrom(rel.points());
         if (delta > 0) {
             Instant today = KstDay.todayStart(clock);
             // TODO(judgment): J-06 오르는 쪽 하루 상한 (임시값 chat-daily-gain-cap), 심한 말 뒤 그날 오름 멈춤

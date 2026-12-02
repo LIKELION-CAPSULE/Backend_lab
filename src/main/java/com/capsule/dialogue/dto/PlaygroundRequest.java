@@ -11,7 +11,7 @@ import java.util.List;
  *     대사)은 지움(ADR 0051)
  * @param pipeline chat만: 비우거나 SCENE (SIMPLE은 지움, ADR 0051)
  * @param history chat: 앞선 대화 / summary: 요약에 합칠 대화
- * @param seconds summary · closing: 함께한 시간(초). 비우면 55분
+ * @param seconds summary: 함께한 시간(초). 비우면 55분
  */
 public record PlaygroundRequest(
         @NotBlank String kind,
@@ -24,5 +24,4 @@ public record PlaygroundRequest(
         String trigger,
         Integer intensity,
         String previousSummary,
-        Integer seconds,
-        String endType) {}
+        Integer seconds) {}

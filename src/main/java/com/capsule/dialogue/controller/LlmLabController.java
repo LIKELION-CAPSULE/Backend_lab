@@ -5,6 +5,7 @@ import com.capsule.dialogue.config.CharacterContentSeeder;
 import com.capsule.dialogue.domain.DialogueErrorCode;
 import com.capsule.dialogue.domain.PromptKey;
 import com.capsule.dialogue.dto.CharacterContent;
+import com.capsule.dialogue.dto.EpisodesResponse;
 import com.capsule.dialogue.dto.EvalCaseRequest;
 import com.capsule.dialogue.dto.EvalCaseView;
 import com.capsule.dialogue.dto.EvalResultView;
@@ -24,6 +25,7 @@ import com.capsule.dialogue.dto.RatingRequest;
 import com.capsule.dialogue.dto.UsageSummary;
 import com.capsule.dialogue.dto.UsageView;
 import com.capsule.dialogue.service.CharacterContents;
+import com.capsule.dialogue.service.EpisodeService;
 import com.capsule.dialogue.service.EvalService;
 import com.capsule.dialogue.service.LabService;
 import com.capsule.dialogue.service.PromptService;
@@ -54,7 +56,7 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * LLM 실험실 (내부 품질 테스트, ADR 0022). capsule.llm.lab.enabled=true일 때만 생긴다 (local 기본 켬, 운영 끔).
+ * LLM 실험실 (내부 품질 테스트, ADR 0022). capsule.llm.lab.enabled=true일 때만 생긴다 (local 기본 켬, 서버는 CAPSULE_LLM_LAB_ENABLED로 켜고 관리자 로그인, ADR 0027).
  * 화면: GET /internal/llm-lab. 요청 예시: http/llm-lab.http
  * 명세(api.md) 밖의 내부 도구라 Swagger에서 뺀다 (SwaggerTest: Swagger에는 명세 API만)
  */
@@ -72,6 +74,7 @@ public class LlmLabController {
     private final CharacterContents contents;
     private final CharacterContentSeeder seeder;
     private final com.capsule.dialogue.service.LabVoiceService voices;
+    private final EpisodeService episodes;
 
     // --- 캐릭터 설정 (DB가 원본, ADR 0022 결정 15) ---
 
@@ -118,12 +121,6 @@ public class LlmLabController {
     @GetMapping({"", "/"})
     public ResponseEntity<Resource> page() {
         return ResponseEntity.ok().contentType(MediaType.TEXT_HTML).body(new ClassPathResource("llm-lab/index.html"));
-    }
-
-    /** 흐름 테스트: 실제 API(16~23)를 프론트 순서대로 부르고 호감도 · 함께한 시간을 상태판으로 본다 */
-    @GetMapping("/flow")
-    public ResponseEntity<Resource> flowPage() {
-        return ResponseEntity.ok().contentType(MediaType.TEXT_HTML).body(new ClassPathResource("llm-lab/flow.html"));
     }
 
     @GetMapping("/api/meta")
@@ -197,6 +194,20 @@ public class LlmLabController {
     @PatchMapping("/api/turns/{id}")
     public LabTurnView rateTurn(@PathVariable long id, @Valid @RequestBody RatingRequest r) {
         return lab.rate(id, r);
+    }
+
+    // --- 테스트 계정의 에피소드 (실제 계정 값, api.md 50 · 51과 같은 규칙) ---
+
+    @GetMapping("/api/episodes")
+    public EpisodesResponse episodes(@RequestParam long userId, @RequestParam long mateId) {
+        return episodes.list(userId, mateId);
+    }
+
+    /** 다음 연결의 장면. 다 열렸을 때만 (아니면 EPISODE_LOCKED) */
+    @PutMapping("/api/episodes")
+    public EpisodesResponse chooseEpisode(
+            @RequestParam long userId, @RequestParam long mateId, @RequestParam String code) {
+        return episodes.choose(userId, mateId, code);
     }
 
     // --- 음성 테스트 (ADR 0045): 서비스 값은 안 바뀜 ---

@@ -55,8 +55,18 @@ public final class RelationTypes {
      */
     public record ChatScore(SignalType signal, int points, int lossPercent) {
 
+        /** 한 번에 오르는 최대치. 설정에 큰 값이 들어와도 여기까지: DB CHECK relation_logs_chat_range(−100~5)에 걸리지 않게 */
+        public static final int MAX_GAIN = 5;
+
         public static ChatScore none() {
             return new ChatScore(SignalType.NEUTRAL, 0, 0);
+        }
+
+        /** 지금 호감도에서 이 점수로 바뀌는 만큼 (0~100 자르기 전). 하루 상한 · 오름 멈춤은 relation이 따로 (실험실도 이 식을 쓴다) */
+        public int deltaFrom(int current) {
+            if (lossPercent <= 0) return Math.min(points, MAX_GAIN);
+            int loss = (current * lossPercent + 99) / 100;
+            return Math.min(points, -loss);
         }
     }
 

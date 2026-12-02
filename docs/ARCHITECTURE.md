@@ -85,7 +85,7 @@ flowchart LR
 | `src/main/resources/db/seed/` | 예시 데이터 (local·test·공용 개발 DB만, 운영 제외). `R__demo_content.sql`: 메이트 1 채린 · 2 서도현, 모델, 아바타. 공용 DB 맞추기도 같이 한다: 관리 API로 만든 채린이 따로 있으면 캐릭터 1을 '말포이'로 되돌리고 숨김(#263), 빈 채린 `stage_names` 채우기. 옛 '서진' 행 정리(서도현으로 · 숨김 · 지운 `seojin/` 모델 떼기)는 마이그레이션 `content_remove_old_seojin_mate`(2026-11-30). `R__demo_terms.sql`은 비어 있다(`SELECT 1`, 실제 약관은 마이그레이션) |
 | `src/main/resources/prompts/` | 공통 프롬프트 시드 (`PromptSeeder`가 DB `prompt_versions`에 넣음) |
 | `src/main/resources/characters/<code>/profile.yml` | 메이트 대화 설정 (`chaerin` · `dohyun`, `CharacterContentSeeder`가 이름으로 캐릭터 행을 찾아 DB에 넣음) |
-| `src/main/resources/llm-lab/` | 실험실 화면 `index.html`, 흐름 테스트 `flow.html` |
+| `src/main/resources/llm-lab/` | 실험실 화면 `index.html` (흐름 테스트 `flow.html`은 12/2에 지움: 서버에서는 가짜 카카오가 없어 안 돌았다) |
 | `src/test/java/com/capsule/` | 모듈별 테스트, `ModularityTests`, `FlowE2ETest`, `SwaggerTest` |
 | `http/` | IntelliJ HTTP 요청 예시: `flow.http`(전체 흐름), `llm-lab.http`(실험실) |
 | `scripts/` | `verify.sh`, `new-migration.sh`, `run-local.sh`, `setup.sh`, `smoke-flow.sh` |
@@ -160,7 +160,7 @@ flowchart LR
 | 패키지 | 주요 클래스 |
 |---|---|
 | api | `RelationQuery`(`stage` 친밀도 단계, `intimacyOf` · `intimacyNow` · `previewStage` · `unlockedContentIds` · `stageReachedAt`(단계마다 처음 닿은 때, 50 `unlockedAt`), 옛 호감도 `view`), `RelationCommands`(`meet`, `settleIntimacy`, `recordUnlocks`, `applyChatScore`), `RelationTypes` |
-| service | `RelationService`(규칙 적용·기록), `IntimacyPolicy`(친밀도 숫자, 상수), `AffinityPolicy`(호감도 공식), `RelationLab`(실험실 흐름 테스트용) |
+| service | `RelationService`(규칙 적용·기록), `IntimacyPolicy`(친밀도 숫자, 상수), `AffinityPolicy`(호감도 공식), `RelationLab`(실험실 '테스트 계정' 탭: 실제 계정의 호감도 · 친밀도 단계 맞추기, 점수는 ADJUST 기록으로) |
 | controller | `RelationLabController` (`/internal/llm-lab/api/relations`, 실험실 전용) |
 | domain | `Relation`(`user_character_relations`: 친밀도 단계 · 누적 인정 시간 + 호감도 점수), `RelationLog`(`relation_logs`, 호감도 변화), `RelationSettlement`(`relation_settlements`, 연결당 정산 한 행) |
 | config | `RelationProperties` (`capsule.relation.*`, 호감도), `RelationSettingsConfig` (운영 설정 `relation` 묶음, 테이블 `relation_settings`) |
@@ -187,7 +187,7 @@ flowchart LR
 | `DialogueController` | `POST /api/connections/{connectionId}/events/{eventId}/reaction`(19), `/messages`(20), `/messages/stream`(28, SSE) |
 | `ChatRoomController` | `GET /api/mates/{mateId}/messages`(32 대화방 기록), `POST /api/mates/{mateId}/conversation/reset`(47 대화 초기화), `GET /api/mates/{mateId}/episodes`(50 에피소드 목록), `PUT /api/mates/{mateId}/episode`(51 에피소드 고르기) |
 | `MessageFeedbackController` | `PUT /api/messages/{requestId}/rating`(40), `POST /api/messages/{requestId}/report`(41) |
-| `LlmLabController` | `/internal/llm-lab/**` 실험실: 프롬프트 버전, 실험 대화방, 플레이그라운드, 평가, 사용량, 캐릭터 설정 편집·reseed. `capsule.llm.lab.enabled`일 때만 생김 |
+| `LlmLabController` | `/internal/llm-lab/**` 실험실: 프롬프트 버전, 실험 대화방(친밀도 단계 · 에피소드 · 시작 호감도, 턴마다 호감도 변화), 플레이그라운드, 평가, 사용량, 캐릭터 설정 편집·reseed, 테스트 계정의 에피소드 보기 · 고르기(`/api/episodes`, 50 · 51과 같은 규칙). `capsule.llm.lab.enabled`일 때만 생김 |
 | `SettingsController` | `/internal/llm-lab/api/settings` 운영 설정: 모든 `RuntimeSettings` 묶음(relation · dialogue · llm) 보기 · 저장. 실험실과 같은 보안, 공용 개발 DB에 인증 없이 붙은 노트북은 저장 403, 저장 로그에 바꾼 관리자 (ADR 0026) |
 | `LabLoginController` | `POST /internal/llm-lab/api/login` 관리자 로그인 → 서명한 토큰. 접속 주소마다 1분 10번 · 전체 1분 30번 (ADR 0027) |
 
@@ -600,7 +600,7 @@ sequenceDiagram
 | 친밀도 숫자(하루 한도 · 단계 시간) | `IntimacyPolicy` 상수 (DB CHECK `relation_daily`와 같이) |
 | 크레딧 금액 | `CreditService.ATTENDANCE_AMOUNT` · `LOW_BELOW`, `DialogueService.VOICE_COST` · `ADVANCED_COST`, `ReferralService.REWARD` · `MAX_INVITER_REWARDS` |
 | 안전 판정 · 정지 · 거절 대사 | `SafetyChecker` 구현(지금 `PassingSafetyChecker`), `capsule.dialogue.safety.*` |
-| 호감도 숫자 | 바로: 실험실 '운영 설정'의 호감도 · 레벨. 기본값: `application.yml` `capsule.relation.*`. 공식은 `AffinityPolicy` |
+| 호감도 숫자 | 바로: 실험실 '운영 설정'의 호감도. 기본값: `application.yml` `capsule.relation.*`. 공식은 `AffinityPolicy` |
 | 메시지 속도 제한 | `capsule.dialogue.message-limit`·`message-limit-window` |
 | LLM 마감(7초) | `capsule.dialogue.llm-budget` |
 | 공급자 | 기본 · 대체 공급자는 환경변수만: `CAPSULE_LLM_PROVIDER` · `CAPSULE_LLM_FALLBACK_PROVIDER`(+ 키, 대체는 기본과 달라야 함, 키가 없으면 앱이 안 뜸, ADR 0044). 결정 모델은 `CAPSULE_LLM_DECIDE_PROVIDER`. 실험실 '운영 설정'은 용도별 모델 · 한도 · 용도별 공급자(routes)만 (용도별 공급자는 실험실이 덮을 수 있음). 시작 로그 "LLM 공급자: …"에 지금 값 |

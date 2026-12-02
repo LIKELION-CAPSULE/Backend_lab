@@ -226,7 +226,8 @@ public class EvalService {
                 runConfig.maxTokens(),
                 runConfig.pinnedPrompts(),
                 context.facts(),
-                context.episode());
+                context.episode(),
+                null);
         LlmContext ctx = LlmContext.lab(LlmContext.EVAL, config);
         Instant started = Instant.now(clock);
         CharacterInfo character = lab.character(c.getCharacterId());

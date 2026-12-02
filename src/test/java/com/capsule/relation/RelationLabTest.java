@@ -3,7 +3,6 @@ package com.capsule.relation;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -20,7 +19,7 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
-/** 흐름 테스트의 호감도 맞추기 (local 실험실 전용 내부 API) */
+/** 실험실 테스트 계정 탭의 호감도 · 친밀도 맞추기 (실험실 내부 API) */
 @SpringBootTest
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
@@ -53,24 +52,11 @@ class RelationLabTest {
         adjust(userId, "{\"points\": 150, \"sessionId\": " + sessionId + "}")
                 .andExpect(jsonPath("$.relation.points").value(100))
                 .andExpect(jsonPath("$.logs[0].delta").value(20));
-        // 점수는 연결 기록으로만. 시간만 맞출 때는 연결이 없어도 된다
-        mvc.perform(put("/internal/llm-lab/api/relations")
-                        .param("userId", String.valueOf(userId))
-                        .param("characterId", String.valueOf(CHARACTER))
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"points\": 10}"))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value("SESSION_REQUIRED"));
-        adjust(userId, "{\"presentMinutes\": 125}")
-                .andExpect(jsonPath("$.relation.points").value(100))
-                .andExpect(jsonPath("$.relation.level").value(3))
-                .andExpect(jsonPath("$.relation.totalPresentSeconds").value(7500))
-                .andExpect(jsonPath("$.relation.totalConnectedSeconds").value(7500));
-        // 연결 시간이 자리 지킴보다 적은 옛 행에서 0으로 되돌려도 연결 시간은 0 아래로 안 간다 (CHECK >= 0)
-        jdbc.update("UPDATE user_character_relations SET total_connected_seconds = 100 WHERE user_id = ?", userId);
-        adjust(userId, "{\"presentMinutes\": 0}")
-                .andExpect(jsonPath("$.relation.totalPresentSeconds").value(0))
-                .andExpect(jsonPath("$.relation.totalConnectedSeconds").value(0));
+        // 테스트 계정 탭은 연결 없이 맞춘다: 기록의 연결 id만 비어 있다 (relation_logs.connection_id는 null 허용)
+        adjust(userId, "{\"points\": 60}")
+                .andExpect(jsonPath("$.relation.points").value(60))
+                .andExpect(jsonPath("$.logs[0].delta").value(-40))
+                .andExpect(jsonPath("$.logs[0].sessionId").doesNotExist());
 
         // 50 + 기록의 합 = 지금 점수
         int logSum = jdbc.queryForObject(
@@ -78,13 +64,13 @@ class RelationLabTest {
                         + " WHERE r.user_id = ?",
                 Integer.class,
                 userId);
-        assertThat(50 + logSum).isEqualTo(100);
+        assertThat(50 + logSum).isEqualTo(60);
 
         mvc.perform(get("/internal/llm-lab/api/relations")
                         .param("userId", String.valueOf(userId))
                         .param("characterId", String.valueOf(CHARACTER)))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.logs.length()").value(2));
+                .andExpect(jsonPath("$.logs.length()").value(3));
     }
 
     @Test
@@ -121,10 +107,7 @@ class RelationLabTest {
     }
 
     @Test
-    void flowPageAndAdjustOnlyFromThisComputer() throws Exception {
-        mvc.perform(get("/internal/llm-lab/flow"))
-                .andExpect(status().isOk())
-                .andExpect(content().contentTypeCompatibleWith(MediaType.TEXT_HTML));
+    void adjustOnlyFromThisComputer() throws Exception {
         // 실험실 보안 체인이 이 경로도 맡는다: 토큰이 없으면 이 컴퓨터(loopback)에서 온 요청만
         mvc.perform(put("/internal/llm-lab/api/relations")
                         .param("userId", "1")

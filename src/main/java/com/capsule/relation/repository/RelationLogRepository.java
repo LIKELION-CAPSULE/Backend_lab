@@ -12,7 +12,7 @@ public interface RelationLogRepository extends JpaRepository<RelationLog, Long> 
 
     Optional<RelationLog> findByRelationIdAndRequestId(long relationId, UUID requestId);
 
-    /** 흐름 테스트 상태판: 최근 변화 기록 */
+    /** 실험실 테스트 계정 탭: 최근 변화 기록 */
     List<RelationLog> findTop30ByRelationIdOrderByIdDesc(long relationId);
 
     /** 이 시각 이후 대화로 오른 점수 합 (내려간 것은 빼지 않음): 하루 상한용 */
