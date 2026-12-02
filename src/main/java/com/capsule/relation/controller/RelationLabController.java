@@ -35,6 +35,6 @@ public class RelationLabController {
     public RelationLabView adjust(
             @RequestParam long userId, @RequestParam long characterId, @RequestBody RelationAdjustRequest body) {
         Integer presentSeconds = body.presentMinutes() == null ? null : body.presentMinutes() * 60;
-        return lab.adjust(userId, characterId, body.points(), presentSeconds, body.sessionId());
+        return lab.adjust(userId, characterId, body.points(), presentSeconds, body.sessionId(), body.intimacyStage());
     }
 }

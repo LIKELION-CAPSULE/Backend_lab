@@ -1,6 +1,7 @@
 package com.capsule.relation.service;
 
 import com.capsule.common.error.ApiException;
+import com.capsule.common.error.CommonErrorCode;
 import com.capsule.relation.api.RelationQuery;
 import com.capsule.relation.domain.Relation;
 import com.capsule.relation.domain.RelationErrorCode;
@@ -44,7 +45,7 @@ public class RelationLab {
                                 l.getReason(), l.getSignal(), l.getDelta(), l.getSessionId(), l.getCreatedAt()))
                         .toList())
                 .orElse(List.of());
-        return new RelationLabView(query.view(userId, characterId), lines);
+        return new RelationLabView(query.view(userId, characterId), query.stage(userId, characterId), lines);
     }
 
     /**
@@ -52,10 +53,19 @@ public class RelationLab {
      * 점수는 맞춘 만큼을 ADJUST로 그 연결 기록에 남겨 "50 + 기록의 합 = 지금 점수"를 지킨다. 그래서 연결 id가 필수다.
      * sessionId는 검증하지 않는다(session 모듈 테이블): 화면은 진행 중인 내 연결 id만 보낸다.
      * 자리 지킴 시간은 연결 시간(total_connected_seconds)도 같은 만큼 옮겨 연결 시간 ≥ 자리 지킴을 지킨다 (연결 합계와는 달라짐, 테스트 DB 전용).
+     * 친밀도 단계(에피소드 해금 기준)는 누적 인정 시간을 그 단계 시작값으로 맞춘다. 정산 기록이 없어 50의 그 단계 unlockedAt은 null
      */
     public RelationLabView adjust(
-            long userId, long characterId, Integer points, Integer presentSeconds, Long sessionId) {
+            long userId,
+            long characterId,
+            Integer points,
+            Integer presentSeconds,
+            Long sessionId,
+            Integer intimacyStage) {
         if (points != null && sessionId == null) throw new ApiException(RelationErrorCode.SESSION_REQUIRED);
+        if (intimacyStage != null && (intimacyStage < 1 || intimacyStage > IntimacyPolicy.MAX_STAGE)) {
+            throw new ApiException(CommonErrorCode.INVALID_REQUEST);
+        }
         Instant now = Instant.now(clock);
         relations.insertIfAbsent(userId, characterId, now);
         Relation rel = relations.findLockedByUserIdAndCharacterId(userId, characterId);
@@ -72,6 +82,9 @@ public class RelationLab {
             relations.addPresent(rel.getId(), shift, policy.levelOf(target), now);
             // 연결 시간도 같은 만큼 (단계는 그대로). 0 아래로는 안 내린다 (CHECK total_connected_seconds >= 0)
             relations.addIntimacy(rel.getId(), 0, Math.max(shift, -rel.getTotalConnectedSeconds()), rel.getStage());
+        }
+        if (intimacyStage != null) {
+            relations.setIntimacy(rel.getId(), IntimacyPolicy.stageStart(intimacyStage), intimacyStage);
         }
         entityManager.refresh(rel); // 벌크 갱신은 컨텍스트에 안 보이므로 이 행만 다시 읽는다 (RelationService와 같음)
         return view(userId, characterId);

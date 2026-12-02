@@ -222,6 +222,7 @@ textarea.big{min-height:52vh;font-family:ui-monospace,"D2Coding",Consolas,monosp
   <button data-tab="voice">🔊 음성</button>
   <button data-tab="prompts">📝 공통 프롬프트</button>
   <button data-tab="usage">💰 비용 · 상태</button>
+  <button data-tab="tester">🧪 테스트 계정</button>
 </nav>
 <main>
   <section class="tab full" id="tab-chat"></section>
@@ -230,6 +231,7 @@ textarea.big{min-height:52vh;font-family:ui-monospace,"D2Coding",Consolas,monosp
   <section class="tab" id="tab-voice" hidden></section>
   <section class="tab" id="tab-prompts" hidden></section>
   <section class="tab" id="tab-usage" hidden></section>
+  <section class="tab" id="tab-tester" hidden></section>
 </main>
 <div id="drawer" class="drawer" hidden></div>
 <dialog id="modal"></dialog>
@@ -1605,6 +1607,31 @@ function usageTab() {
   };
 }
 
+/* ---------- 테스트 계정: 친밀도 단계 (에피소드 해금 테스트) ---------- */
+function testerTab() {
+  const uid = h('input', {type: 'number', min: 1, placeholder: '예: 12'});
+  const mate = charSel(META.characters[0]?.id);
+  const stage = sel([1, 2, 3, 4, 5].map(n => [n, n + '단계']), 5);
+  const out = h('div');
+  const path = () => {
+    if (!uid.value) throw new Error('userId를 넣어 주세요');
+    return `/relations?userId=${encodeURIComponent(uid.value)}&characterId=${encodeURIComponent(mate.value)}`;
+  };
+  const show = v => out.replaceChildren(muted(`지금 ${charName(mate.value)}와 친밀도 ${v.intimacyStage}단계 · 호감도 ${v.relation.points}점`));
+  const look = h('button', {class: 'ghost', onclick: () => busy(look, async () => show(await api('GET', path())))}, '지금 보기');
+  const set = h('button', {class: 'primary', onclick: () => busy(set, async () => {
+    show(await api('PUT', path(), {intimacyStage: Number(stage.value)}));
+    toast(`${stage.value}단계로 맞췄어요. 다음 연결부터 그 단계 에피소드가 나와요`, 'ok');
+  })}, '이 단계로 맞추기');
+  return {el: h('div', {class: 'card'},
+    h('div', {class: 'section-head'}, h('h2', {class: 'grow', style: 'margin:0'}, '테스트 계정'), scope(true)),
+    muted('실제 계정의 친밀도 단계를 바로 바꿔요. 에피소드는 단계로 열리고(5단계면 전부 열려 고를 수 있음), 단계를 내리면 다시 잠겨요. 진행 중인 연결의 장면은 그대로고 다음 연결부터 바뀌어요.'),
+    h('div', {class: 'row', style: 'margin-top:10px'},
+      field('userId', uid, '앱에서 내 정보(GET /api/users/me)의 userId'), field('메이트', mate), field('친밀도 단계', stage)),
+    h('div', {class: 'row'}, look, set),
+    out)};
+}
+
 /* ---------- 머리줄 · 시작 ---------- */
 function header() {
   const m = META;
@@ -1635,7 +1662,7 @@ async function init() {
   header();
   if (META.tokenRequired && !TOKEN) askToken();
   await loadSettings().catch(() => {}); // 단계 이름 · 마감 시간 · AI 반응 목록. 못 읽어도 화면은 연다
-  const makers = {chat: chatTab, character: characterTab, settings: settingsTab, voice: voiceTab, prompts: promptsTab, usage: usageTab};
+  const makers = {chat: chatTab, character: characterTab, settings: settingsTab, voice: voiceTab, prompts: promptsTab, usage: usageTab, tester: testerTab};
   for (const k in makers) {
     try { TABS[k] = makers[k](); } catch (e) { // 탭 하나가 깨져도 다른 탭은 연다
       console.error('탭을 못 만듦: ' + k, e);

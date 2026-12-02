@@ -16,6 +16,11 @@ public final class IntimacyPolicy {
 
     private IntimacyPolicy() {}
 
+    /** 단계 n이 시작되는 누적 인정 시간 */
+    public static int stageStart(int stage) {
+        return STAGE_STARTS[stage - 1];
+    }
+
     public static int stageOf(int creditedSeconds) {
         int stage = 1;
         for (int i = 1; i < STAGE_STARTS.length; i++) {
