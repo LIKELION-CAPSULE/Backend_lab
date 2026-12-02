@@ -4,6 +4,7 @@ import com.capsule.relation.dto.RelationAdjustRequest;
 import com.capsule.relation.dto.RelationLabView;
 import com.capsule.relation.service.RelationLab;
 import io.swagger.v3.oas.annotations.Hidden;
+import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -29,6 +30,11 @@ public class RelationLabController {
     @GetMapping
     public RelationLabView get(@RequestParam long userId, @RequestParam long characterId) {
         return lab.view(userId, characterId);
+    }
+
+    @GetMapping("/recent")
+    public List<RelationLabView.Recent> recent() {
+        return lab.recent();
     }
 
     @PutMapping

@@ -10,6 +10,8 @@ import com.capsule.relation.dto.RelationLabView;
 import com.capsule.relation.dto.RelationLabView.LogLine;
 import com.capsule.relation.repository.RelationLogRepository;
 import com.capsule.relation.repository.RelationRepository;
+import com.capsule.user.api.UserQuery;
+import com.capsule.user.api.UserTypes.UserProfile;
 import jakarta.persistence.EntityManager;
 import java.time.Clock;
 import java.time.Instant;
@@ -35,6 +37,7 @@ public class RelationLab {
     private final AffinityPolicy policy;
     private final Clock clock;
     private final EntityManager entityManager;
+    private final UserQuery users;
 
     @Transactional(readOnly = true)
     public RelationLabView view(long userId, long characterId) {
@@ -46,6 +49,19 @@ public class RelationLab {
                         .toList())
                 .orElse(List.of());
         return new RelationLabView(query.view(userId, characterId), query.stage(userId, characterId), lines);
+    }
+
+    /** 테스트 계정 탭: 최근 연결을 시작한 관계 20개 (운영자가 앱에서 연결한 뒤 userId를 몰라도 고르게) */
+    @Transactional(readOnly = true)
+    public List<RelationLabView.Recent> recent() {
+        return relations.findTop20ByOrderByLastMetAtDesc().stream()
+                .map(r -> new RelationLabView.Recent(
+                        r.getUserId(),
+                        users.find(r.getUserId()).map(UserProfile::nickname).orElse(null),
+                        r.getCharacterId(),
+                        r.getStage(),
+                        r.getLastMetAt()))
+                .toList();
     }
 
     /**

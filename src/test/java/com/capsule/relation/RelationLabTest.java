@@ -104,6 +104,14 @@ class RelationLabTest {
                 .isEqualTo(144_000);
         adjust(userId, "{\"intimacyStage\": 2}")
                 .andExpect(jsonPath("$.intimacyStage").value(2));
+        // 테스트 계정 탭의 최근 연결 목록: 운영자가 userId를 몰라도 고른다 (닉네임 · 저장된 단계)
+        jdbc.update(
+                "UPDATE user_character_relations SET last_met_at = now() + interval '1 day' WHERE user_id = ?", userId);
+        mvc.perform(get("/internal/llm-lab/api/relations/recent"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].userId").value(userId))
+                .andExpect(jsonPath("$[0].nickname").value("단계"))
+                .andExpect(jsonPath("$[0].intimacyStage").value(2));
         mvc.perform(put("/internal/llm-lab/api/relations")
                         .param("userId", String.valueOf(userId))
                         .param("characterId", String.valueOf(CHARACTER))
