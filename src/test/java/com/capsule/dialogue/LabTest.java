@@ -4,26 +4,34 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.startsWith;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doAnswer;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.capsule.TestcontainersConfiguration;
+import com.capsule.dialogue.client.Decider;
 import com.capsule.dialogue.client.LlmJson;
 import com.jayway.jsonpath.JsonPath;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
@@ -39,6 +47,12 @@ class LabTest {
 
     @Autowired
     MockMvc mvc;
+
+    @Autowired
+    JdbcTemplate jdbc;
+
+    @MockitoSpyBean // 호감도 테스트만 태도를 정해 준다. 나머지는 진짜(가짜 공급자) 결정 그대로
+    Decider decider;
 
     @Test
     void pageAndMetaOpenWithoutLogin() throws Exception {
@@ -97,9 +111,9 @@ class LabTest {
                 .andExpect(status().isOk())
                 // Fake 답의 앞은 마지막 메시지(상황 카드 + 이번 말)의 머리라 꼬리만 본다
                 .andExpect(jsonPath("$.reply").value(org.hamcrest.Matchers.endsWith("… 그렇구나. 나도 그래.")))
-                // 구조화 출력(ADR 0050): Fake는 표정 enum의 첫 값(채린 '삐짐'). 메이트는 점수를 매기지 않는다 (I-1, ADR 0039 · 0051)
+                // 구조화 출력(ADR 0050): Fake는 표정 enum의 첫 값(채린 '삐짐'). 호감도는 정책 읽기의 태도: 가짜 결정 모델은 NEUTRAL → 0
                 .andExpect(jsonPath("$.emotion").value("삐짐"))
-                .andExpect(jsonPath("$.affinity").doesNotExist())
+                .andExpect(jsonPath("$.affinity").value(0))
                 .andExpect(jsonPath("$.overBudget").value(false))
                 .andExpect(jsonPath("$.trace.prompts['mate.system'].id").value(draft))
                 .andExpect(jsonPath("$.usages[*].purpose").value(hasItem("CHAT"))) // v10: 정책 읽기(DECIDE)가 앞에 올 수 있다
@@ -180,6 +194,58 @@ class LabTest {
         mvc.perform(get(API + "/usages/summary").param("days", "1"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[*].purpose").value(hasItem("REACTION")));
+    }
+
+    @Test
+    void labTurnStoresAffinityDeltaFromThePolicyRead() throws Exception {
+        // ADR 0058: 결정 모델이 태도를 COMPLIMENT(+1)로 읽으면 그 턴의 호감도 변화로 남는다. 방의 시작 호감도 위에서 0~100으로 잘린다
+        doAnswer(inv -> {
+                    Map<String, ?> q = inv.getArgument(1);
+                    return q.containsKey("attitude")
+                            ? Map.of("attitude", new Decider.Decision("COMPLIMENT", 0.9))
+                            : inv.callRealMethod();
+                })
+                .when(decider)
+                .decide(anyString(), any(), any());
+        long session = id(call(
+                post(API + "/sessions"),
+                Map.of("title", "호감도", "characterId", 1, "config", Map.of("relationLevel", 3, "affinity", 99))));
+        call(post(API + "/sessions/" + session + "/turns"), Map.of("text", "오늘 설명 진짜 잘했어, 너 똑똑하다"))
+                .andExpect(jsonPath("$.affinity").value(1))
+                .andExpect(jsonPath("$.trace.signal").value("COMPLIMENT"))
+                .andExpect(jsonPath("$.trace.stage").value(3));
+        // 100에서 더 오르지 않는다
+        call(post(API + "/sessions/" + session + "/turns"), Map.of("text", "역시 너 최고야, 진짜 똑똑하다"))
+                .andExpect(jsonPath("$.affinity").value(0));
+        mvc.perform(get(API + "/sessions/" + session))
+                .andExpect(jsonPath("$.config.affinity").value(99))
+                .andExpect(jsonPath("$.turns[*].affinity").value(contains(1, 0)));
+    }
+
+    @Test
+    void testerAccountPicksTheNextEpisodeOnlyWhenAllUnlocked() throws Exception {
+        long userId = jdbc.queryForObject(
+                "INSERT INTO users (nickname, email, password) VALUES ('장면', ?, 'x') RETURNING id",
+                Long.class,
+                "episode-" + UUID.randomUUID() + "@test.invalid");
+        String q = "?userId=" + userId + "&mateId=1";
+        mvc.perform(get(API + "/episodes" + q))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.selectable").value(false))
+                .andExpect(jsonPath("$.current").value("EP01"));
+        mvc.perform(put(API + "/episodes" + q + "&code=EP03"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("EPISODE_LOCKED"));
+
+        call(put("/internal/llm-lab/api/relations?userId=" + userId + "&characterId=1"), Map.of("intimacyStage", 5))
+                .andExpect(status().isOk());
+        mvc.perform(put(API + "/episodes" + q + "&code=EP02"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.current").value("EP02"));
+        mvc.perform(get(API + "/episodes" + q))
+                .andExpect(jsonPath("$.selectable").value(true))
+                .andExpect(jsonPath("$.stage").value(5))
+                .andExpect(jsonPath("$.current").value("EP02"));
     }
 
     @Test

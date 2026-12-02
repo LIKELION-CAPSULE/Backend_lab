@@ -52,7 +52,7 @@ class EvalServiceTest {
                 RuntimeSettings.fixed(YmlDefaults.DIALOGUE),
                 null,
                 null);
-        LabConfig config = new LabConfig("민준", 3, null, null, null, null, null, null, List.of(), "EP01");
+        LabConfig config = new LabConfig("민준", 3, null, null, null, null, null, null, List.of(), "EP01", null);
         LlmContext ctx = LlmContext.lab(LlmContext.EVAL, config);
         // 16 첫마디가 대본 맨 앞에 (ADR 0054): 미리 쓴 GREETING 대사, 상황 줄은 반응표의 것 (mock이라 trigger 이름)
         when(contents.next(eq(2L), eq("GREETING"), isNull(), eq(3), any(), eq("민준")))

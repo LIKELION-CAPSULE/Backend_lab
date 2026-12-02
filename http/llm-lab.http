@@ -63,7 +63,7 @@ Content-Type: application/json
 ### 8. 괜찮으면 켜기 (되돌리기도 예전 버전 id로 같은 요청)
 POST {{lab}}/prompts/0/activate
 
-### 9. 같은 입력을 5번: 답이 얼마나 흔들리는지 (kind: chat · reaction · summary · closing)
+### 9. 같은 입력을 5번: 답이 얼마나 흔들리는지 (kind: chat · reaction · summary · memory)
 POST {{lab}}/playground
 Content-Type: application/json
 
@@ -85,11 +85,11 @@ Content-Type: application/json
 
 { "kind": "reaction", "characterId": 1, "repeat": 3, "trigger": "AWAY", "intensity": 2 }
 
-### 11. 완료 대사
+### 11. 흐름 카드 (연결을 끊을 때 만드는 요약)
 POST {{lab}}/playground
 Content-Type: application/json
 
-{ "kind": "closing", "characterId": 1, "repeat": 3, "seconds": 3300, "endType": "NORMAL" }
+{ "kind": "summary", "characterId": 1, "repeat": 3, "seconds": 3300 }
 
 ### 12. 평가 케이스(골든 대본) 만들기
 POST {{lab}}/eval/cases

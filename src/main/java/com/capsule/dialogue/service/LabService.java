@@ -6,6 +6,8 @@ import com.capsule.common.settings.RuntimeSettings;
 import com.capsule.common.time.ClockConfig;
 import com.capsule.content.api.CharacterQuery;
 import com.capsule.content.api.ContentTypes.CharacterInfo;
+import com.capsule.content.api.ContentTypes.MateInfo;
+import com.capsule.content.api.MateQuery;
 import com.capsule.dialogue.client.LlmGateway;
 import com.capsule.dialogue.client.LlmJson;
 import com.capsule.dialogue.config.DialogueProperties;
@@ -36,6 +38,7 @@ import com.capsule.dialogue.dto.UsageView;
 import com.capsule.dialogue.repository.LabSessionRepository;
 import com.capsule.dialogue.repository.LabTurnRepository;
 import com.capsule.dialogue.repository.LlmUsageRepository;
+import com.capsule.relation.api.RelationTypes.ChatScore;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
@@ -95,6 +98,7 @@ public class LabService {
     private final MemoryKeeper memoryKeeper;
     private final LlmGateway gateway;
     private final CharacterQuery characters;
+    private final MateQuery mates;
     private final RuntimeSettings<LlmProperties> llmProps;
     private final RuntimeSettings<DialogueProperties> dialogueProps;
     private final JdbcClient jdbc;
@@ -111,6 +115,7 @@ public class LabService {
             MemoryKeeper memoryKeeper,
             LlmGateway gateway,
             CharacterQuery characters,
+            MateQuery mates,
             RuntimeSettings<LlmProperties> llmProps,
             RuntimeSettings<DialogueProperties> dialogueProps,
             JdbcTemplate jdbcTemplate,
@@ -125,6 +130,7 @@ public class LabService {
         this.memoryKeeper = memoryKeeper;
         this.gateway = gateway;
         this.characters = characters;
+        this.mates = mates;
         this.llmProps = llmProps;
         this.dialogueProps = dialogueProps;
         this.jdbc = JdbcClient.create(jdbcTemplate);
@@ -152,10 +158,16 @@ public class LabService {
                 Arrays.stream(PromptKey.values())
                         .map(k -> new LabMeta.Key(k.key(), k.format(), k.description()))
                         .toList(),
-                // 스터디룸이 없어져 활성 캐릭터 전부 (2026-11-23). 모델 없는 준비 중 메이트는 대화할 수 없어 뺀다
+                // 활성 캐릭터 전부. 모델 없는 준비 중 메이트는 대화할 수 없어 뺀다
                 characters.active().stream()
                         .filter(c -> c.model() != null)
-                        .map(c -> new LabMeta.Character(c.id(), c.name()))
+                        .map(c -> new LabMeta.Character(
+                                c.id(),
+                                c.name(),
+                                mates.find(c.id())
+                                        .map(MateInfo::stageNames)
+                                        .filter(Objects::nonNull)
+                                        .orElse(List.of())))
                         .toList(),
                 TRIGGERS,
                 llmProps.current().lab().token() != null
@@ -219,7 +231,8 @@ public class LabService {
         LabSession s = find(sessionId);
         LabConfig config = config(s.getConfig());
         List<ChatLine> history = new ArrayList<>();
-        for (LabTurn t : turns.findByLabSessionIdOrderById(sessionId)) {
+        List<LabTurn> past = turns.findByLabSessionIdOrderById(sessionId);
+        for (LabTurn t : past) {
             if (t.getReply() == null) continue;
             history.add(new ChatLine(ChatMessage.USER, t.getUserText()));
             // 서비스처럼 메이트 답의 표정 · 지문 칸도 다음 턴 프롬프트에 (chat_messages.aside와 같은 값)
@@ -230,6 +243,8 @@ public class LabService {
         LlmContext ctx = LlmContext.lab(LlmContext.LAB, config);
         long t0 = System.nanoTime();
         ChatOutcome out = null;
+        Integer delta = null;
+        ChatScore score = null;
         String error = null;
         try {
             // 대화 상태 (v10, ADR 0057): 실험 대화방도 서비스와 같은 정책. ponytail: 상태 키는 대화방 id의 음수 (connection_id와 안 겹침)
@@ -243,24 +258,40 @@ public class LabService {
                     ctx);
             out = chatTurn(input(character(s.getCharacterId()), config, history, text, plan.policy()), ctx);
             policy.commit(-sessionId, plan, out.reply());
+            // 호감도 (ADR 0058): 서비스처럼 이 턴 점수를 방의 지금 호감도에 더한 만큼. 하루 상한 등 계정 규칙은 없음
+            score = plan.score();
+            int now = affinity(config, past);
+            delta = Math.clamp(now + score.deltaFrom(now), 0, 100) - now;
         } catch (RuntimeException e) {
             error = e.toString();
         }
         int ms = (int) elapsedMs(t0);
         List<LlmUsage> used = usages.findByTraceIdOrderById(ctx.traceId());
+        Map<String, Object> trace = new LinkedHashMap<>(out == null ? Map.of() : out.trace());
+        if (score != null) trace.put("signal", score.signal().name()); // 화면의 '말 종류'
         LabTurn turn = turns.save(new LabTurn(
                 sessionId,
                 ctx.traceId(),
                 text,
                 out == null ? null : out.reply(),
                 out == null ? null : out.emotion(),
-                null, // affinity: 메이트는 점수를 매기지 않는다 (옛 칸, ADR 0051)
+                delta,
                 error,
                 ms,
                 cost(used),
-                LlmJson.write(out == null ? Map.of() : out.trace()),
+                LlmJson.write(trace),
                 Instant.now(clock)));
         return view(turn, used);
+    }
+
+    /** 방의 지금 호감도: 시작 값 + 턴마다 바뀐 만큼, 0~100 */
+    static int affinity(LabConfig config, List<LabTurn> list) {
+        int sum = list.stream()
+                .map(LabTurn::getAffinity)
+                .filter(Objects::nonNull)
+                .mapToInt(Integer::intValue)
+                .sum();
+        return Math.clamp(config.affinityOrDefault() + sum, 0, 100);
     }
 
     @Transactional

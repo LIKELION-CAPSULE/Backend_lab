@@ -4,7 +4,6 @@ import com.capsule.common.error.ApiException;
 import com.capsule.common.error.CommonErrorCode;
 import com.capsule.relation.api.RelationQuery;
 import com.capsule.relation.domain.Relation;
-import com.capsule.relation.domain.RelationErrorCode;
 import com.capsule.relation.domain.RelationLog;
 import com.capsule.relation.dto.RelationLabView;
 import com.capsule.relation.dto.RelationLabView.LogLine;
@@ -22,8 +21,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * local 흐름 테스트 전용 (실험실이 켜졌을 때만): 호감도 · 자리 지킴 시간을 손으로 맞추고 변화 기록을 본다.
- * 관계 단계별 말투와 레벨업을 기다리지 않고 바로 보려는 것. 운영에는 이 빈이 없다.
+ * 실험실 '테스트 계정' 탭 (실험실이 켜졌을 때만, 서버에서는 관리자 로그인 뒤): 실제 계정의 호감도 · 친밀도 단계를 손으로 맞추고
+ * 변화 기록을 본다. 에피소드 해금 · 호감도 표시를 며칠 기다리지 않고 바로 보려는 것.
  */
 @Service
 @ConditionalOnProperty(name = "capsule.llm.lab.enabled", havingValue = "true")
@@ -34,7 +33,6 @@ public class RelationLab {
     private final RelationRepository relations;
     private final RelationLogRepository logs;
     private final RelationQuery query;
-    private final AffinityPolicy policy;
     private final Clock clock;
     private final EntityManager entityManager;
     private final UserQuery users;
@@ -66,19 +64,12 @@ public class RelationLab {
 
     /**
      * null이 아닌 것만 맞춘다.
-     * 점수는 맞춘 만큼을 ADJUST로 그 연결 기록에 남겨 "50 + 기록의 합 = 지금 점수"를 지킨다. 그래서 연결 id가 필수다.
-     * sessionId는 검증하지 않는다(session 모듈 테이블): 화면은 진행 중인 내 연결 id만 보낸다.
-     * 자리 지킴 시간은 연결 시간(total_connected_seconds)도 같은 만큼 옮겨 연결 시간 ≥ 자리 지킴을 지킨다 (연결 합계와는 달라짐, 테스트 DB 전용).
+     * 점수는 맞춘 만큼을 ADJUST로 기록에 남겨 "50 + 기록의 합 = 지금 점수"를 지킨다. 연결 id(connection_id)는 비어도 된다.
+     * sessionId는 검증하지 않는다(session 모듈 테이블).
      * 친밀도 단계(에피소드 해금 기준)는 누적 인정 시간을 그 단계 시작값으로 맞춘다. 정산 기록이 없어 50의 그 단계 unlockedAt은 null
      */
     public RelationLabView adjust(
-            long userId,
-            long characterId,
-            Integer points,
-            Integer presentSeconds,
-            Long sessionId,
-            Integer intimacyStage) {
-        if (points != null && sessionId == null) throw new ApiException(RelationErrorCode.SESSION_REQUIRED);
+            long userId, long characterId, Integer points, Long sessionId, Integer intimacyStage) {
         if (intimacyStage != null && (intimacyStage < 1 || intimacyStage > IntimacyPolicy.MAX_STAGE)) {
             throw new ApiException(CommonErrorCode.INVALID_REQUEST);
         }
@@ -91,13 +82,6 @@ public class RelationLab {
                 logs.save(new RelationLog(rel.getId(), "ADJUST", delta, sessionId, null, null, null, now));
                 relations.addPoints(rel.getId(), delta);
             }
-        }
-        if (presentSeconds != null) {
-            int target = Math.max(0, presentSeconds);
-            int shift = target - rel.getTotalPresentSeconds();
-            relations.addPresent(rel.getId(), shift, policy.levelOf(target), now);
-            // 연결 시간도 같은 만큼 (단계는 그대로). 0 아래로는 안 내린다 (CHECK total_connected_seconds >= 0)
-            relations.addIntimacy(rel.getId(), 0, Math.max(shift, -rel.getTotalConnectedSeconds()), rel.getStage());
         }
         if (intimacyStage != null) {
             relations.setIntimacy(rel.getId(), IntimacyPolicy.stageStart(intimacyStage), intimacyStage);
