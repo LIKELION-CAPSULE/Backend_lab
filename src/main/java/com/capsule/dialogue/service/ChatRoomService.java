@@ -36,6 +36,7 @@ public class ChatRoomService {
     private final org.springframework.context.ApplicationEventPublisher publisher;
     private final CharacterMemoryRepository characterMemories;
     private final ActiveSessionLookup activeSessions;
+    private final PolicyService policy;
     private final Clock clock;
 
     /** 32. cursor = 앞 페이지 마지막 메시지 id. 하나 더 읽어서 다음 페이지가 있는지 본다 */
@@ -68,7 +69,8 @@ public class ChatRoomService {
 
     /**
      * 47 대화 초기화: 이 메이트와의 대화를 처음부터. 메시지는 가리고(지우지 않음), 지난 대화 카드와 메이트가 기억한 사실은 지운다.
-     * 친밀도 · 호감도 · 해금 · 크레딧 · 안전 정지는 그대로. 이 메이트와 연결 중이면 409 (답장 저장과 겹치지 않게)
+     * 친밀도 · 호감도 · 해금 · 크레딧 · 안전 정지는 그대로. 연결 중이면 그 연결의 대화 상태도 비워 다음 답장이 이전 대화 없이 나간다
+     * (장면은 그대로, 2026-12-02 프론트 요청 · 옛: 409). 답장을 만드는 중에 겹치면 그 한 줄은 남는다 (프론트가 그동안 버튼을 막음)
      */
     // TODO(judgment): J-19 SCR-36 '초기화'가 사용자 버튼인지 안전 제재 단계인지 (명세 47). 제재로 정해지면 SafetyGuard에서 이걸 부른다
     @Transactional
@@ -76,14 +78,15 @@ public class ChatRoomService {
         mates.find(mateId)
                 .filter(MateInfo::active)
                 .orElseThrow(() -> new ApiException(DialogueErrorCode.MATE_NOT_FOUND));
-        if (activeSessions.find(userId).filter(a -> a.mateId() == mateId).isPresent()) {
-            throw new ApiException(DialogueErrorCode.CONNECTION_IN_PROGRESS);
-        }
         conversations.findByUserIdAndCharacterId(userId, mateId).ifPresent(c -> {
             messages.hideAll(c.getId(), Instant.now(clock));
             recaps.deleteByConversationId(c.getId());
         });
         characterMemories.deleteByUserIdAndCharacterId(userId, mateId);
+        activeSessions
+                .find(userId)
+                .filter(a -> a.mateId() == mateId)
+                .ifPresent(a -> policy.resetConversation(a.connectionId()));
     }
 
     /**

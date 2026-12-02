@@ -226,6 +226,22 @@ public class PolicyService {
         states.deleteById(sessionId);
     }
 
+    /**
+     * 47 연결 중 대화 초기화: 대화에서 나온 상태(질문 · 꺼낸 얘기 · 쓴 소재 · 턴)는 버리고, 장면에서 하던 일과
+     * 호감도 되풀이 상한(attitudes · confided)은 남긴다 — 초기화로 같은 점수를 다시 받지 않게. 상태가 없으면(끝난 연결) 만들지 않는다
+     */
+    public void resetConversation(long sessionId) {
+        states.findById(sessionId).ifPresent(s -> {
+            PolicyState old = read(s.getState());
+            PolicyState fresh = new PolicyState();
+            fresh.mateDoing = old.mateDoing;
+            fresh.attitudes = old.attitudes;
+            fresh.confided = old.confided;
+            s.update(LlmJson.write(fresh), Instant.now(clock));
+            states.save(s);
+        });
+    }
+
     /** 직전 메이트 줄이 먼저 건 말(첫마디 · 반응: 숨긴 칸이 '상황: '으로 시작)이면 그 말 */
     static String opened(List<ChatLine> history) {
         for (ChatLine l : history.reversed()) {

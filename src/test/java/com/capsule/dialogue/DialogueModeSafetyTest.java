@@ -735,7 +735,36 @@ class DialogueModeSafetyTest {
     // --- 47 대화 초기화 (2026-11-24) ---
 
     @Test
-    void resetHidesTheRoomAndForgetsCardsAndFactsButNotWhileConnected() throws Exception {
+    void resetDuringTheConnectionStartsTheNextReplyWithoutTheEarlierTalk() throws Exception {
+        send(UUID.randomUUID(), "토마토 키우는 얘기", "TEXT", null).andExpect(status().isOk());
+        // 호감도 되풀이 상한은 초기화로 풀리지 않게 남는다 (같은 점수를 다시 받지 않게)
+        jdbc.update(
+                "UPDATE dialogue_states SET state = state || '{\"confided\":true,\"mateDoing\":\"화분 물주기\"}'::jsonb"
+                        + " WHERE connection_id = ?",
+                sessionId);
+
+        // 2026-12-02: 연결 중에도 204 (옛: 409)
+        reset(CHARACTER_ID).andExpect(status().isNoContent());
+        room().andExpect(jsonPath("$.data.messages.length()").value(0));
+        assertThat(jdbc.queryForObject(
+                        "SELECT (state->>'turns') || '/' || (state->>'confided') || '/' || (state->>'mateDoing')"
+                                + " FROM dialogue_states WHERE connection_id = ?",
+                        String.class,
+                        sessionId))
+                .isEqualTo("0/true/화분 물주기");
+
+        // 이 연결의 다음 답장은 이전 대화 없이
+        clearInvocations();
+        send(UUID.randomUUID(), "다음 말", "TEXT", null).andExpect(status().isOk());
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List<Llm.ChatTurn>> turns = ArgumentCaptor.forClass(List.class);
+        verify(llm, atLeastOnce()).complete(eq(LlmPurpose.CHAT), any(), turns.capture(), any(), any(), any());
+        assertThat(turns.getValue()).extracting(Llm.ChatTurn::text).noneMatch(t -> t.contains("토마토"));
+        room().andExpect(jsonPath("$.data.messages.length()").value(2));
+    }
+
+    @Test
+    void resetHidesTheRoomAndForgetsCardsAndFacts() throws Exception {
         send(UUID.randomUUID(), "안녕", "TEXT", null).andExpect(status().isOk());
         room().andExpect(jsonPath("$.data.messages.length()").value(2));
         long conversationId = jdbc.queryForObject(
@@ -752,10 +781,6 @@ class DialogueModeSafetyTest {
                 userId,
                 CHARACTER_ID);
 
-        // 이 메이트와 연결 중이면 409 (답장 저장과 겹치지 않게)
-        reset(CHARACTER_ID)
-                .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.code").value("CONNECTION_IN_PROGRESS"));
         jdbc.update("UPDATE connections SET ended_at = now(), end_type = 'NORMAL' WHERE id = ?", sessionId);
 
         reset(CHARACTER_ID).andExpect(status().isNoContent());
