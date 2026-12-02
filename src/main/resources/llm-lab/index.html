@@ -1617,19 +1617,36 @@ function testerTab() {
     if (!uid.value) throw new Error('userId를 넣어 주세요');
     return `/relations?userId=${encodeURIComponent(uid.value)}&characterId=${encodeURIComponent(mate.value)}`;
   };
-  const show = v => out.replaceChildren(muted(`지금 ${charName(mate.value)}와 친밀도 ${v.intimacyStage}단계 · 호감도 ${v.relation.points}점`));
+  const show = v => out.replaceChildren(muted(`지금 ${charName(mate.value)}와 친밀도 ${v.intimacyStage}단계` + (v.relation ? ` · 호감도 ${v.relation.points}점` : '')));
   const look = h('button', {class: 'ghost', onclick: () => busy(look, async () => show(await api('GET', path())))}, '지금 보기');
   const set = h('button', {class: 'primary', onclick: () => busy(set, async () => {
     show(await api('PUT', path(), {intimacyStage: Number(stage.value)}));
     toast(`${stage.value}단계로 맞췄어요. 다음 연결부터 그 단계 에피소드가 나와요`, 'ok');
+    loadRecent();
   })}, '이 단계로 맞추기');
-  return {el: h('div', {class: 'card'},
-    h('div', {class: 'section-head'}, h('h2', {class: 'grow', style: 'margin:0'}, '테스트 계정'), scope(true)),
-    muted('실제 계정의 친밀도 단계를 바로 바꿔요. 에피소드는 단계로 열리고(5단계면 전부 열려 고를 수 있음), 단계를 내리면 다시 잠겨요. 진행 중인 연결의 장면은 그대로고 다음 연결부터 바뀌어요.'),
-    h('div', {class: 'row', style: 'margin-top:10px'},
-      field('userId', uid, '앱에서 내 정보(GET /api/users/me)의 userId'), field('메이트', mate), field('친밀도 단계', stage)),
-    h('div', {class: 'row'}, look, set),
-    out)};
+  // 최근 연결: 운영자가 앱에서 메이트와 한 번 연결하면 여기 뜬다. '선택'을 누르면 위 칸이 채워진다
+  const recent = h('div', null, muted('불러오는 중…'));
+  async function loadRecent() {
+    const rows = await api('GET', '/relations/recent') || [];
+    recent.replaceChildren(rows.length ? table(['닉네임', 'userId', '메이트', '친밀도', '최근 연결', ''], rows.map(r => [
+      r.nickname, r.userId, charName(r.characterId), r.intimacyStage + '단계', fmtTime(r.lastMetAt),
+      h('button', {class: 'ghost small', onclick: () => { uid.value = r.userId; mate.value = String(r.characterId); stage.value = '5'; show(r); }}, '선택')]), [1])
+      : h('div', {class: 'card empty'}, '아직 연결한 사용자가 없어요.'));
+  }
+  return {el: h('div', null,
+    h('div', {class: 'card'},
+      h('div', {class: 'section-head'}, h('h2', {class: 'grow', style: 'margin:0'}, '테스트 계정'), scope(true)),
+      muted('실제 계정의 친밀도 단계를 바로 바꿔요. 에피소드는 단계로 열리고(5단계면 전부 열려 고를 수 있음), 단계를 내리면 다시 잠겨요. 진행 중인 연결의 장면은 그대로고 다음 연결부터 바뀌어요.'),
+      h('div', {class: 'row', style: 'margin-top:10px'},
+        field('userId', uid, '아래 최근 연결에서 고르거나 직접'), field('메이트', mate), field('친밀도 단계', stage)),
+      h('div', {class: 'row'}, look, set),
+      out),
+    h('div', {class: 'card'},
+      h('div', {class: 'section-head'}, h('h3', {class: 'grow', style: 'margin:0'}, '최근 연결한 사용자'),
+        h('button', {class: 'ghost small', onclick: () => busy(null, loadRecent)}, '새로고침')),
+      muted('앱에서 테스트할 계정으로 로그인해 메이트와 한 번 연결하면 맨 위에 나와요.'),
+      recent)),
+    show: () => busy(null, loadRecent)};
 }
 
 /* ---------- 머리줄 · 시작 ---------- */

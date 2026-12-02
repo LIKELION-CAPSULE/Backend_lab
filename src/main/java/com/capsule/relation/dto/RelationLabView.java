@@ -8,4 +8,7 @@ import java.util.List;
 public record RelationLabView(RelationView relation, int intimacyStage, List<LogLine> logs) {
 
     public record LogLine(String reason, String signal, int delta, Long sessionId, Instant createdAt) {}
+
+    /** 테스트 계정 탭의 최근 연결 목록 한 줄 (intimacyStage = 저장된 친밀도 단계) */
+    public record Recent(long userId, String nickname, long characterId, int intimacyStage, Instant lastMetAt) {}
 }
