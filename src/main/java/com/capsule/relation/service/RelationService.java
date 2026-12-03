@@ -2,7 +2,7 @@ package com.capsule.relation.service;
 
 import static com.capsule.relation.api.RelationTypes.START_POINTS;
 
-import com.capsule.common.time.ClockConfig;
+import com.capsule.common.time.KstDay;
 import com.capsule.relation.api.RelationCommands;
 import com.capsule.relation.api.RelationQuery;
 import com.capsule.relation.api.RelationTypes.AffinityChange;
@@ -10,9 +10,7 @@ import com.capsule.relation.api.RelationTypes.ChatScore;
 import com.capsule.relation.api.RelationTypes.IntimacyNow;
 import com.capsule.relation.api.RelationTypes.IntimacySettlement;
 import com.capsule.relation.api.RelationTypes.RelationView;
-import com.capsule.relation.api.RelationTypes.SessionEventRef;
 import com.capsule.relation.api.RelationTypes.SignalType;
-import com.capsule.relation.api.RelationTypes.StudySettlement;
 import com.capsule.relation.domain.Relation;
 import com.capsule.relation.domain.RelationLog;
 import com.capsule.relation.domain.RelationSettlement;
@@ -23,7 +21,6 @@ import jakarta.persistence.EntityManager;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -36,8 +33,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * 호감도 최종안 (2026-11-04, ADR 0022).
- * 호감도: 50에서 시작, 0~100. 대화 · 자리 비움 · 연속 출석으로만 바뀐다. 기록의 합 + 50 = 지금 점수.
- * 레벨: 자리 지킴 시간. 관계 단계: 호감도 구간.
+ * 호감도(화면에서는 빠짐): 50에서 시작, 0~100. 대화로만 바뀐다. 기록의 합 + 50 = 지금 점수.
+ * 레벨: 자리 지킴 시간. 친밀도 단계: 연결 끊기 정산의 누적 인정 시간 (2026-11-23).
  */
 @Service
 @Transactional
@@ -56,93 +53,16 @@ public class RelationService implements RelationQuery, RelationCommands {
     public RelationView view(long userId, long characterId) {
         Optional<Relation> found = relations.findByUserIdAndCharacterId(userId, characterId);
         int points = found.map(Relation::points).orElse(START_POINTS);
-        int study = found.map(Relation::getTotalStudySeconds).orElse(0);
+        int connected = found.map(Relation::getTotalConnectedSeconds).orElse(0);
         int present = found.map(Relation::getTotalPresentSeconds).orElse(0);
         int level = policy.levelOf(present);
         int stage = policy.stageOf(points);
-        String stageName = policy.stageName(stage);
-        return new RelationView(
-                characterId,
-                level,
-                stageName,
-                points,
-                study,
-                null,
-                stage,
-                stageName,
-                present,
-                policy.nextLevelSeconds(level));
-    }
-
-    @Override
-    @Transactional(readOnly = true)
-    public AffinityChange changeOf(SessionEventRef event) {
-        Optional<Relation> found = relations.findByUserIdAndCharacterId(event.userId(), event.characterId());
-        if (found.isEmpty()) return change(START_POINTS, 0, 0);
-        Relation rel = found.get();
-        List<RelationLog> eventLogs =
-                new ArrayList<>(logs.findByRelationIdAndSessionEventId(rel.getId(), event.sessionEventId()));
-        // STREAK은 session_event_id 없이 기록되므로(DB CHECK) 세션으로 찾는다
-        if (event.firstFocusOfSession()) {
-            logs.findFirstByRelationIdAndSessionIdAndReason(rel.getId(), event.sessionId(), "STREAK")
-                    .ifPresent(eventLogs::add);
-        }
-        return change(rel, eventLogs);
-    }
-
-    @Override
-    @Transactional(readOnly = true)
-    public StudySettlement settlementOf(long userId, long characterId, long sessionId) {
-        Optional<Relation> found = relations.findByUserIdAndCharacterId(userId, characterId);
-        if (found.isEmpty()) return settlement(START_POINTS, START_POINTS, 1, 1);
-        Relation rel = found.get();
-        Optional<RelationSettlement> settled = settlements.findByRelationIdAndSessionId(rel.getId(), sessionId);
-        int levelNow = policy.levelOf(rel.getTotalPresentSeconds());
-        int levelBefore = settled.map(RelationSettlement::getLevelBefore).orElse(levelNow);
-        int levelAfter = settled.map(RelationSettlement::getLevelAfter).orElse(levelNow);
-        Long lastId = logs.lastIdBySession(rel.getId(), sessionId);
-        if (lastId == null) {
-            // 이 세션에서 바뀐 게 없으면 앞선 세션까지의 값. 뒤에 다른 세션이 쌓여도 리포트가 처음과 같다(명세 23)
-            Long before = logs.lastIdBeforeSession(rel.getId(), sessionId);
-            int points = START_POINTS + (before == null ? 0 : logs.sumUpTo(rel.getId(), before));
-            return settlement(points, points, levelBefore, levelAfter);
-        }
-        int after = START_POINTS + logs.sumUpTo(rel.getId(), lastId);
-        return settlement(after - logs.sumBySession(rel.getId(), sessionId), after, levelBefore, levelAfter);
+        return new RelationView(characterId, level, points, connected, stage, policy.stageName(stage), present);
     }
 
     @Override
     public void meet(long userId, long characterId) {
         relations.meet(userId, characterId, Instant.now(clock));
-    }
-
-    @Override
-    public AffinityChange applySessionEvent(SessionEventRef event) {
-        Relation rel = lock(event.userId(), event.characterId());
-        if (event.eventType().equals("FOCUS") && event.firstFocusOfSession()) streak(rel, event.sessionId());
-        if (event.awaySeconds() != null
-                && event.awaySeconds() > policy.props().awayMinSeconds()
-                && !logs.existsByRelationIdAndSessionEventId(rel.getId(), event.sessionEventId())) {
-            // TODO(judgment): J-01 자리 비움 감점 (임시: 1분 넘게 비우면 −1, 하루 최대 −3)
-            int left = policy.props().awayDailyCap() + logs.eventLossSince(rel.getId(), todayStart());
-            int delta = Math.max(policy.props().awayPenalty(), -Math.max(0, left));
-            record(rel, "SESSION_EVENT", delta, event.sessionId(), event.sessionEventId(), null, null);
-        }
-        return changeOf(event);
-    }
-
-    /**
-     * 연속 출석 (듀오링고식): 그날 처음 공부를 시작하면 출석. 어제도 했으면 이어지고, 2일째부터 하루 한 번 점수.
-     * 끊기면 다시 1일째 (감점 없음). 같은 날 두 번째 세션부터는 아무것도 하지 않는다
-     */
-    // TODO(judgment): J-01 연속 출석 점수 (임시: 2일째부터 하루 +1)
-    private void streak(Relation rel, long sessionId) {
-        LocalDate today = LocalDate.now(clock.withZone(ClockConfig.KST));
-        if (today.equals(rel.getLastStudyDate())) return;
-        int days = today.minusDays(1).equals(rel.getLastStudyDate()) ? rel.getStreakDays() + 1 : 1;
-        relations.updateStreak(rel.getId(), days, today);
-        entityManager.refresh(rel);
-        if (days >= 2) record(rel, "STREAK", policy.props().streakPoints(), sessionId, null, null, null);
     }
 
     @Override
@@ -153,10 +73,10 @@ public class RelationService implements RelationQuery, RelationCommands {
         if (done.isPresent()) return change(rel, List.of(done.get()));
         // 친밀도: 그날 대화 턴 수 (0이면 인정 절반). 재전송(위)은 세지 않는다.
         // ponytail: 점수가 0이라 기록이 안 남은 턴을 다시 받으면 한 번 더 센다 (0인지 아닌지만 보므로 영향 없음)
-        relations.addChatTurn(rel.getId(), IntimacyPolicy.dayOf(Instant.now(clock)));
-        int delta = AffinityPolicy.chatDelta(rel.points(), score);
+        relations.addChatTurn(rel.getId(), KstDay.today(clock));
+        int delta = score.deltaFrom(rel.points());
         if (delta > 0) {
-            Instant today = todayStart();
+            Instant today = KstDay.todayStart(clock);
             // TODO(judgment): J-06 오르는 쪽 하루 상한 (임시값 chat-daily-gain-cap), 심한 말 뒤 그날 오름 멈춤
             boolean severeToday =
                     rel.getLastSevereAt() != null && !rel.getLastSevereAt().isBefore(today);
@@ -174,23 +94,6 @@ public class RelationService implements RelationQuery, RelationCommands {
             entityManager.refresh(rel);
         }
         return change(rel, changed);
-    }
-
-    @Override
-    public StudySettlement settleStudy(
-            long userId, long characterId, long sessionId, int studySeconds, int presentSeconds) {
-        Relation rel = lock(userId, characterId);
-        if (settlements.findByRelationIdAndSessionId(rel.getId(), sessionId).isEmpty()) {
-            int before = policy.levelOf(rel.getTotalPresentSeconds());
-            int after = policy.levelOf(rel.getTotalPresentSeconds() + presentSeconds);
-            // ponytail: last_met_at = 정산 시각. 자동 마감이면 실제 종료(마지막 heartbeat)보다 6시간 넘게 늦다.
-            //   이 값을 화면에 쓰게 되면 계약에 종료 시각을 받아서 넣을 것 (지금 읽는 API 없음)
-            relations.addStudy(rel.getId(), studySeconds, presentSeconds, after, Instant.now(clock));
-            settlements.save(
-                    new RelationSettlement(rel.getId(), sessionId, presentSeconds, before, after, Instant.now(clock)));
-            entityManager.refresh(rel);
-        }
-        return settlementOf(userId, characterId, sessionId);
     }
 
     // ---- 친밀도 (2026-11-23 5단계, api.md 22 '친밀도 규칙')
@@ -214,17 +117,15 @@ public class RelationService implements RelationQuery, RelationCommands {
             int connectedSeconds) {
         Relation rel = lock(userId, characterId);
         if (settlements.findByRelationIdAndSessionId(rel.getId(), connectionId).isEmpty()) {
-            LocalDate day = IntimacyPolicy.dayOf(endedAt);
-            int creditedToday = relations.creditedOn(rel.getId(), day).orElse(0);
-            boolean chatted = relations.chatTurnsOn(rel.getId(), day).orElse(0) > 0;
-            int credited = IntimacyPolicy.credit(presentSeconds, creditedToday, chatted);
+            LocalDate day = KstDay.dayOf(endedAt);
+            int credited = credit(rel, day, connectedSeconds);
             int stageBefore = rel.getStage();
             int stageAfter = Math.max(stageBefore, IntimacyPolicy.stageOf(rel.getCreditedSeconds() + credited));
-            // 레벨 · 함께한 시간 누적은 호감도 화면(대화 · 실험실)이 아직 써서 같이 갱신한다
+            // 레벨 · 함께한 시간 누적은 호감도 화면(대화 · 실험실)이 아직 써서 같이 갱신한다. 연결 시간 누적은 addIntimacy
             int levelBefore = policy.levelOf(rel.getTotalPresentSeconds());
             int levelAfter = policy.levelOf(rel.getTotalPresentSeconds() + presentSeconds);
             Instant now = Instant.now(clock);
-            relations.addStudy(rel.getId(), connectedSeconds, presentSeconds, levelAfter, now);
+            relations.addPresent(rel.getId(), presentSeconds, levelAfter, now);
             relations.addIntimacy(rel.getId(), credited, connectedSeconds, stageAfter);
             if (credited > 0) relations.addDaily(rel.getId(), day, credited);
             settlements.save(new RelationSettlement(
@@ -281,15 +182,12 @@ public class RelationService implements RelationQuery, RelationCommands {
 
     @Override
     @Transactional(readOnly = true)
-    public int previewStage(long userId, long characterId, Instant at, int presentSeconds) {
+    public int previewStage(long userId, long characterId, Instant at, int connectedSeconds) {
         Optional<Relation> found = relations.findByUserIdAndCharacterId(userId, characterId);
-        if (found.isEmpty()) return IntimacyPolicy.stageOf(IntimacyPolicy.credit(presentSeconds, 0, false));
+        if (found.isEmpty()) return IntimacyPolicy.stageOf(IntimacyPolicy.credit(connectedSeconds, 0, false, 0));
         Relation rel = found.get();
         // settleIntimacy와 같은 계산 (잠그지 않고 읽기만: 미리보기라 그사이 바뀌어도 22에서 다시 정산)
-        LocalDate day = IntimacyPolicy.dayOf(at);
-        int creditedToday = relations.creditedOn(rel.getId(), day).orElse(0);
-        boolean chatted = relations.chatTurnsOn(rel.getId(), day).orElse(0) > 0;
-        int credited = IntimacyPolicy.credit(presentSeconds, creditedToday, chatted);
+        int credited = credit(rel, KstDay.dayOf(at), connectedSeconds);
         return Math.max(rel.getStage(), IntimacyPolicy.stageOf(rel.getCreditedSeconds() + credited));
     }
 
@@ -316,14 +214,22 @@ public class RelationService implements RelationQuery, RelationCommands {
 
     /** 관계가 없으면 만들고 행을 잠근다 */
     private Relation lock(long userId, long characterId) {
+        // 매 턴 부르므로 있는 행은 바로 잠근다 (INSERT 시도가 매번 시퀀스 값을 하나씩 썼다)
+        Relation found = relations.findLockedByUserIdAndCharacterId(userId, characterId);
+        if (found != null) return found;
         relations.insertIfAbsent(userId, characterId, Instant.now(clock));
         return relations.findLockedByUserIdAndCharacterId(userId, characterId);
     }
 
-    private Instant todayStart() {
-        return LocalDate.now(clock.withZone(ClockConfig.KST))
-                .atStartOfDay(ClockConfig.KST)
-                .toInstant();
+    /**
+     * 이 연결 시간 중 그날 친밀도로 인정할 초 (22 정산 · 21 미리보기가 같이 쓴다): 하루 상한 · 대화 없으면 절반 ·
+     * 대화 보너스(그날 대화로 오른 호감도 = relation_logs CHAT 합, ADR 0058)
+     */
+    private int credit(Relation rel, LocalDate day, int connectedSeconds) {
+        int creditedToday = relations.creditedOn(rel.getId(), day).orElse(0);
+        boolean chatted = relations.chatTurnsOn(rel.getId(), day).orElse(0) > 0;
+        int gain = logs.chatGainSince(rel.getId(), KstDay.startOf(day));
+        return IntimacyPolicy.credit(connectedSeconds, creditedToday, chatted, gain);
     }
 
     /**
@@ -358,21 +264,5 @@ public class RelationService implements RelationQuery, RelationCommands {
         int stage = policy.stageOf(points);
         return new AffinityChange(
                 delta, points, policy.levelOf(totalPresentSeconds), false, stage, policy.stageName(stage));
-    }
-
-    private StudySettlement settlement(int before, int after, int levelBefore, int levelAfter) {
-        int stage = policy.stageOf(after);
-        String stageName = policy.stageName(stage);
-        return new StudySettlement(
-                levelBefore,
-                levelAfter,
-                stageName,
-                before,
-                after,
-                null,
-                levelAfter > levelBefore,
-                stage,
-                stageName,
-                policy.nextLevelSeconds(levelAfter));
     }
 }

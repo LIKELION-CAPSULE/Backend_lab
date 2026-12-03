@@ -15,17 +15,6 @@ public interface ChatMessageRepository extends JpaRepository<ChatMessage, Long> 
 
     List<ChatMessage> findByConversationIdAndSessionIdOrderById(long conversationId, long sessionId);
 
-    /**
-     * 이 연결 전에 사용자가 말한 날들 (한국 날짜 'YYYY-MM-DD', 47 초기화로 가린 것 제외).
-     * 메이트 이야기(ADR 0040)가 몇 번째 대목인지를 이걸로 센다: 진행 상황을 따로 저장하지 않는다
-     */
-    @Query(
-            value = "select distinct to_char(created_at at time zone 'Asia/Seoul', 'YYYY-MM-DD') from chat_messages"
-                    + " where conversation_id = :conversationId and connection_id <> :sessionId"
-                    + " and sender = 'USER' and hidden_at is null",
-            nativeQuery = true)
-    List<String> findEarlierDays(long conversationId, long sessionId);
-
     /** 아직 카드로 못 쓴 메시지 전부 (이번 연결 + 앞선 종료에서 카드 쓰기에 실패한 것) */
     List<ChatMessage> findByConversationIdAndRecappedAtIsNullOrderById(long conversationId);
 
@@ -36,7 +25,8 @@ public interface ChatMessageRepository extends JpaRepository<ChatMessage, Long> 
 
     /**
      * 32 대화방 기록: 최신순, beforeId보다 오래된 것 (커서). 사용자 말은 답장이 있는 것만 (답장 만드는 중 · 처리 중 서버가 죽어 남은 말은 뺌).
-     * 신고로 가린 답장(hidden_at)은 뺀다 (41, 2026-11-23). 그 답장의 사용자 말은 남는다
+     * 가린 메시지(hidden_at: 41 신고 · 47 초기화 · 55 지우기)는 뺀다. 가린 답장의 사용자 말은 남는다.
+     * 메이트가 먼저 한 말(16 첫마디 · 19 반응 대사)도 나온다 (2026-12-01, 옛: 뺌)
      */
     @Query("select m from ChatMessage m where m.conversationId = :conversationId and m.id < :beforeId"
             + " and m.hiddenAt is null"
@@ -53,9 +43,11 @@ public interface ChatMessageRepository extends JpaRepository<ChatMessage, Long> 
             + " and m.conversationId in (select c.id from Conversation c where c.userId = :userId) order by m.id desc")
     List<ChatMessage> findMyReplies(long userId, UUID requestId);
 
-    /** 31 hasConversation: 답장까지 받은 대화가 하나라도 있는지 */
-    /** 31 hasConversation: 가리지 않은 답장이 있는지 (47 대화 초기화 뒤에는 false, 2026-11-24) */
-    boolean existsByConversationIdAndSenderAndHiddenAtIsNull(long conversationId, String sender);
+    /**
+     * 31 hasConversation: 가리지 않은 답장이 있는지 (47 대화 초기화 뒤에는 false, 2026-11-24).
+     * 19 반응 대사는 세지 않는다: 32에 안 나오는 줄만 있는데 "이전 대화 있음"이면 프론트가 빈 기록을 불러온다 (ADR 0047)
+     */
+    boolean existsByConversationIdAndSenderAndHiddenAtIsNullAndReactionIsNull(long conversationId, String sender);
 
     /**
      * 47 대화 초기화: 이 대화방 메시지를 전부 가린다(지우지 않음, 41 신고와 같은 hidden_at). 카드에 아직 안 넣은 것도
@@ -66,14 +58,14 @@ public interface ChatMessageRepository extends JpaRepository<ChatMessage, Long> 
             + " where m.conversationId = :conversationId")
     int hideAll(long conversationId, Instant at);
 
+    /** 연결 끊기 카드 저장 직전: 초안에 넣은 줄을 그사이 47 초기화(또는 겹친 다른 끊기)가 가져갔는지 */
+    boolean existsByIdInAndRecappedAtIsNotNull(List<Long> ids);
+
+    /** 55 메시지 지우기: 이 대화방의 그 메시지 (없거나 다른 대화방이면 빈 값) */
+    Optional<ChatMessage> findByIdAndConversationId(long id, long conversationId);
+
     /** 기억 정리(비동기)가 저장하기 직전: 이 사용자 말이 그사이 초기화(47)로 가려졌는지 */
     boolean existsByRequestIdAndSenderAndHiddenAtIsNotNull(UUID requestId, String sender);
-
-    /** 사용자 말의 종류를 남긴다 (답장 저장 트랜잭션 안에서) */
-    @Modifying(flushAutomatically = true)
-    @Query("update ChatMessage m set m.signal = :signal where m.conversationId = :conversationId"
-            + " and m.requestId = :requestId and m.sender = 'USER'")
-    void markSignal(long conversationId, UUID requestId, String signal);
 
     Optional<ChatMessage> findByConversationIdAndRequestIdAndSender(long conversationId, UUID requestId, String sender);
 

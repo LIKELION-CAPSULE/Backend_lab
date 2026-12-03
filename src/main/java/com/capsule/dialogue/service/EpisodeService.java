@@ -7,17 +7,28 @@ import com.capsule.content.api.ContentTypes.MateInfo;
 import com.capsule.content.api.ContentTypes.OutfitInfo;
 import com.capsule.content.api.MateQuery;
 import com.capsule.content.api.OutfitQuery;
+import com.capsule.dialogue.domain.ChatMessage;
+import com.capsule.dialogue.domain.Conversation;
 import com.capsule.dialogue.domain.DialogueErrorCode;
 import com.capsule.dialogue.dto.CharacterContent;
 import com.capsule.dialogue.dto.EpisodesResponse;
+import com.capsule.dialogue.dto.ReactionLine;
+import com.capsule.dialogue.repository.ChatMessageRepository;
+import com.capsule.dialogue.repository.ConversationRepository;
 import com.capsule.dialogue.repository.EpisodeChoiceRepository;
 import com.capsule.relation.api.RelationQuery;
 import com.capsule.session.api.ConnectionOpeningHandler.Opening;
+import com.capsule.user.api.UserQuery;
+import com.capsule.user.api.UserTypes.UserProfile;
+import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
 /**
@@ -26,6 +37,7 @@ import org.springframework.stereotype.Service;
  */
 @Service
 @RequiredArgsConstructor
+@Slf4j
 public class EpisodeService {
 
     private final MateQuery mates;
@@ -33,7 +45,12 @@ public class EpisodeService {
     private final OutfitQuery outfits;
     private final CharacterContents contents;
     private final RelationQuery relations;
+    private final UserQuery users;
     private final EpisodeChoiceRepository choices;
+    private final ConversationRepository conversations;
+    private final ChatMessageRepository messages;
+    private final PolicyService policy;
+    private final FixedLines fixedLines;
     private final Clock clock;
 
     /** 고른 장면 (다 열리기 전이면 무시된다: episodeFor가 거른다). 없으면 null */
@@ -88,9 +105,12 @@ public class EpisodeService {
      * 친밀도가 오르거나 새로 골라도 다음 접속부터 바뀐다 (2026-11-29). 에피소드 없는 캐릭터면 null
      */
     public String forConnection(long connectionId, long userId, long characterId, int stage) {
+        // 매 턴 부르므로 고정한 행부터 읽는다 (없을 때만 고르고 넣는다). episodeFor는 에피소드가 없을 때만 null
         return contents.find(characterId)
-                .map(c -> c.episodeFor(stage, chosen(userId, characterId)))
-                .map(code -> choices.forConnection(connectionId, userId, characterId, code))
+                .filter(c -> !c.episodes().isEmpty())
+                .map(c -> choices.ofConnection(connectionId)
+                        .orElseGet(() -> choices.forConnection(
+                                connectionId, userId, characterId, c.episodeFor(stage, chosen(userId, characterId)))))
                 .orElse(null);
     }
 
@@ -99,11 +119,64 @@ public class EpisodeService {
      * 에피소드가 없으면 모두 null
      */
     public Opening open(long connectionId, long userId, long characterId) {
-        String code = forConnection(connectionId, userId, characterId, relations.stage(userId, characterId));
-        return contents.find(characterId)
-                .flatMap(c -> c.episodeOf(code))
-                .map(e -> new Opening(e.code(), e.background(), e.outfit()))
+        int stage = relations.stage(userId, characterId);
+        String code = forConnection(connectionId, userId, characterId, stage);
+        Optional<CharacterContent.Episode> episode = contents.find(characterId).flatMap(c -> c.episodeOf(code));
+        Opening scene = episode.map(EpisodeService::scene).orElse(Opening.NONE);
+        // 첫마디 (16 greeting.line): 그 장면의 '최초 연결 시' 대사 = 장면이 열리는 단계 묶음 (다 열린 뒤 EP01을 골라도 EP01 인사).
+        // 에피소드가 없으면 친밀도 단계 묶음. 사용자마다 돌려 쓴다 (마무리 대사와 같은 단위)
+        // ponytail: 이어하기(17)도 open을 불러 순번이 하나 넘어간다. 17은 첫마디를 안 쓰므로 거슬리면 시작에서만 고른다
+        int lineStage = episode.map(CharacterContent.Episode::unlockAt).orElse(stage);
+        return contents.next(characterId, "GREETING", null, lineStage, "user-" + userId, nickname(userId))
+                .map(l -> {
+                    saveGreeting(connectionId, userId, characterId, l);
+                    // v10: 첫마디가 질문이면 답 기다림 (ADR 0057). 이어하기(17)는 상태가 있어 안에서 건너뛴다. 실패해도 16은 그대로
+                    try {
+                        policy.onGreeting(connectionId, l.content());
+                    } catch (RuntimeException e) {
+                        log.warn("대화 상태 저장 실패 (첫마디): {}", e.toString());
+                    }
+                    return scene.withGreeting(l.content(), l.emotion());
+                })
+                .orElse(scene);
+    }
+
+    /** 연결 기록(22 · 23): 이 연결에 고정한 장면의 배경 · 의상 code. 읽기만 하고, 고정한 장면이 없으면 NONE */
+    public Opening fixed(long connectionId, long characterId) {
+        return choices.ofConnection(connectionId)
+                .flatMap(code -> contents.find(characterId).flatMap(c -> c.episodeOf(code)))
+                .map(EpisodeService::scene)
                 .orElse(Opening.NONE);
+    }
+
+    private static Opening scene(CharacterContent.Episode e) {
+        return new Opening(e.code(), e.background(), e.outfit());
+    }
+
+    /**
+     * 첫마디를 대화에 남긴다 (19 반응 대사와 같은 꼴: 숨긴 칸에 상황 줄 + 표정 줄. 32 기록에는 안 나감, ADR 0047 · 0053): 안 남기면
+     * 첫 사용자 말에 메이트가 다시 인사했다 (독립 심사 2026-12-01). requestId는 연결마다 고정이라 이어하기(17)가 open을 다시 불러도
+     * 한 행. 16 · 17은 트랜잭션 안이라 UNIQUE 예외를 여기서 잡아도 트랜잭션이 깨진다 → 먼저 찾아보고 없을 때만 저장한다
+     */
+    // ponytail: 같은 연결을 동시에 두 번 열면(17 겹침) 한쪽이 UNIQUE로 실패한다. 16은 사용자당 진행 중 연결 하나라 못 겹친다
+    private void saveGreeting(long connectionId, long userId, long characterId, ReactionLine line) {
+        UUID requestId = UUID.nameUUIDFromBytes(("greeting-" + connectionId).getBytes(StandardCharsets.UTF_8));
+        Conversation conv = conversations.getOrCreate(userId, characterId, Instant.now(clock));
+        if (messages.findByConversationIdAndRequestIdAndSender(conv.getId(), requestId, ChatMessage.CHARACTER)
+                .isPresent()) return;
+        messages.save(ChatMessage.reaction(
+                conv.getId(),
+                connectionId,
+                requestId,
+                "GREETING",
+                line.content(),
+                MateScene.reactionAside(
+                        fixedLines.situation(characterId, "GREETING", null, Map.of()), line.emotion(), null),
+                Instant.now(clock)));
+    }
+
+    private String nickname(long userId) {
+        return users.find(userId).map(UserProfile::nickname).orElse("");
     }
 
     /** 51. 다음 연결부터 그 장면 (지금 연결은 처음 정한 장면 그대로) */

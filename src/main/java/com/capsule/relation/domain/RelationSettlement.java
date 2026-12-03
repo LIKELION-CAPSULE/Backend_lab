@@ -11,7 +11,7 @@ import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
-/** 공부 종료 정산 때의 레벨 (리포트를 다시 볼 때 같은 값). 세션마다 한 번 */
+/** 연결 끊기 정산 때의 레벨 · 친밀도 (연결 기록을 다시 볼 때 같은 값). 연결마다 한 번 */
 @Entity
 @Table(name = "relation_settlements")
 @IdClass(RelationSettlement.Key.class)
@@ -40,11 +40,6 @@ public class RelationSettlement {
     private int stageBefore;
     private int stageAfter;
     private Instant createdAt;
-
-    public RelationSettlement(
-            long relationId, long sessionId, int presentSeconds, int levelBefore, int levelAfter, Instant createdAt) {
-        this(relationId, sessionId, presentSeconds, levelBefore, levelAfter, 0, 1, 1, createdAt);
-    }
 
     public RelationSettlement(
             long relationId,

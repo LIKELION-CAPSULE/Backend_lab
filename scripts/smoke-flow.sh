@@ -108,7 +108,7 @@ event "연결 시작 · 얼굴 보임" PRESENT
 message "채팅 · 칭찬" "너 머리 진짜 좋다"
 message "채팅 · 단답" "ㅇㅇ"
 message "채팅 · 무례" "닥쳐 좀"
-message "채팅 · 공부 질문" "x^2-5x+6=0 근이 뭐야? 답만"
+message "채팅 · 근황 질문" "오늘 점심 뭐 먹었어?"
 event "자리 비움" AWAY 1
 echo "… 자리 비움 61초 기다림"
 sleep 61

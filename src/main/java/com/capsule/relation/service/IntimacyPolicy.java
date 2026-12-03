@@ -1,18 +1,12 @@
 package com.capsule.relation.service;
 
-import com.capsule.common.time.ClockConfig;
-import java.time.Instant;
-import java.time.LocalDate;
-import java.time.LocalTime;
-import java.time.ZonedDateTime;
-
 /**
  * 친밀도 숫자 (PRD 8장 추천값, 확정 필요 · 베타 데이터로 조정). 운영 설정으로 빼려면 application.yml(공용)에 칸을 더해야 해서
  * 일단 상수로 둔다
  */
 public final class IntimacyPolicy {
 
-    /** 하루(오전 5시 기준) 인정 한도 2시간. DB CHECK relation_daily.credited_seconds ≤ 7200과 같아야 한다 */
+    /** 하루(0시 기준) 인정 한도 2시간. DB CHECK relation_daily.credited_seconds ≤ 7200과 같아야 한다 */
     public static final int DAILY_CAP_SECONDS = 7200;
 
     /** 단계 n이 되는 누적 인정 시간 (1단계 = 0) : 0 · 1시간 · 5시간 · 15시간 · 40시간 */
@@ -20,14 +14,11 @@ public final class IntimacyPolicy {
 
     public static final int MAX_STAGE = STAGE_STARTS.length;
 
-    /** 하루는 오전 5시(KST)에 바뀐다 (PRD, session의 '오늘'과 같음) */
-    private static final LocalTime DAY_STARTS_AT = LocalTime.of(5, 0);
-
     private IntimacyPolicy() {}
 
-    public static LocalDate dayOf(Instant at) {
-        ZonedDateTime local = at.atZone(ClockConfig.KST);
-        return local.toLocalTime().isBefore(DAY_STARTS_AT) ? local.toLocalDate().minusDays(1) : local.toLocalDate();
+    /** 단계 n이 시작되는 누적 인정 시간 */
+    public static int stageStart(int stage) {
+        return STAGE_STARTS[stage - 1];
     }
 
     public static int stageOf(int creditedSeconds) {
@@ -53,9 +44,21 @@ public final class IntimacyPolicy {
         return (int) Math.min(100, Math.max(0, (long) (creditedSeconds - from) * 100 / (to - from)));
     }
 
-    /** 이번 인정 시간: 그날 남은 한도까지, 그날 대화가 없으면 절반 */
-    public static int credit(int presentSeconds, int creditedToday, boolean chattedToday) {
-        int capped = Math.max(0, Math.min(presentSeconds, DAILY_CAP_SECONDS - creditedToday));
-        return chattedToday ? capped : capped / 2;
+    /**
+     * 그날 호감도가 이만큼 올랐으면 대화 보너스가 최대. 하루 오름 상한(`chat-daily-gain-cap`, 지금 25)과는 별개의 값: 상한까지 다 안 올라도
+     * 보너스는 가득 찬다. 확정 필요
+     */
+    public static final int CHAT_GAIN_FULL = 15;
+
+    /**
+     * 이번 인정 시간: 연결 시간(카메라와 상관없음, 2026-12-01)을 그날 남은 한도까지. 그날 대화가 없으면 절반, 대화로 호감도가 오른
+     * 만큼(0~CHAT_GAIN_FULL) 최대 1.5배 (대화 보너스, ADR 0058 · api.md 22). 내려간 점수는 깎지 않는다. 보너스 뒤에도 그날 한도(DB CHECK 7200)
+     */
+    public static int credit(int connectedSeconds, int creditedToday, boolean chattedToday, int chatGainToday) {
+        int remaining = Math.max(0, DAILY_CAP_SECONDS - creditedToday);
+        int capped = Math.max(0, Math.min(connectedSeconds, remaining));
+        if (!chattedToday) return capped / 2;
+        int gain = Math.clamp(chatGainToday, 0, CHAT_GAIN_FULL);
+        return Math.min(remaining, capped + capped * gain / (2 * CHAT_GAIN_FULL));
     }
 }

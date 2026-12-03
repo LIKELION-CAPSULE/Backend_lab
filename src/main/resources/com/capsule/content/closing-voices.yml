@@ -1,0 +1,20 @@
+# 마무리 한마디 음성 표 (api.md 22 '한마디 음성', 2026-12-01). content 모듈(ClosingVoiceQueryAdapter)이 앱 시작 때 읽는다
+#
+# 모양: 메이트 이름(characters.name, profile.yml의 characterName) → [ { text, audio } ]
+#   text  : 연결 종료 대사(profile.yml CLOSING)와 글자 그대로 같은 문장. 다르면 그 연결의 closingLineAudioUrl은 null
+#   audio : 정적 파일 공개 버킷 안 경로 (URL = capsule.cdn.base-url + "/" + 경로, ADR 0016 · 0024)
+#
+# 넣는 순서
+#   1. 메이트 목소리(characters.tts_voice, ElevenLabs)로 문장마다 mp3를 만든다 (실험실 음성 듣기로 확인하면 편함)
+#   2. 공개 버킷 voice/closing/<메이트 코드>/<번호>.mp3 에 올린다
+#   3. 여기에 줄을 더한다. 파일을 올리기 전에는 넣지 않는다 (깨진 URL을 주지 않게)
+#   profile.yml에서 CLOSING 문장을 고치면 이 표의 그 줄도 고치고 다시 녹음한다 (안 고치면 그 문장은 음성 없이 나감)
+#
+# 줄이 틀리면(text · audio 없음, 같은 문장 두 번) 앱이 시작하지 않는다
+#
+# 예 (녹음을 올린 뒤 주석을 풀고 경로를 맞춘다)
+# 채린:
+#   - { text: "내일도 늦으면 딸기우유 쏘는 거다. …조심히 가.", audio: voice/closing/chaerin/01.mp3 }
+#   - { text: "열쇠 갖다주러 간다. …내일 또 늦으면 안 기다려. 진짜로.", audio: voice/closing/chaerin/02.mp3 }
+# 서도현:
+#   - { text: "벌써 가냐. …그래, 내일 보자. 조심히 가고.", audio: voice/closing/dohyun/01.mp3 }

@@ -2,8 +2,10 @@ package com.capsule.dialogue.service;
 
 import com.capsule.common.error.ApiException;
 import com.capsule.common.error.CommonErrorCode;
+import com.capsule.dialogue.api.DialogueEvents.MessageReported;
 import com.capsule.dialogue.domain.ChatMessage;
 import com.capsule.dialogue.domain.ChatReport;
+import com.capsule.dialogue.domain.Conversation;
 import com.capsule.dialogue.domain.DialogueErrorCode;
 import com.capsule.dialogue.dto.MessageRatingRequest;
 import com.capsule.dialogue.dto.MessageReportRequest;
@@ -26,6 +28,8 @@ public class MessageFeedbackService {
     private final ChatMessageRepository messages;
     private final ChatReportRepository reports;
     private final Clock clock;
+    private final com.capsule.dialogue.repository.ConversationRepository conversations;
+    private final org.springframework.context.ApplicationEventPublisher publisher;
 
     /** 40. 다시 누르면 덮어쓰고 null이면 취소 */
     public void rate(long userId, UUID requestId, MessageRatingRequest.Rating rating) {
@@ -53,6 +57,12 @@ public class MessageFeedbackService {
             throw new ApiException(DialogueErrorCode.ALREADY_REPORTED); // 같은 신고가 동시에 옴
         }
         reply.hide(now);
+        long mateId = conversations
+                .findById(reply.getConversationId())
+                .map(Conversation::getCharacterId)
+                .orElse(0L);
+        publisher.publishEvent(new MessageReported(
+                userId, mateId, reply.getId(), request.reason().name(), now)); // ADR 0056
         return saved.getId();
     }
 

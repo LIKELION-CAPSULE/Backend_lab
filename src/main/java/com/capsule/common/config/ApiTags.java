@@ -10,9 +10,9 @@ public final class ApiTags {
 
     public static final String AUTH = "인증";
     public static final String ONBOARDING_HOME = "온보딩 · 홈";
-    public static final String STUDY_SESSION = "공부 세션";
+    public static final String CONNECTION = "연결";
     public static final String DIALOGUE = "대화";
-    public static final String REPORT = "리포트";
+    public static final String CONNECTION_RECORD = "연결 기록";
     /** 12/1 베타 크레딧 (api.md 33 · 34, ADR 0031) */
     public static final String CREDIT = "크레딧";
 

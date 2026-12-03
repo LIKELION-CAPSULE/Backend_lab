@@ -7,6 +7,7 @@ import com.capsule.content.api.VoiceQuery;
 import com.capsule.dialogue.client.TtsClient;
 import com.capsule.dialogue.client.TtsClient.Speech;
 import com.capsule.dialogue.config.TtsProperties;
+import com.capsule.dialogue.dto.CharacterContent;
 import com.capsule.user.api.UserTypes.SettingsInfo;
 import java.time.Duration;
 import java.util.List;
@@ -26,6 +27,11 @@ class VoiceStreamsTest {
         }
 
         @Override
+        public boolean accepts(String model) {
+            return !"tts-other".equals(model);
+        }
+
+        @Override
         public void speak(Speech speech, java.util.function.Consumer<byte[]> onChunk) {
             spoken.add(speech);
             onChunk.accept(new byte[] {1});
@@ -37,8 +43,13 @@ class VoiceStreamsTest {
     private Speech speak(VoiceQuery mates, long mateId, String speed) {
         spoken.clear();
         VoiceStreams streams = new VoiceStreams(
-                tts, props, userId -> new SettingsInfo("NORMAL", true, 80, speed, true, "BASIC", "M"), mates);
-        VoiceStream v = streams.open(1, mateId, chunk -> true);
+                tts,
+                props,
+                userId -> new SettingsInfo("NORMAL", true, 80, speed, true, "BASIC", "M"),
+                mates,
+                event -> {},
+                8);
+        VoiceStream v = streams.open(1, mateId, CharacterContent.Voice.NONE, chunk -> true);
         v.finish("안녕.");
         v.await(Duration.ofSeconds(5));
         assertThat(spoken).hasSize(1);
@@ -65,5 +76,22 @@ class VoiceStreamsTest {
         Speech unknown = speak(id -> Optional.empty(), 3, "SLOW");
         assertThat(unknown.voice()).isEqualTo("coral");
         assertThat(unknown.instructions()).isEqualTo("또박또박 말한다. 조금 천천히 말한다.");
+    }
+
+    @Test
+    void aMateVoiceOfAnotherProviderIsIgnoredWhole() {
+        // 메이트 모델의 공급자 키가 서버에 없음 (ADR 0046): 목소리 이름 · 모델 · 말투를 보내면 매 턴 실패하니 통째로 기본값
+        Speech s = speak(id -> Optional.of(new VoiceInfo("nova", "tts-other", "다정하게 말한다.")), 1, "NORMAL");
+        assertThat(s.voice()).isEqualTo("coral");
+        assertThat(s.model()).isNull();
+        assertThat(s.instructions()).isEqualTo("또박또박 말한다.");
+    }
+
+    @Test
+    void aMateThatPicksAProviderWithoutAVoiceGetsThatProvidersDefault() {
+        // 모델로 공급자를 골랐는데 목소리가 비었다: 기본 공급자 목소리(coral)를 다른 공급자에 보내지 않고 null (그 공급자 기본값)
+        Speech s = speak(id -> Optional.of(new VoiceInfo(null, "eleven_v4_turbo", null)), 1, "NORMAL");
+        assertThat(s.model()).isEqualTo("eleven_v4_turbo");
+        assertThat(s.voice()).isNull();
     }
 }

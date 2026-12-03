@@ -76,11 +76,19 @@ public class SecurityConfig {
 
     @Bean
     public SecurityFilterChain apiSecurity(HttpSecurity http) throws Exception {
-        http.csrf(csrf -> csrf.disable()) // 액세스 토큰은 헤더. 리프레시 쿠키는 SameSite로 막음
+        // 액세스 토큰은 헤더. 리프레시 쿠키는 SameSite로, SameSite=None인 개발 서버에서는 아래 CORS가 막는다:
+        // 허용 목록 밖 Origin의 /api/** 요청은 컨트롤러 전에 403 (api.md 공통 규칙, AuthLimitsApiTest가 지킴)
+        http.csrf(csrf -> csrf.disable())
                 .cors(Customizer.withDefaults())
                 .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
-                .authorizeHttpRequests(
-                        a -> a.requestMatchers(PUBLIC).permitAll().anyRequest().authenticated())
+                .authorizeHttpRequests(a -> a.requestMatchers(PUBLIC)
+                        .permitAll()
+                        // health 말고는 막는다. 나중에 actuator 노출을 늘려도 로그인한 사용자 누구나 보지 못하게 (2026-12-01 보안 리뷰)
+                        .requestMatchers(
+                                PathPatternRequestMatcher.withDefaults().matcher("/actuator/**"))
+                        .denyAll()
+                        .anyRequest()
+                        .authenticated())
                 .oauth2ResourceServer(o -> o.jwt(Customizer.withDefaults())
                         .bearerTokenResolver(ignoreTokenOnPublicEndpoints())
                         .authenticationEntryPoint(unauthorized()))
@@ -136,9 +144,16 @@ public class SecurityConfig {
     @Bean
     public CorsConfigurationSource corsConfigurationSource(
             @Value("${capsule.cors.allowed-origins:}") List<String> origins) {
+        List<String> allowed =
+                origins.stream().map(String::strip).filter(o -> !o.isBlank()).toList();
+        // "*"는 쿠키(credentials)와 같이 쓸 수 없어 요청마다 실패한다. 실행 중에 알지 않게 시작할 때 막는다
+        if (allowed.stream().anyMatch(o -> o.contains("*"))) {
+            throw new IllegalStateException(
+                    "capsule.cors.allowed-origins(CAPSULE_CORS_ORIGINS)에 *를 쓸 수 없음. 프론트 주소를 하나씩 적을 것: " + allowed);
+        }
         CorsConfiguration cors = new CorsConfiguration();
-        cors.setAllowedOrigins(origins.stream().filter(o -> !o.isBlank()).toList());
-        cors.setAllowedMethods(List.of("GET", "POST", "PATCH", "DELETE", "OPTIONS"));
+        cors.setAllowedOrigins(allowed);
+        cors.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
         cors.setAllowedHeaders(List.of("*"));
         cors.setAllowCredentials(true); // 리프레시 토큰 쿠키
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();

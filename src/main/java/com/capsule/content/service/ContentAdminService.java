@@ -248,15 +248,23 @@ public class ContentAdminService {
         return saved;
     }
 
-    static final Pattern VOICE = Pattern.compile("[a-z][a-z0-9_-]{0,39}");
+    /** OpenAI 이름(coral) · ElevenLabs 목소리 ID(대소문자 섞인 20자, ADR 0045) */
+    static final Pattern VOICE = Pattern.compile("[A-Za-z0-9][A-Za-z0-9_-]{0,39}");
+
     static final Pattern TTS_MODEL = Pattern.compile("[a-z0-9][a-z0-9._-]{0,59}");
 
     /** 메이트 목소리 · 샘플 (ADR 0036). 네 칸을 통째로 바꾼다 (null · 빈 값 = 비움 → 운영 설정 기본값) */
     @Transactional
     public MateVoice setMateVoice(long mateId, SetMateVoice r) {
         String voice = blank(r.voice()), model = blank(r.model()), instructions = blank(r.instructions());
-        check(voice == null || VOICE.matcher(voice).matches(), "voice는 영문 소문자 이름 (예: coral)");
+        check(voice == null || VOICE.matcher(voice).matches(), "voice는 영문 · 숫자 이름 (예: coral, ElevenLabs 목소리 ID)");
         check(model == null || TTS_MODEL.matcher(model).matches(), "model은 영문 소문자 · 숫자 이름 (예: gpt-4o-mini-tts)");
+        // 목소리와 모델이 다른 공급자면 매 턴 음성이 실패한다 (ADR 0046: 모델이 공급자를 고른다)
+        boolean eleven = model != null && model.startsWith("eleven_");
+        check(!eleven || voice != null, "ElevenLabs 모델(eleven_*)에는 목소리 ID가 필요하다");
+        check(
+                eleven || voice == null || voice.equals(voice.toLowerCase(java.util.Locale.ROOT)),
+                "ElevenLabs 목소리 ID(대소문자 섞임)에는 eleven_* 모델을 같이 넣는다");
         check(instructions == null || instructions.length() <= 1000, "instructions는 1000자까지");
         checkAsset(r.samplePath(), AUDIO, "samplePath는 버킷 안 mp3 경로");
         String sample = blank(r.samplePath());

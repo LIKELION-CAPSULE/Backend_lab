@@ -106,6 +106,16 @@ class RuntimeSettingsTest {
                 .isZero();
     }
 
+    /** 저장값 한 칸이 (검사가 엄격해져) 틀리면 그 칸만 버리고 나머지 저장값은 살린다 */
+    @Test
+    void storedValueFailingTheCheckDropsOnlyThatField() {
+        jdbc.update(
+                "INSERT INTO test_settings (section, overrides) VALUES (?, '{\"count\": 0, \"delay\": \"PT9S\"}'::jsonb)",
+                section);
+        assertThat(settings().current())
+                .isEqualTo(new Sample(YML.count(), Duration.ofSeconds(9), YML.inner(), YML.secret()));
+    }
+
     @Test
     void brokenStoredValueOrMissingTableFallsBackToYml() {
         jdbc.update("INSERT INTO test_settings (section, overrides) VALUES (?, '{\"count\": \"x\"}'::jsonb)", section);

@@ -23,6 +23,15 @@ class TtsSegmenterTest {
         assertThat(seg.flush("알지. 그리핀도르 그 녀석! 퀴디치에서 맨날 붙는 애.")).isEmpty();
     }
 
+    /** B8: 스트림 도중 실패해 대체 대사로 바뀌면 대체 대사를 처음부터 읽는다 (원래 답 글자 수만큼 건너뛰지 않게) */
+    @Test
+    void readsTheWholeFallbackAfterAFailedStream() {
+        TtsSegmenter seg = new TtsSegmenter(6);
+        assertThat(seg.feed("그 일 진짜 어렵겠다. 무슨")).containsExactly("그 일 진짜 어렵겠다.");
+        seg.restart();
+        assertThat(String.join(" ", seg.flush("응? 잠깐 딴생각했어. 다시 말해 봐."))).isEqualTo("응? 잠깐 딴생각했어. 다시 말해 봐.");
+    }
+
     @Test
     void firstPieceAlsoCutsAtACommaWhenLongEnough() {
         TtsSegmenter seg = new TtsSegmenter(6);

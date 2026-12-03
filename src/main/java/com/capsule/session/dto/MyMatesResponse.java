@@ -8,7 +8,7 @@ public record MyMatesResponse(List<MyMate> mates) {
 
     /**
      * @param firstMetAt · lastConnectedAt 끝난 연결 중 처음 · 마지막 연결 시작 시각
-     * @param connectionCount 끝난 연결 수
+     * @param connectionCount 끝난 연결 수 (60초 미만 연결은 빼고, api.md 37 '짧은 연결')
      */
     public record MyMate(
             long id,

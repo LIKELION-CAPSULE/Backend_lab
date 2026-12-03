@@ -6,6 +6,7 @@ import com.capsule.dialogue.domain.PromptVersion;
 import com.capsule.dialogue.dto.ReactionLine;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ThreadLocalRandom;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
@@ -25,7 +26,7 @@ public class FixedLines {
     /** 대체 대사 표까지 못 읽을 때(내용 오류) 마지막 안전장치: 응답은 나가야 하므로 */
     private static final String LAST_RESORT = "…";
 
-    /** byLevel: 호감도 단계 N 이상에서 쓰는 대사. 현재 단계 이하 중 가장 높은 칸, 없으면 lines */
+    /** byLevel: 친밀도 단계 N 이상에서 쓰는 대사. 현재 단계 이하 중 가장 높은 칸, 없으면 lines */
     private record Entry(String situation, String emotion, List<String> lines, Map<Integer, List<String>> byLevel) {
 
         List<String> linesFor(int level) {
@@ -48,9 +49,11 @@ public class FixedLines {
     private record Table(Map<String, Entry> reactions, Fallbacks fallbacks) {}
 
     private final PromptService prompts;
+    // ponytail: 버전 수만큼만 쌓인다 (프롬프트 버전은 몇십 개). 지우지 않음
+    private final Map<Long, Table> parsed = new ConcurrentHashMap<>();
 
     /**
-     * trigger 고정 대사(호감도 단계에 맞는 묶음에서 하나)와 감정.
+     * trigger 고정 대사(친밀도 단계에 맞는 묶음에서 하나)와 감정.
      * AWAY는 강도별 칸(AWAY_2 · AWAY_3)에 대사가 없으면 AWAY 대사
      */
     public ReactionLine reaction(
@@ -69,20 +72,12 @@ public class FixedLines {
         return new ReactionLine(pick(lines), emotion);
     }
 
-    /** LLM 반응 프롬프트에 넣을 상황 설명과 예시 대사 */
+    /** LLM 반응 프롬프트에 넣을 상황 설명 ("5분째 돌아오지 않았다") */
     public String situation(long characterId, String trigger, Integer intensity, Map<String, Long> pinned) {
         Table t = table(characterId, pinned);
         Entry e = entry(t, key(trigger, intensity));
         if (e == null) e = entry(t, trigger);
         return e == null || e.situation() == null ? trigger : e.situation();
-    }
-
-    /** 고정 대사와 같은 묶음 (강도·호감도 단계 기준). LLM이 이 단계의 말투를 따라 하게 */
-    public List<String> examples(
-            long characterId, String trigger, Integer intensity, int level, Map<String, Long> pinned) {
-        Table t = table(characterId, pinned);
-        List<String> lines = lines(entry(t, key(trigger, intensity)), entry(t, trigger), level);
-        return lines == null ? List.of() : lines;
     }
 
     public String replyFallback(long characterId) {
@@ -91,10 +86,6 @@ public class FixedLines {
 
     public String closingFallback(long characterId) {
         return fallback(characterId, false);
-    }
-
-    public PromptVersion version(long characterId, Map<String, Long> pinned) {
-        return prompts.resolve(PromptKey.FIXED_LINES, characterId, pinned);
     }
 
     private String fallback(long characterId, boolean reply) {
@@ -108,8 +99,14 @@ public class FixedLines {
     }
 
     private Table table(long characterId, Map<String, Long> pinned) {
-        return LlmJson.JSON.convertValue(
-                new Yaml().load(version(characterId, pinned).getBody()), Table.class);
+        PromptVersion version = prompts.resolve(PromptKey.FIXED_LINES, characterId, pinned);
+        // 버전 본문은 바뀌지 않으므로 버전마다 한 번만 파싱한다 (반응 한 번에 두세 번 불림). 새 버전이 나오면 resolve가 그 id를 준다
+        if (version.getId() == null) return parse(version); // 저장 안 된 버전(테스트)
+        return parsed.computeIfAbsent(version.getId(), id -> parse(version));
+    }
+
+    private static Table parse(PromptVersion version) {
+        return LlmJson.JSON.convertValue(new Yaml().load(version.getBody()), Table.class);
     }
 
     private static List<String> lines(Entry exact, Entry base, int level) {

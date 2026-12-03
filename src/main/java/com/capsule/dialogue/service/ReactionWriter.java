@@ -4,7 +4,6 @@ import com.capsule.common.settings.RuntimeSettings;
 import com.capsule.content.api.ContentTypes.CharacterInfo;
 import com.capsule.dialogue.client.Llm;
 import com.capsule.dialogue.client.LlmGateway;
-import com.capsule.dialogue.client.LlmJson;
 import com.capsule.dialogue.config.DialogueProperties;
 import com.capsule.dialogue.domain.PromptKey;
 import com.capsule.dialogue.domain.PromptVersion;
@@ -13,21 +12,19 @@ import com.capsule.dialogue.dto.ChatLine;
 import com.capsule.dialogue.dto.LlmContext;
 import com.capsule.dialogue.dto.LlmPurpose;
 import com.capsule.dialogue.dto.ReactionLine;
-import java.time.Clock;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
-import java.util.function.UnaryOperator;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
-import tools.jackson.databind.JsonNode;
 
 /**
- * 상태 반응 대사(명세 19)를 LLM으로 쓴다. 상태 변화(인사 · 자리 비움 · 복귀 · 말 걸기)는 LLM이 대사와 표정을 같이 고르고,
- * 동작 이벤트(졸음 · 하품 · 손 흔들기 · 고개 돌림)는 미리 쓴 대사 (어떤 trigger를 LLM으로 할지는 reaction-llm-triggers, ADR 0022 결정 18).
- * 캐릭터 설정(DB)이 있으면 바이블 · 규칙만 끼운 고정 블록(scene.reaction, 캐시) + 반응 카드(이 상황 예시 두 줄),
- * 없으면 공통 프롬프트(reaction.system). 답장의 관계 설명 · 말투 샘플은 넣지 않는다: 예시가 이미 그 단계 대사다.
+ * 상태 반응 대사(명세 19)를 LLM으로 쓴다. 상태 변화(자리 비움 · 복귀 · 말 걸기)는 LLM이 대사와 표정을 같이 고른다
+ * (어떤 trigger를 LLM으로 할지는 reaction-llm-triggers, ADR 0022 결정 18).
+ * 메이트(에피소드가 있는 설정)만: 답장(20)과 같은 고정 블록(mate.system, 캐시를 같이 씀) + 반응 카드(지난 만남 · 이번 말) + 최근 대화 +
+ * "(방금 일어난 일)" 한 줄. 반응 카드에 따로 넣는 말투 예시는 없다 (ADR 0047: 앞 반응 대사는 이제 대화에 남는다). 대화 예시는 고정 블록의
+ * 한 벌뿐이라 답장과 같다 (ADR 0055).
+ * 설정이 없는 캐릭터는 LLM 없이 미리 쓴 대사 (공통 reaction.system 프롬프트는 2026-11-30에 지움, ADR 0051).
  * 시간 제한(llm-budget)은 부르는 쪽이 지킨다: 실험실은 늦어도 끝까지 받아서 실제 지연을 본다.
  */
 @Component
@@ -38,20 +35,27 @@ public class ReactionWriter {
     private final PromptService prompts;
     private final FixedLines fixed;
     private final RuntimeSettings<DialogueProperties> props;
-    /** 오늘 근황을 넣는 상태 변화: 연결 첫 인사만 (다른 상태 변화에도 넣었더니 한마디마다 근황을 꺼냈다) */
-    private static final List<String> TODAY_TRIGGERS = List.of("GREETING");
 
     private final CharacterContents contents;
-    private final ExpressionPicker expressionPicker;
-    private final Clock clock;
     private final EpisodeService episodes;
 
-    public boolean usesLlm(String trigger) {
+    /** 이 캐릭터의 이 trigger를 LLM으로 쓰는지: 설정(reaction-llm-triggers)에 있고 메이트 설정이 있는 캐릭터만 */
+    public boolean usesLlm(long characterId, String trigger) {
         return props.current().reactionLlmTriggers() != null
-                && props.current().reactionLlmTriggers().contains(trigger);
+                && props.current().reactionLlmTriggers().contains(trigger)
+                && contents.mate(characterId).isPresent();
     }
 
-    /** 형식이 틀리면(대사 없음) 예외 → 부르는 쪽이 고정 대사로 */
+    /** 이 상황을 한 줄로 ("5분째 돌아오지 않았다"). 반응을 만들 때와 저장할 때(상황 줄) 같은 글 */
+    public String situation(long characterId, String trigger, Integer intensity) {
+        return fixed.situation(characterId, trigger, intensity, Map.of());
+    }
+
+    /**
+     * 메이트: 답장과 같은 고정 블록(mate.system: 정체성 · 지금 장면 · 대하는 법 · 규칙 · 답 형식, 같은 캐시) + 반응 카드 + 최근 대화.
+     * 표정은 그 캐릭터의 표정 목록에서 (ADR 0047: 전엔 scene.reaction 틀을 따로 조립해 캐시가 두 벌이었고 말투 예시가 남아 있었다).
+     * 형식이 틀리면(대사 없음) · 설정이 없는 캐릭터면 예외 → 부르는 쪽이 미리 쓴 대사로
+     */
     public ReactionLine generate(
             CharacterInfo character,
             String trigger,
@@ -62,43 +66,12 @@ public class ReactionWriter {
             List<ChatLine> recent,
             Map<String, Long> pinned,
             LlmContext ctx) {
-        // 에피소드가 있는 캐릭터 설정(메이트)만 장면 반응. 없으면 공통 반응 프롬프트
-        Optional<CharacterContent> content =
-                contents.find(character.id()).filter(x -> !x.episodes().isEmpty());
-        if (content.isPresent()) {
-            // 답장과 같은 장면: 이 연결에서 처음 정한 에피소드 (다음 접속에서 바뀜). 실험실(연결 없음)은 친밀도로 열린 것 중 마지막
-            CharacterContent base = content.get();
-            String episode = ctx.userId() == null || ctx.sessionId() == null
-                    ? base.episodeFor(stage, null)
-                    : episodes.forConnection(ctx.sessionId(), ctx.userId(), character.id(), stage);
-            return scene(base.at(episode), trigger, intensity, stage, nickname, summary, recent, pinned, ctx);
-        }
-        long id = character.id();
-        PromptVersion system = prompts.resolve(PromptKey.REACTION_SYSTEM, id, pinned);
-        PromptVersion lines = fixed.version(id, pinned);
-        Map<String, String> vars = PromptVars.character(character);
-        vars.put("nickname", nickname);
-        vars.put("relationLevel", "Lv." + stage); // 프롬프트 변수 이름은 그대로 (바꾸면 프롬프트 새 버전)
-        vars.put("summary", PromptVars.orNone(summary, "없음 (처음 만남)"));
-        vars.put(
-                "recent",
-                recent.isEmpty() ? "없음" : PromptVars.transcript(recent, PromptVars.name(nickname), character.name()));
-        vars.put("situation", fixed.situation(id, trigger, intensity, pinned));
-        List<String> examples = fixed.examples(id, trigger, intensity, stage, pinned);
-        vars.put("examples", examples.isEmpty() ? "없음" : "- " + String.join("\n- ", examples));
-        vars.put("emotions", String.join(", ", props.current().emotions()));
-        Llm.Result r = llm.complete(
-                LlmPurpose.REACTION,
-                List.of(new Llm.SystemBlock(PromptService.render(system.getBody(), vars), false)),
-                List.of(new Llm.ChatTurn("user", "지금 상황에 맞는 한마디를 해 줘.")),
-                ctx.withPrompts(PromptVars.ids(List.of(system, lines))),
-                null);
-        return parse(r, e -> PromptVars.emotion(e, props.current().emotions()));
+        return generate(character, trigger, intensity, stage, nickname, summary, recent, pinned, ctx, List.of());
     }
 
-    /** 메이트: 반응 고정 블록(scene.reaction: 바이블 + 지금 장면 · 규칙 · 답 형식) + 반응 카드. 표정은 그 캐릭터의 표정 목록에서 */
-    private ReactionLine scene(
-            CharacterContent c,
+    /** @param facts 이번 턴 사실 줄 (v10 정책: 말 걸기의 넘겨진 질문 · 장면 소재 · 꺼내 둔 얘기). 실험실은 빈 목록 */
+    public ReactionLine generate(
+            CharacterInfo character,
             String trigger,
             Integer intensity,
             int stage,
@@ -106,126 +79,53 @@ public class ReactionWriter {
             String summary,
             List<ChatLine> recent,
             Map<String, Long> pinned,
-            LlmContext ctx) {
-        PromptVersion system = prompts.resolve(PromptKey.SCENE_REACTION, c.characterId(), pinned);
+            LlmContext ctx,
+            List<String> facts) {
+        CharacterContent base = contents.mate(character.id())
+                .orElseThrow(() -> new IllegalStateException("에피소드 설정이 없는 캐릭터 " + character.id() + ": 미리 쓴 대사로"));
+        // 답장과 같은 장면: 이 연결에서 처음 정한 에피소드 (다음 접속에서 바뀜). 실험실(연결 없음)은 친밀도로 열린 것 중 마지막
+        String episode = ctx.userId() == null || ctx.sessionId() == null
+                ? base.episodeFor(stage, null)
+                : episodes.forConnection(ctx.sessionId(), ctx.userId(), character.id(), stage);
+        CharacterContent c = base.at(episode);
+        PromptVersion system = prompts.resolve(PromptKey.MATE_SYSTEM, c.characterId(), pinned);
         String situation = fixed.situation(c.characterId(), trigger, intensity, pinned);
-        // 방금 나눈 대화는 답장처럼 메시지로, 일어난 일은 사용자 차례로 ("상태가 바뀌었다"만 주면 외모가 바뀐 걸로 읽었다)
-        List<Llm.ChatTurn> messages = new ArrayList<>(PromptVars.turns(recent, recent.size()));
-        messages.add(new Llm.ChatTurn("user", "(방금 일어난 일: " + situation + ")"));
+        // 방금 나눈 대화는 답장처럼 메시지로, 일어난 일은 사용자 차례로 ("상태가 바뀌었다"만 주면 외모가 바뀐 걸로 읽었다).
+        // 상황 카드도 답장처럼 그 차례 앞에 (시스템 블록은 고정 블록 하나라 답장과 캐시를 같이 쓴다)
+        // recent는 이번 연결 대화 전부일 수 있다: 창(reaction-context-lines)은 여기서 자른다 (연결 처음부터인지 알아야 "(연결됨)"을 둔다)
+        List<Llm.ChatTurn> messages =
+                new ArrayList<>(PromptVars.turns(recent, props.current().reactionContextLines()));
+        // 말 걸기는 정책이 '먼저 행동'으로 정한 사실 줄(지금 하는 일 · 넘겨진 질문 · 꺼내 둔 얘기)을 준다 (v10, ADR 0057). 지시 줄은 없다
+        String card = card(nickname, summary, facts);
+        messages.add(new Llm.ChatTurn("user", card + "\n\n" + PromptVars.SITUATION_PREFIX + situation + ")"));
         Llm.Result r = llm.complete(
                 LlmPurpose.REACTION,
-                List.of(
-                        new Llm.SystemBlock(
-                                PromptService.render(
-                                        system.getBody(),
-                                        Map.of(
-                                                "bible",
-                                                // 지금 장면도 (ADR 0037): 인사 · 자리 비움 반응이 장면 안에서 나오게
-                                                c.bible() + "\n\n# 지금 장면\n"
-                                                        + c.episode().prompt().strip(),
-                                                "rules",
-                                                c.rules(),
-                                                "speaker",
-                                                c.speaker(),
-                                                "format",
-                                                MateScene.format(c.expressions()))),
-                                true),
-                        new Llm.SystemBlock(
-                                card(
-                                        c,
-                                        nickname,
-                                        summary,
-                                        recent,
-                                        TODAY_TRIGGERS.contains(trigger) ? SceneChatPipeline.today(c, clock) : null,
-                                        c.toneFor(stage),
-                                        examples(c, trigger, intensity, stage, nickname),
-                                        // 말 걸기는 지금 장면의 얘깃거리를 하나 던진다 (2026-11-29)
-                                        "IDLE".equals(trigger) ? MateScene.idleTalk(c, stage) : null),
-                                false)),
+                List.of(new Llm.SystemBlock(PromptService.render(system.getBody(), MateScene.systemVars(c)), true)),
                 messages,
                 ctx.withPrompts(List.of(system.getId())),
-                null);
-        // 채팅은 스트리밍으로 이미 보인 글이라 떼지 않는다 (채팅에선 "흥," 시작이 23턴 중 0번)
-        String said = SceneChatPipeline.spoken(r);
+                null,
+                MateScene.schema(c, true)); // 답장과 같은 구조화 출력 (ADR 0050). 반응은 늘 지문까지 (ADR 0053)
         // 답장처럼 표정 · 지문 · 말로 쓴다 (2026-11-29): 지문은 대사 위에, 고른 표정이 목록 안이면 그대로
-        MateScene.Reply mate = MateScene.parse(said);
-        if (mate.line().isBlank()) throw new IllegalStateException("메이트 반응에 대사가 없음: " + said); // 부르는 쪽이 미리 쓴 대사로
-        String line = SceneChatPipeline.dropOpening(c, mate.line());
-        String emotion = c.expressions().contains(mate.emotion())
-                ? mate.emotion()
-                // 목록 밖이면 다 쓴 대사를 보고 결정 모델이 그 캐릭터 표정 목록에서 (ADR 0028)
-                : expressionPicker.pick(c, "(방금 일어난 일: " + situation + ")", line, ctx);
-        return new ReactionLine(line, emotion, mate.narration());
+        MateScene.Reply mate = MateScene.reply(r);
+        if (mate.line().isBlank()) throw new IllegalStateException("메이트 반응에 대사가 없음: " + r.text()); // 부르는 쪽이 미리 쓴 대사로
+        // 답장과 같은 규칙: 표정 줄이 없거나 목록 밖이면 null (결정 모델로 다시 고르지 않는다, 명세 19 · 20)
+        return new ReactionLine(mate.line(), MateScene.expression(c, mate.emotion()), mate.narration(), mate.voice());
     }
 
     /**
-     * 이번 상황의 미리 쓴 대사 두 줄 (말투 예시). 강도 칸(AWAY_2)에 없으면 기본 칸(AWAY).
-     * 두 줄: 한 줄만 주면 실제 키 평가에서 그대로 따라 했다
+     * 상태 반응의 상황 카드 (답장 카드와 같은 칸 이름). 지난 만남이 있으면 다시 만난 사이처럼.
+     * 말투 예시 · 피할 말버릇 · 길이 · 태도 지시는 넣지 않는다 (ADR 0047 · 0053): 앞 반응 대사가 대화에 남아 모델이 이미 본다
+     *
+     * @param facts 이번 턴 사실 줄 (v10). "이번 말: …" 지시 줄은 뺐다 (ADR 0057)
      */
-    public static List<String> examples(
-            CharacterContent c, String trigger, Integer intensity, int stage, String nickname) {
-        List<CharacterContent.Line> lines = c.linesFor(FixedLines.key(trigger, intensity), stage);
-        if (lines.isEmpty()) lines = c.linesFor(trigger, stage);
-        return lines.stream()
-                .limit(2)
-                .map(l -> PromptVars.named(l.text(), nickname))
-                .toList();
-    }
-
-    /** 상태 반응의 상황 카드. 지난 세션 흐름 · 오늘 근황이 있으면 다시 만난 사이처럼 (연결 첫 인사) */
-    public static String card(
-            CharacterContent c,
-            String nickname,
-            String summary,
-            List<ChatLine> recent,
-            String today,
-            String tone,
-            List<String> examples) {
-        return card(c, nickname, summary, recent, today, tone, examples, null);
-    }
-
-    /** @param talk 말 걸기에서 메이트가 먼저 꺼낼 얘기 줄(MateScene.idleTalk). 있으면 '이번 말' 줄 대신 */
-    public static String card(
-            CharacterContent c,
-            String nickname,
-            String summary,
-            List<ChatLine> recent,
-            String today,
-            String tone,
-            List<String> examples,
-            String talk) {
+    public static String card(String nickname, String summary, List<String> facts) {
         List<String> L = new ArrayList<>();
         L.add("<상황>");
-        L.add("사용자: " + nickname);
-        // 관계 설명 한 줄: 예시 두 줄만 주면 단계 4도 단계 1처럼 차가웠다 (2026-11-06 품질 테스트, haiku)
-        if (tone != null && !tone.isBlank()) L.add("지금 이 사람과의 사이: " + tone.replace("\n", " "));
-        if (today != null) L.add(c.speaker() + " 오늘: " + today);
-        if (summary != null && !summary.isBlank()) L.add("<지난 세션 흐름 (최근 것이 아래)>\n" + summary + "\n</지난 세션 흐름>");
-        if (!examples.isEmpty())
-            L.add("<이럴 때 말투 예시 (분위기만, 그대로 쓰지 않는다)>\n- " + String.join("\n- ", examples) + "\n</이럴 때 말투 예시>");
-        List<String> avoid = SceneChatPipeline.avoid(c, recent);
-        if (!avoid.isEmpty()) L.add("피할 것: " + String.join(" / ", avoid));
-        L.add(talk != null ? talk : "이번 말: 방금 일어난 일에 바로 반응하는 한마디. 한두 문장으로 짧게. 예시 문장은 그대로 쓰지 않는다. 사용자를 탓하거나 다그치지 않는다");
+        L.add("상대: " + PromptVars.name(nickname));
+        if (summary != null && !summary.isBlank()) L.add(MateScene.PAST + summary);
+        L.add("\"(방금 일어난 일)\"은 네가 화면 너머로 본 일이다. 자리를 비운 일이면 상대는 아직 돌아오지 않았다.");
+        L.addAll(facts);
         L.add("</상황>");
         return String.join("\n", L);
-    }
-
-    /**
-     * 공통 프롬프트(reaction.system, 캐릭터 설정이 없을 때)의 답 {content, emotion}. 감정은 공통 후보로 맞춘다.
-     * JSON 없는 맨 글은 그 글을 대사로(감정 없음),
-     * 깨진 JSON은 IllegalStateException (스모크에서 맨 글 한 줄을 형식 오류로 버려 고정 대사로 갔다)
-     */
-    public static ReactionLine parse(Llm.Result r, UnaryOperator<String> emotion) {
-        JsonNode json = SceneChatPipeline.replyJson(r);
-        if (json == null) {
-            if (r.text().isBlank()) throw new IllegalStateException("반응 대사 형식 오류: " + r.text());
-            return new ReactionLine(r.text().strip(), null);
-        }
-        // reply → content → JSON 앞에 쓴 글 순서 (공통 프롬프트는 content라 앞 글보다 먼저 본다)
-        String content = LlmJson.str(json.path("reply"));
-        if (content == null || content.isBlank()) content = LlmJson.str(json.path("content"));
-        if (content == null || content.isBlank()) content = SceneChatPipeline.replyText(r.text(), json);
-        if (content == null || content.isBlank()) throw new IllegalStateException("반응 대사 형식 오류: " + r.text());
-        return new ReactionLine(content.strip(), emotion.apply(LlmJson.str(json.path("emotion"))));
     }
 }

@@ -11,6 +11,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -38,9 +39,16 @@ public class ChatRoomController {
         return ApiResponse.ok(chatRoom.page(userId, mateId, cursor, size));
     }
 
+    @Operation(summary = "55. 메시지 지우기", description = "채팅 패널에서 메시지 한 줄을 가린다. 이미 지운 것도 204 (명세: api.md 55)")
+    @DeleteMapping("/api/mates/{mateId}/messages/{messageId}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void delete(@LoginUser long userId, @PathVariable long mateId, @PathVariable long messageId) {
+        chatRoom.delete(userId, mateId, messageId);
+    }
+
     @Operation(
             summary = "47. 대화 초기화",
-            description = "이 메이트와의 대화를 처음부터: 대화방 기록 가림 · 지난 대화 카드 · 기억한 사실 지움. 연결 중이면 409 (명세: api.md 47)")
+            description = "이 메이트와의 대화를 처음부터: 대화방 기록 가림 · 지난 대화 카드 · 기억한 사실 지움. 연결 중이면 그 연결의 대화 상태도 비움 (명세: api.md 47)")
     @PostMapping("/api/mates/{mateId}/conversation/reset")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void reset(@LoginUser long userId, @PathVariable long mateId) {

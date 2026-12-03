@@ -16,6 +16,8 @@ public record ResumeResponse(
         int presentSeconds,
         int cameraOnSeconds,
         int pipSeconds,
+        /** 지금까지 받은 쓰다듬기 횟수 (21 · 22 tapCount 중 최대): 프론트가 여기서부터 이어서 센다 (2026-12-01) */
+        int tapCount,
         Integer minorRemainingSeconds,
         Instant serverTime,
         List<BackgroundView> backgrounds,

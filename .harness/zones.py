@@ -327,7 +327,7 @@ def check_pr_title(title: str) -> list[str]:
     if PR_TITLE_RE.match(title) or title.startswith('Revert "'):
         return []
     return [f"제목 '{title}'이 커밋 규칙과 다름. `<type>(<범위>): 요약` 모양으로 "
-            f"(type: {' · '.join(PR_TITLE_TYPES)}, 범위는 모듈·specs·harness 등 소문자. 예: feat(session): 공부 시작 API)"]
+            f"(type: {' · '.join(PR_TITLE_TYPES)}, 범위는 모듈·specs·harness 등 소문자. 예: feat(session): 연결 시작 API)"]
 
 
 # ---------------------------------------------------------------- 명세 → 코드 (ADR 0015)

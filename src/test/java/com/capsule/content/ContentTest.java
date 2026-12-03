@@ -62,14 +62,11 @@ class ContentTest {
                 .andExpect(jsonPath("$.data.avatars[0].model.scale").value(1.0))
                 .andExpect(jsonPath("$.data.avatars[0].model.offsetX").value(0))
                 .andExpect(jsonPath("$.data.avatars[0].model.offsetY").value(0))
-                // 공식 샘플 아바타 2개 추가 (2026-11-06), 정렬 순서대로
-                .andExpect(jsonPath("$.data.avatars.length()").value(3))
+                // 공식 샘플 아바타 추가 (2026-11-06), 정렬 순서대로. 나토리는 라이선스로 삭제 (2026-12-01)
+                .andExpect(jsonPath("$.data.avatars.length()").value(2))
                 .andExpect(jsonPath("$.data.avatars[1].name").value("히요리"))
                 .andExpect(jsonPath("$.data.avatars[1].model.modelJsonUrl")
-                        .value("https://cdn.capsule.invalid/hiyori/v1/hiyori_pro_t11.model3.json"))
-                .andExpect(jsonPath("$.data.avatars[2].name").value("나토리"))
-                .andExpect(jsonPath("$.data.avatars[2].model.modelJsonUrl")
-                        .value("https://cdn.capsule.invalid/natori/v1/natori_pro_t06.model3.json"));
+                        .value("https://cdn.capsule.invalid/hiyori/v1/hiyori_pro_t11.model3.json"));
     }
 
     @Test
@@ -100,7 +97,6 @@ class ContentTest {
     void character() {
         CharacterInfo chaerin = characterQuery.find(1).orElseThrow();
         assertThat(chaerin.name()).isEqualTo("채린"); // = characters/chaerin/profile.yml characterName (2026-11-29)
-        assertThat(chaerin.roomId()).isZero(); // 룸이 없어짐 (2026-11-23)
         assertThat(chaerin.profileImageUrl()).isNull(); // 이미지는 에셋을 받은 뒤
         assertThat(chaerin.personality()).containsExactly("쌀쌀맞음", "자존심", "속은 다정함"); // = 해시태그
         assertThat(chaerin.model())
@@ -117,10 +113,12 @@ class ContentTest {
 
     @Test
     void reactionByEmotionName() {
-        // 19 · 20: LLM이 고른 채린 표정 이름 → 모델 표정 파일 (반응 표, 2026-11-29). '기본'은 표정 파일 없이 기본 얼굴
-        assertThat(reactionQuery.pick(1, "부끄러움", null)).isEqualTo(new Reaction(null, SHY));
+        // 19 · 20: LLM이 고른 채린 표정 이름 → 같은 이름의 모델 표정 파일 (반응 표, 8개 전부, 2026-11-29). '기본'은 표정 파일 없이 기본 얼굴
+        assertThat(reactionQuery.pick(1, "수줍음", null)).isEqualTo(new Reaction(null, SHY));
         assertThat(reactionQuery.pick(1, "웃음", null)).isEqualTo(new Reaction(null, SMILE));
-        assertThat(reactionQuery.pick(1, "짜증", null)).isEqualTo(new Reaction(null, POUT));
+        assertThat(reactionQuery.pick(1, "삐짐", null)).isEqualTo(new Reaction(null, POUT));
+        for (String e : java.util.List.of("행복", "경멸", "하품", "화남", "집중"))
+            assertThat(reactionQuery.pick(1, e, null).expression().name()).isEqualTo(e);
         assertThat(reactionQuery.pick(1, "기본", null)).isEqualTo(Reaction.NONE);
     }
 

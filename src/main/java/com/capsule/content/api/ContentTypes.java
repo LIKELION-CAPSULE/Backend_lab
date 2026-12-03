@@ -72,40 +72,19 @@ public final class ContentTypes {
     public record AvatarInfo(long id, String name, String thumbnailUrl, boolean active, ModelInfo model) {}
 
     /**
-     * 2026-11-23 스터디룸 삭제 뒤: roomId는 늘 0(룸이 없음, 생성자 모양을 지키려고 남김), personality는 해시태그 값.
-     * model은 준비 중 메이트면 null
+     * personality는 해시태그 값. model은 준비 중 메이트면 null.
+     * 2026-12-02: 늘 0이던 roomId(스터디룸 삭제 뒤) · 아무도 안 읽던 homeImageUrl(옛 홈 포스터)을 뺐다
      *
      * @param profileImageUrl 캐릭터 사진 (연결 화면)
-     * @param homeImageUrl 옛 홈 포스터 카드 전신 그림, 없으면 null
      */
     public record CharacterInfo(
             long id,
-            long roomId,
             String name,
             String profileImageUrl,
             List<String> personality,
             String intro,
             boolean active,
-            ModelInfo model,
-            String homeImageUrl) {
-
-        /**
-         * @deprecated 홈 그림을 받는 생성자를 쓴다 (2026-11-06 확장).
-         *     제거 예정 PR: 남은 사용처(테스트)를 옮긴 뒤 content 정리 PR (성욱)
-         */
-        @Deprecated(forRemoval = true)
-        public CharacterInfo(
-                long id,
-                long roomId,
-                String name,
-                String profileImageUrl,
-                List<String> personality,
-                String intro,
-                boolean active,
-                ModelInfo model) {
-            this(id, roomId, name, profileImageUrl, personality, intro, active, model, null);
-        }
-    }
+            ModelInfo model) {}
 
     /**
      * 친밀도 해금 콘텐츠 하나 (api.md 22 relation.unlocked).

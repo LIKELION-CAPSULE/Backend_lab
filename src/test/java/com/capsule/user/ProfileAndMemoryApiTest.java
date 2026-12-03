@@ -9,14 +9,10 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.capsule.common.time.ClockConfig;
 import com.capsule.content.api.ContentTypes.AvatarInfo;
-import com.capsule.user.api.MemoryQuery;
 import com.capsule.user.api.UserQuery;
 import com.capsule.user.api.UserTypes.ActiveSessionSummary;
-import com.capsule.user.api.UserTypes.MemoryInfo;
 import java.time.Instant;
-import java.time.LocalDate;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -33,9 +29,6 @@ class ProfileAndMemoryApiTest extends UserApiTestSupport {
 
     @Autowired
     UserQuery userQuery;
-
-    @Autowired
-    MemoryQuery memoryQuery;
 
     @Autowired
     JdbcTemplate jdbc;
@@ -57,7 +50,8 @@ class ProfileAndMemoryApiTest extends UserApiTestSupport {
                 .andExpect(jsonPath("$.data.email").value(email))
                 .andExpect(jsonPath("$.data.onboardingRequired").value(true))
                 .andExpect(jsonPath("$.data.activeConnection").value(nullValue()))
-                .andExpect(jsonPath("$.data.profileImage").value(nullValue()));
+                .andExpect(jsonPath("$.data.profileImage").value(nullValue()))
+                .andExpect(jsonPath("$.data.avatarId").value(nullValue()));
 
         patchMe(auth, "{\"nickname\":\"\"}").andExpect(jsonPath("$.code").value("INVALID_NICKNAME"));
         patchMe(auth, "{\"nickname\":\"새닉\",\"avatarId\":99}")
@@ -78,7 +72,8 @@ class ProfileAndMemoryApiTest extends UserApiTestSupport {
                 .andExpect(jsonPath("$.data.activeConnection.mateId").value(1))
                 .andExpect(jsonPath("$.data.activeConnection.mateName").value("채린"))
                 .andExpect(jsonPath("$.data.activeConnection.startedAt").value("2026-11-07T05:00:02Z"))
-                .andExpect(jsonPath("$.data.profileImage").value(AVATAR.thumbnailUrl()));
+                .andExpect(jsonPath("$.data.profileImage").value(AVATAR.thumbnailUrl()))
+                .andExpect(jsonPath("$.data.avatarId").value(1)); // = AVATAR.id(). 8 (2026-12-02): 프론트가 읽는 값
 
         assertThat(userQuery.find(userId)).hasValueSatisfying(p -> {
             assertThat(p.nickname()).isEqualTo("새닉");
@@ -89,11 +84,10 @@ class ProfileAndMemoryApiTest extends UserApiTestSupport {
     }
 
     @Test
-    void memoryApisAreGoneButOldRowsStillReachTheConversation() throws Exception {
-        // 일정 저장 · 조회(13 · 14)는 2026-11-24에 지웠다. 이미 저장된 일정은 대화 프롬프트가 계속 읽는다
+    void memoryApisAreGone() throws Exception {
+        // 일정 저장 · 조회(13 · 14)는 2026-11-24에 지웠다. 남은 행은 대화에도 넣지 않는다 (2026-11-29, 탈퇴 때 지우기만)
         MvcResult user = signedUp(uniqueEmail());
         String auth = bearer(user);
-        long userId = ((Number) read(user, "$.data.userId")).longValue();
         mvc.perform(post("/api/me/memories")
                         .header(HttpHeaders.AUTHORIZATION, auth)
                         .contentType(MediaType.APPLICATION_JSON)
@@ -101,19 +95,6 @@ class ProfileAndMemoryApiTest extends UserApiTestSupport {
                 .andExpect(status().isNotFound());
         mvc.perform(get("/api/me/memories").header(HttpHeaders.AUTHORIZATION, auth))
                 .andExpect(status().isNotFound());
-
-        LocalDate today = LocalDate.now(ClockConfig.KST);
-        jdbc.update(
-                "INSERT INTO user_memories (user_id, type, title, due_date) VALUES (?, 'EXAM', '영어 중간고사', ?)",
-                userId,
-                today.plusDays(5));
-        jdbc.update(
-                "INSERT INTO user_memories (user_id, type, title, due_date) VALUES (?, 'EXAM', '지난 시험', ?)",
-                userId,
-                today.minusDays(3));
-        assertThat(memoryQuery.memoriesForConversation(userId))
-                .extracting(MemoryInfo::title)
-                .containsExactly("영어 중간고사");
     }
 
     @Test

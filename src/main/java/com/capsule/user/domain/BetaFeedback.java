@@ -11,7 +11,7 @@ import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
-/** beta_feedback 테이블 (api.md 42). RATING은 하루(오전 5시 기준) 1번 = uq_beta_feedback_rating */
+/** beta_feedback 테이블 (api.md 42). RATING은 하루(0시 기준) 1번 = uq_beta_feedback_rating */
 @Entity
 @Table(name = "beta_feedback")
 @Getter

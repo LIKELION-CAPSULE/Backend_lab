@@ -2,7 +2,9 @@ package com.capsule.dialogue.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.capsule.content.api.ContentTypes.ExpressionRef;
 import com.capsule.dialogue.client.TtsClient;
+import com.capsule.dialogue.dto.ChatOutcome;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Base64;
@@ -57,6 +59,31 @@ class VoiceStreamTest {
     }
 
     @Test
+    void eachPieceCarriesTheFaceOfItsSentence() {
+        VoiceStream v = new VoiceStream(new EchoTts(), "coral", 1.0, null, 6, sent::add)
+                .faces(e -> new ExpressionRef(e, e + ".exp3.json"));
+        // 스트리밍 중: 첫 문장만 끝남. 최종: 둘째 문장은 다른 표정
+        v.onText("알지. 그리", null, List.of(new ChatOutcome.Line("웃음", "알지."), new ChatOutcome.Line("삐짐", "그리")));
+        v.finish(
+                "알지. 그리핀도르 그 녀석!",
+                List.of(new ChatOutcome.Line("웃음", "알지."), new ChatOutcome.Line("삐짐", "그리핀도르 그 녀석!")));
+        v.await(Duration.ofSeconds(5));
+        assertThat(sent).extracting(c -> c.expression().name()).containsExactly("웃음", "삐짐");
+
+        // 마침표 없는 문장도 제 조각 · 제 표정 (문장 사이를 줄바꿈으로 자른다)
+        sent.clear();
+        EchoTts tts = new EchoTts();
+        VoiceStream u = new VoiceStream(tts, "coral", 1.0, null, 6, sent::add)
+                .faces(e -> new ExpressionRef(e, e + ".exp3.json"));
+        List<ChatOutcome.Line> lines = List.of(new ChatOutcome.Line("웃음", "그래"), new ChatOutcome.Line("삐짐", "진짜 그랬어?"));
+        u.onText("그래 진짜", null, List.of(lines.get(0), new ChatOutcome.Line("삐짐", "진짜")));
+        u.finish("그래 진짜 그랬어?", lines);
+        u.await(Duration.ofSeconds(5));
+        assertThat(tts.asked).extracting(TtsClient.Speech::text).containsExactly("그래", "진짜 그랬어?");
+        assertThat(sent).extracting(c -> c.expression().name()).containsExactly("웃음", "삐짐");
+    }
+
+    @Test
     void failureStopsTheRestAndEndIsIncomplete() {
         TtsClient failing = new TtsClient() {
             int n;
@@ -68,7 +95,7 @@ class VoiceStreamTest {
 
             @Override
             public void speak(Speech speech, Consumer<byte[]> onChunk) {
-                if (++n == 2) throw new IllegalStateException("TTS 실패");
+                if (++n == 2 || n == 3) throw new IllegalStateException("TTS 실패"); // 둘째 조각: 다시 불러도 실패
                 onChunk.accept(new byte[] {1});
             }
         };
@@ -136,6 +163,58 @@ class VoiceStreamTest {
         assertThat(v.await(Duration.ofSeconds(5)).complete()).isTrue();
         assertThat(tts.asked).extracting(TtsClient.Speech::text).containsExactly("또 틀렸어?!", "다시 해 보자");
         assertThat(sent).extracting(VoiceStream.AudioChunk::seq).containsExactly(0, 1); // 건너뛴 조각은 seq를 쓰지 않음
+    }
+
+    @Test
+    void aStageDirectionInALineDoesNotDropTheLastSentence() {
+        // 문장에 *지문*이 섞이면 최종 문장(done.lines)은 지문을 뗀다. 흘려 받는 글도 같게 잘라야 마지막 문장이 빠지지 않는다
+        EchoTts tts = new EchoTts();
+        VoiceStream v = new VoiceStream(tts, "coral", 1.0, null, 6, sent::add);
+        ChatOutcome.Line first = new ChatOutcome.Line("웃음", "*끄덕이며* 응, 알았어.");
+        v.onText("", null, List.of(first, new ChatOutcome.Line("웃음", "내일")));
+        v.finish(
+                "응, 알았어. 내일 보자!", List.of(new ChatOutcome.Line("웃음", "응, 알았어."), new ChatOutcome.Line("웃음", "내일 보자!")));
+
+        assertThat(v.await(Duration.ofSeconds(5)).complete()).isTrue();
+        assertThat(tts.asked).extracting(TtsClient.Speech::text).containsExactly("응, 알았어.", "내일 보자!");
+    }
+
+    @Test
+    void aPieceIsRetriedOnceBeforeGivingUp() {
+        // 일시 오류 한 번에 남은 조각이 전부 무음이 되지 않게: 같은 조각을 한 번 다시 부른다
+        EchoTts flaky = new EchoTts() {
+            int calls;
+
+            @Override
+            public void speak(Speech speech, Consumer<byte[]> onChunk) {
+                if (calls++ == 0) throw new IllegalStateException("429");
+                super.speak(speech, onChunk);
+            }
+        };
+        VoiceStream v = new VoiceStream(flaky, "coral", 1.0, null, 6, sent::add);
+        v.finish("하나. 둘.");
+
+        assertThat(v.await(Duration.ofSeconds(5))).isEqualTo(new VoiceStream.AudioEnd(2, true));
+    }
+
+    @Test
+    void aClosedStreamStopsReadingTheProvider() {
+        // 받는 쪽이 끊기면 공급자 응답을 끝까지 받지 않는다 (동시 요청 자리 · 비용)
+        int[] given = {0};
+        TtsClient chatty = new EchoTts() {
+            @Override
+            public void speak(Speech speech, Consumer<byte[]> onChunk) {
+                for (int i = 0; i < 10; i++) {
+                    given[0]++;
+                    onChunk.accept(new byte[] {1});
+                }
+            }
+        };
+        VoiceStream v = new VoiceStream(chatty, "coral", 1.0, null, 6, chunk -> false);
+        v.finish("하나.");
+
+        assertThat(v.await(Duration.ofSeconds(5)).complete()).isFalse();
+        assertThat(given[0]).isEqualTo(1);
     }
 
     static void sleep(long ms) {

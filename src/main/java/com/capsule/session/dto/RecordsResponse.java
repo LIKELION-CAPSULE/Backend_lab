@@ -5,8 +5,9 @@ import java.time.LocalDate;
 import java.util.List;
 
 /**
- * api.md 38 내 기록. 연결은 시작한 날(오전 5시 기준)에 세고 끝난 연결만.
- * buckets는 WEEK · MONTH면 날짜별(YYYY-MM-DD), YEAR면 월별(YYYY-MM), 연결이 없는 칸도 0
+ * api.md 38 내 기록. 연결은 시작한 날(0시 기준)에 세고 끝난 연결만.
+ * buckets는 DAY · WEEK · MONTH면 날짜별(YYYY-MM-DD), YEAR면 월별(YYYY-MM), 연결이 없는 칸도 0.
+ * recent는 최근 5개, DAY면 그날 연결 전부. 연결 수 · 함께한 날 · recent는 60초 미만 연결을 뺀다(시간 합계는 포함, api.md 37 '짧은 연결')
  */
 public record RecordsResponse(
         LocalDate from,
@@ -19,7 +20,7 @@ public record RecordsResponse(
         List<MateSummary> mates,
         List<Recent> recent) {
 
-    public record Bucket(String key, int presentSeconds, int connectedSeconds) {}
+    public record Bucket(String key, int presentSeconds, int connectedSeconds, int connectionCount) {}
 
     /** stage = 지금 친밀도 단계 */
     public record MateSummary(

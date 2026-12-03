@@ -26,7 +26,8 @@ class LabSecurityTest {
     @Test
     void apiNeedsTheTokenButThePageDoesNot() throws Exception {
         mvc.perform(get("/internal/llm-lab")).andExpect(status().isOk());
-        mvc.perform(get("/internal/llm-lab/flow")).andExpect(status().isOk());
+        // 지운 흐름 테스트 화면(flow.html) 주소는 더 열려 있지 않다
+        mvc.perform(get("/internal/llm-lab/flow")).andExpect(status().isUnauthorized());
 
         mvc.perform(get("/internal/llm-lab/api/meta")).andExpect(status().isUnauthorized());
         mvc.perform(get("/internal/llm-lab/api/meta").header("X-Lab-Token", "wrong"))

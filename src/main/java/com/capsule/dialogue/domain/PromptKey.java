@@ -4,16 +4,15 @@ import java.util.Arrays;
 
 /**
  * prompt_versions.prompt_key. 키마다 classpath:prompts/{key}.{format}을 처음 시작할 때 버전 1(ACTIVE)로 넣는다(PromptSeeder).
+ * 옛 키(chat.system · chat.context · reaction.system · closing.system)는 2026-11-30에 지웠다 (ADR 0051). DB에 남은 그 버전 행은 읽지 않는다
  */
 public enum PromptKey {
-    CHAT_SYSTEM("chat.system", "md", "답장(20) 시스템: 캐릭터·규칙·출력 형식. 캐릭터마다 같아서 프롬프트 캐시에 올라감"),
-    CHAT_CONTEXT("chat.context", "md", "답장(20) 상황: 시각·닉네임·호감도·지난 요약·일정. 매번 바뀜(캐시 안 됨)"),
-    MATE_SYSTEM("mate.system", "md", "답장(20, 메이트 구조): 에피소드가 있는 캐릭터. 정체성·지금 장면·관계·답 형식. 캐시에 올라감 (ADR 0037)"),
-    SCENE_REACTION("scene.reaction", "md", "상태 반응(19, 메이트): 바이블 · 지금 장면 · 규칙 · 답 형식을 끼우는 틀. 상황 예시는 반응 카드에"),
+    MATE_SYSTEM(
+            "mate.system",
+            "md",
+            "답장(20) · 상태 반응(19): 에피소드가 있는 메이트의 고정 블록. 정체성·지금 장면·관계·답 형식. 캐시에 올라감 (ADR 0037 · 0047)"),
     FIXED_LINES("fixed.lines", "yml", "LLM 없이 쓰는 대사: 상태 반응(19) 고정 대사·감정, LLM 실패 때 대체 대사(20·22)"),
-    REACTION_SYSTEM("reaction.system", "md", "상태 반응(19)을 LLM으로 만들 때 (capsule.dialogue.reaction-llm-triggers)"),
     SUMMARY_SYSTEM("summary.system", "md", "종료(22): 이번 대화를 지난 요약에 합치기 (J-08)"),
-    CLOSING_SYSTEM("closing.system", "md", "종료(22): 완료 대사 (J-09)"),
     EVAL_JUDGE("eval.judge", "md", "실험실 평가 심사관 (LLM 채점)");
 
     private final String key;

@@ -37,7 +37,6 @@ import com.capsule.relation.api.RelationTypes.RelationView;
 import com.capsule.session.api.ConnectionMessageCounter;
 import com.capsule.session.api.SessionQuery;
 import com.capsule.session.api.SessionTypes.SessionInfo;
-import com.capsule.user.api.MemoryQuery;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
@@ -80,7 +79,7 @@ class DialogueModeSafetyTest {
     @MockitoBean
     CharacterQuery characterQuery;
 
-    @MockitoBean // 설정 없는 캐릭터(SIMPLE) 기준
+    @MockitoBean // 캐릭터 설정을 DB에 불러오지 않는다: 메이트 설정은 아래 setUp이 파일에서 바로 준다
     CharacterContentSeeder seeder;
 
     @MockitoBean
@@ -92,14 +91,14 @@ class DialogueModeSafetyTest {
     @MockitoBean
     RelationCommands relationCommands;
 
-    @MockitoBean
-    MemoryQuery memoryQuery;
-
     @MockitoBean // 기본(목)은 빈 값 = 통과. 위반은 테스트마다 정한다
     SafetyChecker safetyChecker;
 
     @MockitoSpyBean
     LlmGateway llm;
+
+    @MockitoSpyBean // 채린 설정(메이트)을 파일에서 바로 준다. 베타는 메이트만 쓴다 (ADR 0051)
+    com.capsule.dialogue.service.CharacterContents characterContents;
 
     @Autowired
     MockMvc mvc;
@@ -111,19 +110,28 @@ class DialogueModeSafetyTest {
     long sessionId;
 
     @BeforeEach
-    void setUp() {
+    void setUp() throws Exception {
         userId = newUser();
+        checkIn();
         sessionId = jdbc.queryForObject(
                 "INSERT INTO connections (user_id, character_id) VALUES (?, 1) RETURNING id", Long.class, userId);
         when(sessionQuery.find(sessionId))
-                .thenReturn(Optional.of(new SessionInfo(sessionId, userId, 1, CHARACTER_ID, Instant.now(), null)));
+                .thenReturn(Optional.of(new SessionInfo(sessionId, userId, CHARACTER_ID, Instant.now(), null)));
         when(messageCounter.countReply(sessionId)).thenReturn(true);
         when(characterQuery.find(CHARACTER_ID))
-                .thenReturn(Optional.of(
-                        new CharacterInfo(CHARACTER_ID, 1, "채린", null, List.of("츤데레"), "짝꿍", true, null, null)));
+                .thenReturn(Optional.of(new CharacterInfo(CHARACTER_ID, "채린", null, List.of("츤데레"), "짝꿍", true, null)));
         when(reactionQuery.pick(anyLong(), anyString(), any())).thenReturn(Reaction.NONE);
         when(relationQuery.view(anyLong(), eq(CHARACTER_ID)))
-                .thenReturn(new RelationView(CHARACTER_ID, 1, "단계1", 80, 0, null, 1, "단계1", 0, 3600));
+                .thenReturn(new RelationView(CHARACTER_ID, 1, 80, 0, 1, "단계1", 0));
+        org.mockito.Mockito.doReturn(Optional.of(CharacterContentSeeder.load("chaerin", CHARACTER_ID)))
+                .when(characterContents)
+                .find(CHARACTER_ID);
+    }
+
+    /** 오늘 출석분 1,500 받기 (53 버튼. 크레딧 조회는 출석분을 주지 않는다) */
+    private void checkIn() throws Exception {
+        mvc.perform(post("/api/attendance/check-in").with(jwt().jwt(j -> j.subject(String.valueOf(userId)))))
+                .andExpect(status().isCreated());
     }
 
     // --- 대화 모드 · 크레딧 (20 · 28, 33 '크레딧 규칙') ---
@@ -159,6 +167,20 @@ class DialogueModeSafetyTest {
         assertThat(usedCount()).isEqualTo(1);
     }
 
+    /** B3: 메이트는 말의 종류를 안 고른다. 옛 재전송은 '종류가 남았으면 LLM 답장'으로 추정해 깎은 턴도 charged 0이었다 */
+    @Test
+    void mateAdvancedResendShowsTheChargeFromTheLedger() throws Exception {
+        UUID requestId = UUID.randomUUID();
+        send(requestId, "오늘 일 때문에 바빠", "TEXT", "ADVANCED")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.fallback").value(false))
+                .andExpect(jsonPath("$.data.charged").value(30));
+        send(requestId, "오늘 일 때문에 바빠", "TEXT", "ADVANCED")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.charged").value(30))
+                .andExpect(jsonPath("$.data.credits.todayRemaining").value(1470));
+    }
+
     @Test
     void advancedModeStreamCarriesTheChargeInDone() throws Exception {
         String body = streamed(UUID.randomUUID(), "안녕", "ADVANCED");
@@ -172,7 +194,7 @@ class DialogueModeSafetyTest {
 
     @Test
     void advancedModeWithoutEnoughCreditsIsRejectedAndSavesNothing() throws Exception {
-        send(UUID.randomUUID(), "처음", "TEXT", "ADVANCED").andExpect(status().isOk()); // 출석분 지급 + 30
+        send(UUID.randomUUID(), "처음", "TEXT", "ADVANCED").andExpect(status().isOk()); // 30 차감
         jdbc.update("UPDATE credit_grants SET remaining = least(remaining, 29) WHERE user_id = ?", userId);
         clearInvocations();
 
@@ -182,7 +204,7 @@ class DialogueModeSafetyTest {
                 .andExpect(jsonPath("$.code").value("CREDIT_INSUFFICIENT"))
                 .andExpect(jsonPath("$.detail.credits.todayRemaining").value(29));
         assertThat(rows(rejected)).isZero();
-        verify(llm, never()).complete(eq(LlmPurpose.CHAT), any(), any(), any(), any());
+        verify(llm, never()).complete(eq(LlmPurpose.CHAT), any(), any(), any(), any(), any());
 
         // 기본 모드로 바꿔 다시 보내면 된다 (크레딧을 보지도 깎지도 않음)
         send(rejected, "고급으로 물어볼래", "TEXT", null)
@@ -200,7 +222,7 @@ class DialogueModeSafetyTest {
                     return inv.callRealMethod();
                 })
                 .when(llm)
-                .complete(any(), any(), any(), any(), any());
+                .complete(any(), any(), any(), any(), any(), any());
         UUID requestId = UUID.randomUUID();
 
         send(requestId, "이거 어려워", "TEXT", "ADVANCED")
@@ -270,7 +292,7 @@ class DialogueModeSafetyTest {
 
         jdbc.update("UPDATE users SET settings = '{}'::jsonb WHERE id = ?", userId);
         send(UUID.randomUUID(), "처음", "TEXT", null).andExpect(status().isOk());
-        streamed(UUID.randomUUID(), "출석 지급", "ADVANCED", false); // 출석분 지급 (1,500 − 30)
+        streamed(UUID.randomUUID(), "처음", "ADVANCED", false); // 1,500 − 30
         jdbc.update("UPDATE credit_grants SET remaining = 19 WHERE user_id = ?", userId);
         // 보이스 20보다 적으면 에러가 아니라 글만 (그 기능만 멈춤)
         assertThat(streamed(UUID.randomUUID(), "안녕", null, true))
@@ -298,7 +320,7 @@ class DialogueModeSafetyTest {
                     return inv.callRealMethod();
                 })
                 .when(llm)
-                .complete(any(), any(), any(), any(), any());
+                .complete(any(), any(), any(), any(), any(), any());
         assertThat(streamed(UUID.randomUUID(), "안녕", null, true))
                 .contains("\"fallback\":true")
                 .contains("event:audio")
@@ -310,7 +332,7 @@ class DialogueModeSafetyTest {
 
     @Test
     void creditsShortAfterVoiceStartedChargeOnlyWhatIsLeftAndResendMatches() throws Exception {
-        send(UUID.randomUUID(), "처음", "TEXT", "ADVANCED").andExpect(status().isOk()); // 출석분 지급 + 30
+        send(UUID.randomUUID(), "처음", "TEXT", "ADVANCED").andExpect(status().isOk()); // 30 차감
         // 음성을 켠 뒤 LLM이 답하는 사이 다른 요청이 써서 35만 남음: 고급+보이스 50은 안 되고 고급 30만
         doAnswer(inv -> {
                     if (inv.getArgument(0) == LlmPurpose.CHAT)
@@ -318,7 +340,7 @@ class DialogueModeSafetyTest {
                     return inv.callRealMethod();
                 })
                 .when(llm)
-                .complete(any(), any(), any(), any(), any());
+                .complete(any(), any(), any(), any(), any(), any());
         UUID both = UUID.randomUUID();
         assertThat(streamed(both, "고급 음성", "ADVANCED", true))
                 .contains("\"voice\":true")
@@ -333,7 +355,7 @@ class DialogueModeSafetyTest {
                     return inv.callRealMethod();
                 })
                 .when(llm)
-                .complete(any(), any(), any(), any(), any());
+                .complete(any(), any(), any(), any(), any(), any());
         jdbc.update("UPDATE credit_grants SET remaining = 100 WHERE user_id = ? AND remaining > 0", userId);
         UUID voiceOnly = UUID.randomUUID();
         assertThat(streamed(voiceOnly, "음성만", null, true))
@@ -344,7 +366,7 @@ class DialogueModeSafetyTest {
 
     @Test
     void creditsRunningOutWhileAnsweringRollsBackTo409() throws Exception {
-        send(UUID.randomUUID(), "처음", "TEXT", "ADVANCED").andExpect(status().isOk()); // 출석분 지급 + 30
+        send(UUID.randomUUID(), "처음", "TEXT", "ADVANCED").andExpect(status().isOk()); // 30 차감
         // 잔액을 본 뒤 LLM이 답하는 사이 다른 요청이 크레딧을 다 썼다
         doAnswer(inv -> {
                     if (inv.getArgument(0) == LlmPurpose.CHAT)
@@ -352,7 +374,7 @@ class DialogueModeSafetyTest {
                     return inv.callRealMethod();
                 })
                 .when(llm)
-                .complete(any(), any(), any(), any(), any());
+                .complete(any(), any(), any(), any(), any(), any());
         UUID requestId = UUID.randomUUID();
 
         send(requestId, "고급으로 물어볼래", "TEXT", "ADVANCED")
@@ -371,8 +393,9 @@ class DialogueModeSafetyTest {
                 .andExpect(jsonPath("$.data.mode").value("BASIC"))
                 .andExpect(jsonPath("$.data.charged").value(0))
                 .andExpect(jsonPath("$.data.credits").value(nullValue()));
-        assertThat(jdbc.queryForObject("SELECT count(*) FROM credit_grants WHERE user_id = ?", Integer.class, userId))
-                .isZero(); // 보지도 않았다 (출석 지급도 없음)
+        assertThat(jdbc.queryForObject(
+                        "SELECT count(*) FROM credit_ledger WHERE user_id = ? AND type = 'USE'", Integer.class, userId))
+                .isZero(); // 깎지 않았다
         assertThat(jdbc.queryForObject(
                         "SELECT input_type FROM chat_messages WHERE request_id = ? AND sender = 'USER'",
                         String.class,
@@ -413,7 +436,7 @@ class DialogueModeSafetyTest {
                 .andExpect(jsonPath("$.data.safety").value("WARNING"))
                 .andExpect(jsonPath("$.data.fallback").value(false))
                 .andExpect(jsonPath("$.data.charged").value(0)); // 안전 경고 턴은 안 깎음
-        verify(llm, never()).complete(eq(LlmPurpose.CHAT), any(), any(), any(), any());
+        verify(llm, never()).complete(eq(LlmPurpose.CHAT), any(), any(), any(), any(), any());
         // 호감도는 0점 (잠금 순서를 지키려 부르기는 한다)
         verify(relationCommands).applyChatScore(userId, CHARACTER_ID, sessionId, first, ChatScore.none());
         // 재전송도 경고 턴 그대로, 기록은 한 번
@@ -457,10 +480,15 @@ class DialogueModeSafetyTest {
 
         @SuppressWarnings("unchecked")
         ArgumentCaptor<List<Llm.ChatTurn>> turns = ArgumentCaptor.forClass(List.class);
-        verify(llm).complete(eq(LlmPurpose.CHAT), any(), turns.capture(), any(), any());
+        verify(llm).complete(eq(LlmPurpose.CHAT), any(), turns.capture(), any(), any(), any());
+        // 위반한 말 · 거절 대사는 LLM에 넘기지 않는다: 이번 말(상황 카드 뒤에 붙음) 하나뿐
         assertThat(turns.getValue())
                 .extracting(Llm.ChatTurn::text)
-                .containsExactly("다음 말"); // 위반한 말 · 거절 대사는 LLM에 넘기지 않는다
+                .singleElement()
+                .asString()
+                .endsWith("다음 말")
+                .doesNotContain("나쁜 말")
+                .doesNotContain(REFUSAL);
     }
 
     @Test
@@ -565,10 +593,11 @@ class DialogueModeSafetyTest {
         send(UUID.randomUUID(), "다음 말", "TEXT", null).andExpect(status().isOk());
         @SuppressWarnings("unchecked")
         ArgumentCaptor<List<Llm.ChatTurn>> turns = ArgumentCaptor.forClass(List.class);
-        verify(llm, atLeastOnce()).complete(eq(LlmPurpose.CHAT), any(), turns.capture(), any(), any());
+        verify(llm, atLeastOnce()).complete(eq(LlmPurpose.CHAT), any(), turns.capture(), any(), any(), any());
         assertThat(turns.getValue())
                 .extracting(Llm.ChatTurn::text)
-                .contains("파이팅", "다음 말")
+                .contains("파이팅")
+                .anyMatch(t -> t.endsWith("다음 말")) // 이번 말은 상황 카드 뒤에 붙는다
                 .noneMatch(t -> t.contains("「파이팅」"));
     }
 
@@ -623,7 +652,7 @@ class DialogueModeSafetyTest {
     private void idleEvent(long eventId) {
         when(sessionQuery.findEvent(sessionId, eventId))
                 .thenReturn(Optional.of(new com.capsule.session.api.SessionTypes.SessionEventInfo(
-                        eventId, sessionId, "IDLE_TALK", Instant.now(), false, false)));
+                        eventId, sessionId, "IDLE_TALK", Instant.now())));
     }
 
     private ResultActions react(long eventId, UUID requestId, boolean tts) throws Exception {
@@ -706,7 +735,40 @@ class DialogueModeSafetyTest {
     // --- 47 대화 초기화 (2026-11-24) ---
 
     @Test
-    void resetHidesTheRoomAndForgetsCardsAndFactsButNotWhileConnected() throws Exception {
+    void resetDuringTheConnectionStartsTheNextReplyWithoutTheEarlierTalk() throws Exception {
+        send(UUID.randomUUID(), "토마토 키우는 얘기", "TEXT", null).andExpect(status().isOk());
+        // 대화에서 나온 상태(꺼낸 얘기 · 마지막 질문)는 비우고, 하던 일 · 호감도 되풀이 상한은 남긴다 (같은 점수를 다시 받지 않게)
+        jdbc.update(
+                "UPDATE dialogue_states SET state = state || '{\"confided\":true,\"attitudes\":[\"CONFIDE\"],"
+                        + "\"mateDoing\":\"화분 물주기\",\"userThread\":{\"text\":\"토마토 키우는 얘기\",\"turn\":1},"
+                        + "\"lastQuestion\":{\"text\":\"토마토 언제 심었어?\",\"status\":\"open\"}}'::jsonb"
+                        + " WHERE connection_id = ?",
+                sessionId);
+
+        // 2026-12-02: 연결 중에도 204 (옛: 409)
+        reset(CHARACTER_ID).andExpect(status().isNoContent());
+        room().andExpect(jsonPath("$.data.messages.length()").value(0));
+        assertThat(jdbc.queryForObject(
+                        "SELECT concat_ws('/', state->>'turns', state->>'confided', state->'attitudes'->>0,"
+                                + " state->>'mateDoing', coalesce(state->>'userThread', '-'),"
+                                + " coalesce(state->>'lastQuestion', '-'))"
+                                + " FROM dialogue_states WHERE connection_id = ?",
+                        String.class,
+                        sessionId))
+                .isEqualTo("0/true/CONFIDE/화분 물주기/-/-");
+
+        // 이 연결의 다음 답장은 이전 대화 없이
+        clearInvocations();
+        send(UUID.randomUUID(), "다음 말", "TEXT", null).andExpect(status().isOk());
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List<Llm.ChatTurn>> turns = ArgumentCaptor.forClass(List.class);
+        verify(llm, atLeastOnce()).complete(eq(LlmPurpose.CHAT), any(), turns.capture(), any(), any(), any());
+        assertThat(turns.getValue()).extracting(Llm.ChatTurn::text).noneMatch(t -> t.contains("토마토"));
+        room().andExpect(jsonPath("$.data.messages.length()").value(2));
+    }
+
+    @Test
+    void resetHidesTheRoomAndForgetsCardsAndFacts() throws Exception {
         send(UUID.randomUUID(), "안녕", "TEXT", null).andExpect(status().isOk());
         room().andExpect(jsonPath("$.data.messages.length()").value(2));
         long conversationId = jdbc.queryForObject(
@@ -723,10 +785,6 @@ class DialogueModeSafetyTest {
                 userId,
                 CHARACTER_ID);
 
-        // 이 메이트와 연결 중이면 409 (답장 저장과 겹치지 않게)
-        reset(CHARACTER_ID)
-                .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.code").value("CONNECTION_IN_PROGRESS"));
         jdbc.update("UPDATE connections SET ended_at = now(), end_type = 'NORMAL' WHERE id = ?", sessionId);
 
         reset(CHARACTER_ID).andExpect(status().isNoContent());

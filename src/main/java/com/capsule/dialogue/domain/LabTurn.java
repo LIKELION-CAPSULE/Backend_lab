@@ -30,7 +30,7 @@ public class LabTurn {
     private String userText;
     private String reply;
     private String emotion;
-    private Integer affinity;
+    private Integer affinity; // 이 턴 호감도 변화 (실패하면 null)
     private String error;
     private int latencyMs;
     private BigDecimal costUsd;

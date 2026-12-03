@@ -2,7 +2,7 @@ package com.capsule.user.service;
 
 import com.capsule.common.error.ApiException;
 import com.capsule.common.error.CommonErrorCode;
-import com.capsule.common.time.ClockConfig;
+import com.capsule.common.time.KstDay;
 import com.capsule.user.api.ConnectionOwnerLookup;
 import com.capsule.user.domain.BetaFeedback;
 import com.capsule.user.domain.UserErrorCode;
@@ -10,7 +10,6 @@ import com.capsule.user.dto.FeedbackCreated;
 import com.capsule.user.dto.FeedbackRequest;
 import com.capsule.user.repository.BetaFeedbackRepository;
 import java.time.Clock;
-import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Set;
@@ -26,8 +25,6 @@ public class FeedbackService {
 
     private static final Set<String> KINDS = Set.of(BetaFeedback.RATING, "BUG", "SUGGESTION");
     private static final int TEXT_MAX = 1000;
-    /** 하루는 오전 5시(KST)에 바뀐다 */
-    private static final Duration DAY_SHIFT = Duration.ofHours(5);
 
     private final BetaFeedbackRepository feedback;
     private final ConnectionOwnerLookup connections;
@@ -48,7 +45,7 @@ public class FeedbackService {
         if (connectionId != null && !connections.owns(userId, connectionId)) throw invalid();
 
         Instant now = Instant.now(clock);
-        LocalDate day = dayOf(now);
+        LocalDate day = KstDay.dayOf(now);
         if (rating && feedback.existsByUserIdAndKindAndFeedbackDay(userId, kind, day)) {
             throw new ApiException(UserErrorCode.FEEDBACK_ALREADY_TODAY);
         }
@@ -63,11 +60,7 @@ public class FeedbackService {
 
     @Transactional(readOnly = true)
     public boolean ratingAvailableToday(long userId) {
-        return !feedback.existsByUserIdAndKindAndFeedbackDay(userId, BetaFeedback.RATING, dayOf(Instant.now(clock)));
-    }
-
-    static LocalDate dayOf(Instant at) {
-        return at.minus(DAY_SHIFT).atZone(ClockConfig.KST).toLocalDate();
+        return !feedback.existsByUserIdAndKindAndFeedbackDay(userId, BetaFeedback.RATING, KstDay.today(clock));
     }
 
     private static ApiException invalid() {

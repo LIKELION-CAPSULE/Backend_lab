@@ -33,8 +33,10 @@ public class ChatRoomService {
     private final ConversationRepository conversations;
     private final ChatMessageRepository messages;
     private final ConversationRecapRepository recaps;
+    private final org.springframework.context.ApplicationEventPublisher publisher;
     private final CharacterMemoryRepository characterMemories;
     private final ActiveSessionLookup activeSessions;
+    private final PolicyService policy;
     private final Clock clock;
 
     /** 32. cursor = 앞 페이지 마지막 메시지 id. 하나 더 읽어서 다음 페이지가 있는지 본다 */
@@ -60,13 +62,15 @@ public class ChatRoomService {
     public boolean hasConversation(long userId, long mateId) {
         return conversations
                 .findByUserIdAndCharacterId(userId, mateId)
-                .map(c -> messages.existsByConversationIdAndSenderAndHiddenAtIsNull(c.getId(), ChatMessage.CHARACTER))
+                .map(c -> messages.existsByConversationIdAndSenderAndHiddenAtIsNullAndReactionIsNull(
+                        c.getId(), ChatMessage.CHARACTER))
                 .orElse(false);
     }
 
     /**
      * 47 대화 초기화: 이 메이트와의 대화를 처음부터. 메시지는 가리고(지우지 않음), 지난 대화 카드와 메이트가 기억한 사실은 지운다.
-     * 친밀도 · 호감도 · 해금 · 크레딧 · 안전 정지는 그대로. 이 메이트와 연결 중이면 409 (답장 저장과 겹치지 않게)
+     * 친밀도 · 호감도 · 해금 · 크레딧 · 안전 정지는 그대로. 연결 중이면 그 연결의 대화 상태도 비워 다음 답장이 이전 대화 없이 나간다
+     * (장면은 그대로, 2026-12-02 프론트 요청 · 옛: 409). 답장을 만드는 중에 겹치면 그 한 줄은 남는다 (프론트가 그동안 버튼을 막음)
      */
     // TODO(judgment): J-19 SCR-36 '초기화'가 사용자 버튼인지 안전 제재 단계인지 (명세 47). 제재로 정해지면 SafetyGuard에서 이걸 부른다
     @Transactional
@@ -74,14 +78,32 @@ public class ChatRoomService {
         mates.find(mateId)
                 .filter(MateInfo::active)
                 .orElseThrow(() -> new ApiException(DialogueErrorCode.MATE_NOT_FOUND));
-        if (activeSessions.find(userId).filter(a -> a.mateId() == mateId).isPresent()) {
-            throw new ApiException(DialogueErrorCode.CONNECTION_IN_PROGRESS);
-        }
         conversations.findByUserIdAndCharacterId(userId, mateId).ifPresent(c -> {
             messages.hideAll(c.getId(), Instant.now(clock));
             recaps.deleteByConversationId(c.getId());
         });
         characterMemories.deleteByUserIdAndCharacterId(userId, mateId);
+        activeSessions
+                .find(userId)
+                .filter(a -> a.mateId() == mateId)
+                .ifPresent(a -> policy.resetConversation(a.connectionId()));
+    }
+
+    /**
+     * 55 메시지 지우기: 그 한 줄만 가린다(hidden_at, 41 · 47과 같음). 32 · 다음 답장의 이전 대화 · 흐름 카드에서 빠진다.
+     * 이미 가린 줄도 204. 정리된 기억은 그대로 (지우려면 47)
+     */
+    @Transactional
+    public void delete(long userId, long mateId, long messageId) {
+        ChatMessage m = conversations
+                .findByUserIdAndCharacterId(userId, mateId)
+                .flatMap(c -> messages.findByIdAndConversationId(messageId, c.getId()))
+                .orElseThrow(() -> new ApiException(DialogueErrorCode.MESSAGE_NOT_FOUND));
+        Instant now = Instant.now(clock);
+        if (!m.hidden()) // 같은 메시지를 다시 지우면(204 그대로) 두 번 세지 않는다
+        publisher.publishEvent(
+                    new com.capsule.dialogue.api.DialogueEvents.MessageDeleted(userId, mateId, now)); // ADR 0056
+        m.hide(now);
     }
 
     private static long before(String cursor) {
@@ -100,8 +122,10 @@ public class ChatRoomService {
         String sender = ChatMessage.USER.equals(m.getSender()) ? "USER" : "MATE";
         // inputType은 사용자 말에만, rating은 답장에만 (2026-11-23)
         return new ChatRoomResponse.Message(
+                m.getId(),
                 m.getRequestId(),
                 sender,
+                m.getReaction(),
                 m.getContent(),
                 MateScene.narration(m.getAside()),
                 m.getInputType(),

@@ -20,6 +20,14 @@ public interface ConversationRepository extends JpaRepository<Conversation, Long
             ON CONFLICT (user_id, character_id) DO NOTHING""", nativeQuery = true)
     void insertIfAbsent(long userId, long characterId, Instant now);
 
+    /** 처음 대화면 만든다. 같은 사용자의 첫 대화가 동시에 와도 ON CONFLICT로 한 행만 */
+    default Conversation getOrCreate(long userId, long characterId, Instant now) {
+        return findByUserIdAndCharacterId(userId, characterId).orElseGet(() -> {
+            insertIfAbsent(userId, characterId, now);
+            return findByUserIdAndCharacterId(userId, characterId).orElseThrow();
+        });
+    }
+
     /** 회원 탈퇴. chat_messages · conversation_recaps는 DB의 ON DELETE CASCADE로 같이 지워진다 */
     @Modifying
     @Query("delete from Conversation c where c.userId = :userId")

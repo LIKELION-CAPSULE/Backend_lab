@@ -41,20 +41,23 @@ public interface RelationRepository extends JpaRepository<Relation, Long> {
 
     /** level 컬럼은 계산값(자리 지킴 시간)을 같이 저장해 둔다: DB만 보고도 알 수 있게 */
     @Modifying(flushAutomatically = true)
-    @Query("update Relation r set r.totalStudySeconds = r.totalStudySeconds + :study,"
-            + " r.totalPresentSeconds = r.totalPresentSeconds + :present, r.level = :level, r.lastMetAt = :now"
-            + " where r.id = :id")
-    void addStudy(long id, int study, int present, int level, Instant now);
-
-    @Modifying(flushAutomatically = true)
-    @Query("update Relation r set r.streakDays = :days, r.lastStudyDate = :date where r.id = :id")
-    void updateStreak(long id, int days, LocalDate date);
+    @Query("update Relation r set r.totalPresentSeconds = r.totalPresentSeconds + :present, r.level = :level,"
+            + " r.lastMetAt = :now where r.id = :id")
+    void addPresent(long id, int present, int level, Instant now);
 
     /** 친밀도 누적 (2026-11-23). 단계는 계산값을 같이 저장 */
     @Modifying(flushAutomatically = true)
     @Query("update Relation r set r.creditedSeconds = r.creditedSeconds + :credited,"
             + " r.totalConnectedSeconds = r.totalConnectedSeconds + :connected, r.stage = :stage where r.id = :id")
     void addIntimacy(long id, int credited, int connected, int stage);
+
+    /** 실험실 테스트 계정 탭: 최근에 연결을 시작한 관계 (meet가 last_met_at을 갱신) */
+    List<Relation> findTop20ByOrderByLastMetAtDesc();
+
+    /** 실험실 테스트 계정: 친밀도 단계를 바로 맞춘다 (누적 인정 = 그 단계 시작값, 내리기도 됨) */
+    @Modifying(flushAutomatically = true)
+    @Query("update Relation r set r.creditedSeconds = :credited, r.stage = :stage where r.id = :id")
+    void setIntimacy(long id, int credited, int stage);
 
     @Query(
             value = "SELECT credited_seconds FROM relation_daily WHERE relation_id = :relationId AND day = :day",

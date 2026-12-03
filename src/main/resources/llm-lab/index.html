@@ -219,15 +219,19 @@ textarea.big{min-height:52vh;font-family:ui-monospace,"D2Coding",Consolas,monosp
   <button data-tab="chat">💬 대화 테스트</button>
   <button data-tab="character">🎭 캐릭터</button>
   <button data-tab="settings">⚙️ 운영 설정</button>
+  <button data-tab="voice">🔊 음성</button>
   <button data-tab="prompts">📝 공통 프롬프트</button>
   <button data-tab="usage">💰 비용 · 상태</button>
+  <button data-tab="tester">🧪 테스트 계정</button>
 </nav>
 <main>
   <section class="tab full" id="tab-chat"></section>
   <section class="tab" id="tab-character" hidden></section>
   <section class="tab" id="tab-settings" hidden></section>
+  <section class="tab" id="tab-voice" hidden></section>
   <section class="tab" id="tab-prompts" hidden></section>
   <section class="tab" id="tab-usage" hidden></section>
+  <section class="tab" id="tab-tester" hidden></section>
 </main>
 <div id="drawer" class="drawer" hidden></div>
 <dialog id="modal"></dialog>
@@ -309,7 +313,8 @@ function toast(msg, kind = 'err', detail = null) {
   setTimeout(() => box.remove(), kind === 'err' ? 15000 : 3500);
 }
 const ERR_KO = {NETWORK: '서버에 연결하지 못했어요', INVALID_SETTING: '값이 맞지 않아요', SETTINGS_READ_ONLY: '이 서버에서는 운영 설정을 바꿀 수 없어요',
-  CHARACTER_ID_MISMATCH: '캐릭터가 맞지 않아요', CHARACTER_NOT_FOUND: '캐릭터를 찾지 못했어요', CONTENT_NOT_FOUND: '이 캐릭터는 아직 설정이 없어요', INVALID_REQUEST: '요청 값이 비었어요'};
+  CHARACTER_ID_MISMATCH: '캐릭터가 맞지 않아요', CHARACTER_NOT_FOUND: '캐릭터를 찾지 못했어요', CONTENT_NOT_FOUND: '이 캐릭터는 아직 설정이 없어요', INVALID_REQUEST: '요청 값이 비었어요',
+  EPISODE_LOCKED: '에피소드가 다 열린 뒤에 고를 수 있어요. 5단계로 맞춘 뒤 고를 수 있어요', EPISODE_NOT_FOUND: '그 에피소드가 없어요', MATE_NOT_FOUND: '메이트를 찾지 못했어요'};
 async function api(method, path, body, {quiet = false} = {}) {
   const headers = {};
   if (TOKEN) headers['X-Lab-Token'] = TOKEN;
@@ -381,8 +386,7 @@ async function login(e) {
 function logout() { TOKEN = ''; ADMIN = ''; remember(); location.reload(); }
 
 /* ---------- 이름표 (코드 값 → 한국어) ---------- */
-const TRIGGERS = {GREETING: '연결 인사', AWAY: '자리 비움', RETURN: '돌아옴', IDLE: '말 걸기',
-  DROWSY: '졸음', YAWN: '하품', WAVE: '손 흔들기', HEAD_TURN: '고개 돌림'};
+const TRIGGERS = {GREETING: '연결 인사', AWAY: '자리 비움', RETURN: '돌아옴', IDLE: '말 걸기'};
 const AWAY_LEVELS = {1: '막 떠남', 2: '1분째', 3: '5분째'}; // 명세 19 intensity 1~3 = 미리 쓴 대사 AWAY · AWAY_2 · AWAY_3
 const SITUATIONS = {
   GREETING: ['연결 인사', '연결을 시작하면 (명세 19). AI 반응의 말투 예시, AI가 마감을 넘기면 이 대사'],
@@ -391,63 +395,41 @@ const SITUATIONS = {
   AWAY_3: ['자리 비움 · 5분째', '5분째 안 돌아올 때 (AWAY 강도 3). 없으면 “바로” 대사'],
   RETURN: ['돌아옴', '자리로 돌아오면'],
   IDLE: ['말 걸기', '한동안 말이 없으면 캐릭터가 먼저 거는 말'],
-  DROWSY: ['졸음', '졸음 동작이 잡히면. AI 없이 이 대사를 그대로 (운영 설정에서 AI로 바꾸지 않았다면)'],
-  YAWN: ['하품', '하품 동작. AI 없이 이 대사를 그대로'],
-  WAVE: ['손 흔들기', '손 흔들기 동작. AI 없이 이 대사를 그대로'],
-  HEAD_TURN: ['고개 돌림', '고개를 돌리면. AI 없이 이 대사를 그대로'],
   REPLY_FALLBACK: ['답장 대체 대사', '채팅 답장(명세 20)을 AI가 마감 안에 못 만들면 대신 나가는 말'],
-  CLOSING: ['완료 대사', '연결을 끊을 때(명세 22) AI가 못 만들면 나가는 마무리 한마디'],
-  TODAY: ['오늘 근황 (요일)', '캐릭터의 오늘 근황. 월요일부터 한 줄씩, 그날 첫 대화와 연결 인사에 넣어요'],
+  CLOSING: ['완료 대사', '연결을 끊을 때(명세 22) 나가는 마무리 한마디. 지금 친밀도 단계 묶음에서 돌려 써요'],
 };
 const SIGNALS = {NEUTRAL: '보통', AFFECTION: '애정 표현', COMPLIMENT: '칭찬', THANKS: '고마움', CONFIDE: '고민 털어놓기', SHARE: '근황 공유', CURIOUS: '캐릭터에게 관심', LOW_EFFORT: '단답', COMPLAINT: '불평', TEASE: '놀림', RUDE: '무례', HATE_OR_SEXUAL: '혐오 · 성적'};
-const PURPOSES = {CHAT: '채팅 답장', REACTION: '상태 반응', DECIDE: '결정 (표정 · 기억 · 말 종류 고르기)', MEMORY: '기억 한 줄', SUMMARY: '세션 카드', CLOSING: '완료 대사', EVAL_JUDGE: '평가 심사'};
+const PURPOSES = {CHAT: '채팅 답장', REACTION: '상태 반응', DECIDE: '결정 (기억 · 말 종류 · 배경 고르기)', MEMORY: '기억 한 줄', SUMMARY: '흐름 카드', CLOSING: '완료 대사', EVAL_JUDGE: '평가 심사'};
 const SOURCES = {APP: '서비스', LAB: '실험실', EVAL: '평가'};
 const PROMPTS = {
   'mate.system': ['메이트 답장 틀', '메이트(에피소드가 있는 캐릭터)의 채팅 답장(명세 20 · 28) 고정 블록. 정체성 · 지금 장면 · 장면 말투 · 꼭 지킬 것 · 답 형식(표정 · 지문 · 말)을 끼워요.'],
   'scene.reaction': ['메이트 상태 반응 틀', '메이트의 상태 반응(명세 19) 고정 블록. 정체성 · 지금 장면 · 꼭 지킬 것 · 답 형식을 끼우고, 그 상황의 예시 대사는 반응 카드에 들어가요.'],
-  'chat.system': ['공통 답장 틀 (SIMPLE)', '답장 방식이 SIMPLE이거나, 캐릭터 설정이 아직 없는 캐릭터의 채팅 답장 시스템 프롬프트.'],
-  'chat.context': ['공통 답장 상황 (SIMPLE)', 'SIMPLE 답장의 상황 부분: 시각 · 닉네임 · 관계 단계 · 지난 세션 · 일정. 매번 바뀌어 캐시되지 않아요.'],
-  'reaction.system': ['공통 상태 반응 틀', '캐릭터 설정이 없는 캐릭터의 상태 반응을 AI로 만들 때 쓰는 틀.'],
   'fixed.lines': ['상황 설명 · 공통 대사 (yml)', '반응 카드의 “방금 일어난 일” 설명, 그리고 캐릭터 설정이 없는 캐릭터가 쓰는 미리 쓴 대사 · 대체 대사.'],
-  'summary.system': ['세션 카드 만들기', '연결을 끊을 때(명세 22) 이번 대화를 “지난 세션 흐름” 카드 한 장으로 요약하는 프롬프트.'],
-  'closing.system': ['완료 대사', '연결을 끊을 때(명세 22) 캐릭터가 하는 마무리 한마디를 AI로 만드는 프롬프트.'],
+  'summary.system': ['흐름 카드 만들기', '연결을 끊을 때(명세 22) 이번 대화를 “지난 연결 흐름” 카드 한 장으로 요약하는 프롬프트.'],
   'eval.judge': ['평가 심사관', '실험실 평가에서 AI가 답을 채점할 때만 써요. 서비스와 무관해요.'],
 };
 
 /* ---------- 운영 설정 사전: 칸 이름 → 한국어 이름 · 설명 · 단위 · 입력 종류 ---------- */
-// kind: int · num · ratio · dur(ISO 시간, unit 초/분) · bool · enum · triggers · csv · scores · stages · routes · map · thinking · prices · json(모르는 칸)
+// kind: int · num · ratio · dur(ISO 시간, unit 초/분) · bool · enum · triggers · csv · stages · routes · map · thinking · prices · json(모르는 칸)
 const SET = {
   relation: {
-    _groups: ['호감도 · 레벨'],
+    _groups: ['호감도'],
     chatDailyGainCap: {g: 0, name: '대화로 하루에 오르는 호감도 최대', kind: 'int', unit: '점', min: 0, desc: '대화(명세 20)로 하루에 올라갈 수 있는 호감도 상한. 내려가는 쪽은 상한이 없어요.'},
-    awayMinSeconds: {g: 0, name: '자리 비움 감점 기준', kind: 'int', unit: '초', min: 0, desc: '자리 비움(명세 18)이 이보다 길어야 감점해요.'},
-    awayPenalty: {g: 0, name: '자리 비움 한 번 감점', kind: 'int', unit: '점', max: 0, desc: '0 이하로 넣어요. 예: -1'},
-    awayDailyCap: {g: 0, name: '자리 비움으로 하루에 깎이는 최대', kind: 'int', unit: '점', min: 0, desc: '자리 비움 감점은 하루에 이만큼까지만 쌓여요.'},
-    streakPoints: {g: 0, name: '연속 출석 보너스', kind: 'int', unit: '점', min: 0, desc: '연속 출석 2일째부터, 그날 처음 연결하면(명세 16) 한 번 더해요.'},
-    levelSeconds: {g: 0, name: '레벨 1 오르는 데 필요한 함께한 시간', kind: 'int', unit: '분', factor: 60, min: 1, desc: '자리를 지킨 시간 기준. 레벨 상한은 없어요.'},
-    stages: {g: 0, name: '관계 단계 (호감도 구간)', kind: 'stages', desc: '호감도가 “부터” 값 이상이면 그 단계예요. 첫 단계는 0부터, 오름차순, 100 이하. 단계에 따라 캐릭터 탭의 관계 단계별 사이 · 말투 예시 · 미리 쓴 대사가 바뀌어요.'},
+    levelSeconds: {g: 0, name: '옛 레벨 계산 시간', kind: 'int', unit: '분', factor: 60, min: 1, desc: '응답의 옛 level 칸만 이 값으로 계산해요. 화면 · 에피소드와는 무관해요 (에피소드는 친밀도 단계).'},
+    stages: {g: 0, name: '호감도 구간 이름', kind: 'stages', desc: '호감도가 “부터” 값 이상이면 그 구간이에요 (응답의 stage · stageName). 첫 구간은 0부터, 오름차순, 100 이하. 메이트 말투 · 에피소드 · 미리 쓴 대사는 이게 아니라 친밀도 단계(1~5)로 정해져요.'},
   },
   dialogue: {
-    _groups: ['답장', '상태 반응 · 연결 끊기', '말 종류 · 호감도 점수', '기억', '시간 · 제한'],
-    chatPipeline: {g: 0, name: '답장 방식', kind: 'enum', options: [['SCENE', '캐릭터 설정 사용 (SCENE, 기본)'], ['SIMPLE', '공통 프롬프트 (SIMPLE)']], desc: '채팅 답장(명세 20 · 28)을 만드는 방식. SCENE = 캐릭터 탭 설정 + 상황 카드, SIMPLE = 공통 프롬프트 chat.system · chat.context.'},
-    replyMinSentences: {g: 0, name: '답 길이', item: '답 길이 (최소 문장 수)', kind: 'int', unit: '문장', min: 1, max: 10, pair: 'replyMaxSentences', desc: '채팅 답장(명세 20 · 28)이 몇 문장 안팎일지. 상황 카드 “지금:” 줄에 “N~M문장 안팎으로”로 들어가요.'},
-    replyMaxSentences: {g: 0, name: '답 길이 (최대 문장 수)', kind: 'int', unit: '문장', min: 1, max: 10, desc: '채팅 답장이 최대 몇 문장 안팎일지.'},
-    historyLines: {g: 0, name: '답장에 넣는 대화 수', kind: 'int', unit: '줄', min: 1, desc: 'J-05: 이번 세션 최근 대화 몇 줄을 답장 AI에 넘길지. 길수록 지시를 덜 따라요.'},
-    emotions: {g: 0, name: '감정 후보 (설정 없는 캐릭터용)', kind: 'csv', desc: '캐릭터 설정이 없는 캐릭터나 SIMPLE 답장 · 공통 상태 반응이 고르는 감정 이름. 메이트(채린 · 서도현)는 캐릭터 탭의 표정 목록을 써요. 쉼표로 구분.'},
+    _groups: ['답장', '상태 반응 · 연결 끊기', '결정 모델', '기억', '시간 · 제한'],
+    historyLines: {g: 0, name: '답장에 넣는 대화 수', kind: 'int', unit: '줄', min: 1, desc: 'J-05: 이번 연결 최근 대화 몇 줄을 답장 AI에 넘길지. 길수록 지시를 덜 따라요.'},
     reactionLlmTriggers: {g: 1, name: 'AI가 만드는 상태 반응', kind: 'triggers', desc: '고른 상황은 AI가 대사 · 표정을 만들고(명세 19), 나머지는 캐릭터 탭의 미리 쓴 대사를 그대로 써요. AI가 마감을 넘기면 미리 쓴 대사로.'},
-    reactionContextLines: {g: 1, name: '상태 반응에 넣는 최근 대화 수', kind: 'int', unit: '줄', min: 0, desc: '상태 반응 AI가 이번 세션 최근 대화 몇 줄을 같이 볼지.'},
-    signalMinConfidence: {g: 2, name: '결정 모델 최소 확신도', kind: 'ratio', desc: '결정 모델이 사용자 말의 종류(칭찬 · 무례 …)를 골라요. 확신도가 이보다 낮거나 실패 · 늦으면 “보통”(0점).'},
-    severeMinConfidence: {g: 2, name: '심한 말 최소 확신도', kind: 'ratio', desc: '결정 모델이 혐오 · 성적이라고 골라도 확신도가 이보다 낮으면 “무례”로 (지금 호감도의 % 감점이라 오탐이 비싸요).'},
-    chatScores: {g: 2, name: '기본 대화 점수표', kind: 'scores', desc: '말 종류별 점수 (명세 20). 캐릭터 탭에 대화 점수표를 넣은 캐릭터는 그 표를 써서 여기 값이 안 먹어요. 메이트는 옛 호감도 점수를 매기지 않아요.'},
-    chatRepeatWindow: {g: 2, name: '칭찬 연타 막기 · 살펴볼 턴 수', kind: 'int', unit: '턴', min: 1, desc: '최근 이 턴 수 안에 같은 종류가 아래 횟수만큼 이미 있으면, 오르는 점수는 0.'},
-    chatRepeatLimit: {g: 2, name: '칭찬 연타 막기 · 같은 종류 허용 횟수', kind: 'int', unit: '번', min: 0, desc: '예: 2면 세 번째부터 0점 (오르는 쪽만).'},
+    reactionContextLines: {g: 1, name: '상태 반응에 넣는 최근 대화 수', kind: 'int', unit: '줄', min: 0, desc: '상태 반응 AI가 이번 연결 최근 대화 몇 줄을 같이 볼지.'},
+    signalMinConfidence: {g: 2, name: '결정 모델 최소 확신도', kind: 'ratio', desc: '기억 정리에서 결정 모델이 고치기 · 지우기를 골라도 확신도가 이보다 낮으면 따르지 않아요. 호감도 점수는 코드의 표(ADR 0058)로 매겨요.'},
     memoryEnabled: {g: 3, name: '새 기억 만들기', kind: 'bool', desc: '끄면 캐릭터가 아는 사실을 새로 만들지 않아요 (턴마다 결정 1번 + 한 줄 쓰기 0~1번 비용이 빠짐).'},
     memoryAsync: {g: 3, name: '기억 정리를 답장 뒤에 따로', kind: 'bool', desc: '끄면 요청 안에서 바로 정리해서 답이 늦어져요. 보통 켜 둬요.'},
     memoryMax: {g: 3, name: '캐릭터가 아는 사실 최대 개수', kind: 'int', unit: '개', min: 1, desc: '넘치면 결정 모델이 가장 덜 중요한 하나를 버려요.'},
-    recapMax: {g: 3, name: '지난 세션 흐름 카드 최대 장수', kind: 'int', unit: '장', min: 1, desc: '답장 상황 카드에 다 들어가요. 넘치면 오래된 카드부터 지워요.'},
-    factPickWait: {g: 3, name: '아는 사실 고르기 대기', kind: 'dur', unit: '초', desc: 'J-05: 답장 전에 결정 모델이 기억 하나를 고르는 걸 기다리는 한도. 늦으면 기억 없이 답해요. AI 답 마감보다 짧게.'},
-    signalContextLines: {g: 3, name: '결정 모델에 보여 줄 앞 대화 수', kind: 'int', unit: '줄', min: 0, desc: 'J-05: 말 종류 고르기 · 기억 정리에 같이 보여 줄 앞 대화 수.'},
-    llmBudget: {g: 4, name: 'AI 답 마감 시간', kind: 'dur', unit: '초', desc: '명세 19 · 20 · 22: 이 안에 AI가 못 만들면 미리 쓴 대사(대체 대사)가 나가요. 재전송 대기보다 짧고, 아는 사실 고르기 대기보다 길어야 해요.'},
+    recapMax: {g: 3, name: '지난 연결 흐름 카드 최대 장수', kind: 'int', unit: '장', min: 1, desc: '답장 상황 카드에 다 들어가요. 넘치면 오래된 카드부터 지워요.'},
+    signalContextLines: {g: 3, name: '결정 모델에 보여 줄 앞 대화 수', kind: 'int', unit: '줄', min: 0, desc: 'J-05: 기억 정리에 같이 보여 줄 앞 대화 수.'},
+    llmBudget: {g: 4, name: 'AI 답 마감 시간', kind: 'dur', unit: '초', desc: '명세 19 · 20 · 22: 이 안에 AI가 못 만들면 미리 쓴 대사(대체 대사)가 나가요. 재전송 대기보다 짧아야 해요.'},
     inFlightWait: {g: 4, name: '같은 요청 재전송 대기', kind: 'dur', unit: '초', desc: '명세 20: 같은 requestId가 처리 중이면 이만큼 기다려요. AI 답 마감보다 길게.'},
     inFlightPoll: {g: 4, name: '재전송 대기 확인 간격', kind: 'dur', unit: '초', desc: '기다리는 동안 답장이 저장됐는지 보는 간격.'},
     messageLimit: {g: 4, name: '메시지 속도 제한 · 개수', kind: 'int', unit: '개', min: 1, desc: '명세 20: 한 사용자가 아래 시간 안에 보낼 수 있는 메시지 수. 넘으면 429 (재전송은 안 셈).'},
@@ -455,8 +437,6 @@ const SET = {
   },
   llm: {
     _groups: ['공급자', '용도별 모델', '모델 표', '가격'],
-    provider: {g: 0, name: '기본 AI 공급자', kind: 'provider', desc: '모든 용도의 기본 공급자. 용도별 표에서 공급자를 따로 정한 용도(예: 결정 → jev)만 예외예요. 키가 없는 공급자는 서버가 받지 않아요.'},
-    fallbackProvider: {g: 0, name: '실패하면 다시 보낼 공급자', kind: 'provider', blank: '없음', desc: '기본 공급자가 실패하면 같은 요청을 이 공급자로 한 번 더 보내요.'},
     maxRetries: {g: 0, name: '같은 공급자 재시도', kind: 'int', unit: '번', min: 0, max: 3, desc: '429 · 5xx · 연결 오류일 때만 같은 공급자로 다시 보내요.'},
     retryBackoff: {g: 0, name: '재시도 전 기다리는 시간', kind: 'dur', unit: '초', max: 2, desc: '0~2초.'},
     routes: {g: 1, name: '용도별 모델 등급 · 출력 한도', kind: 'routes', desc: '용도마다 모델 등급(아래 모델 표의 이름)과 출력 토큰 한도. 공급자를 비우면 기본 공급자. 출력 한도는 상한일 뿐 쓴 만큼만 내요 (Claude 5.5는 숨은 생각 토큰도 여기서 빠져요).'},
@@ -472,16 +452,29 @@ const SET = {
 const settingInfo = (section, path) => SET[section]?.[path] || {name: path, kind: 'json', desc: '아직 이 화면에 설명이 없는 칸이에요.', unknown: true};
 const settingValue = (section, path) => SETTINGS?.find(s => s.section === section)?.fields.find(f => f.path === path)?.value;
 const budgetMs = () => (isoToSec(settingValue('dialogue', 'llmBudget')) ?? 7) * 1000;
-function stageList() {
-  const st = settingValue('relation', 'stages');
-  return Array.isArray(st) && st.length ? st : [{min: 0, name: '1단계'}, {min: 30, name: '2단계'}, {min: 70, name: '3단계'}, {min: 90, name: '4단계'}];
+// 친밀도 단계 1~5 (에피소드 해금 · 미리 쓴 대사 묶음 기준). 이름은 메이트의 단계 이름, 없으면 'N단계'
+const STAGES = [1, 2, 3, 4, 5];
+function stageLabel(n, characterId) {
+  const name = META.characters.find(c => String(c.id) === String(characterId))?.stageNames?.[n - 1];
+  return name ? `${n}단계 · ${name}` : n + '단계';
 }
-function stageLabel(n) {
-  const st = stageList(), s = st[n - 1];
-  if (!s) return n + '단계';
-  return `${n}단계 · ${s.name} (호감도 ${s.min}~${st[n] ? st[n].min - 1 : 100})`;
+const stageOptions = characterId => STAGES.map(n => [String(n), stageLabel(n, characterId)]);
+// 에피소드 목록 (캐릭터 설정의 episodes: code · title · unlockStage). 설정이 없는 캐릭터면 빈 목록
+const EPISODES = new Map();
+function episodesOf(characterId) {
+  if (!EPISODES.has(characterId)) EPISODES.set(characterId, api('GET', `/characters/${characterId}/content`, undefined, {quiet: true}).then(c => c.episodes || []).catch(() => []));
+  return EPISODES.get(characterId);
 }
-const stageOptions = () => stageList().map((_, i) => [String(i + 1), stageLabel(i + 1)]);
+const unlockOf = e => e.unlockStage ?? 1;
+// 고르는 칸: '' = 단계 기본 (서비스처럼 그 친밀도 단계로 열린 것 중 마지막)
+function episodeOptions(eps, stage) {
+  const open = eps.filter(e => unlockOf(e) <= stage), def = open[open.length - 1] || eps[0];
+  return [['', `단계 기본 · ${def.code} ${def.title || ''}`],
+    ...eps.map(e => [e.code, `${e.code} · ${e.title || ''} (${unlockOf(e)}단계부터${unlockOf(e) > stage ? ', 이 단계엔 잠김' : ''})`])];
+}
+// 실험 대화방의 지금 호감도 = 시작 값 + 턴마다 바뀐 만큼 (서버 LabService.affinity와 같음)
+const roomAffinity = s => Math.min(100, Math.max(0, (s.config.affinity ?? 50) + sum(s.turns, t => t.affinity)));
+const signed = n => (n > 0 ? '+' : '') + n;
 async function loadSettings() { SETTINGS = await api('GET', '/settings', undefined, {quiet: true}); return SETTINGS; }
 
 /* ---------- 줄 편집기: 표 모양 입력 (추가 · 삭제) ---------- */
@@ -518,39 +511,6 @@ function rowsEditor(cols, rows, {add = '+ 줄 추가', fixed = false, blank = ()
     !fixed && h('button', {type: 'button', class: 'ghost add', onclick: () => { addRow(blank(), true); body.dispatchEvent(new Event('input', {bubbles: true})); }}, add));
   return {el, get: () => [...body.children].map(l => l._get())};
 }
-// 대화 점수표 (운영 설정 chatScores · 캐릭터 scores 같은 모양: 종류 → {points, lossPercent, oncePerSession, repeatPoints})
-function scoresEditor(map) {
-  const m = map || {};
-  const rows = Object.keys(SIGNALS).concat(Object.keys(m).filter(k => !SIGNALS[k])).map(k => ({sig: k, ...(m[k] || {}), _had: k in m}));
-  const ed = rowsEditor([
-    {k: 'sig', label: '말 종류', type: 'label', text: k => `${SIGNALS[k] || k}`, w: '150px'},
-    {k: 'points', label: '점수 (감점이면 최소 감점)', type: 'num', ph: '0', w: '1fr'},
-    {k: 'lossPercent', label: '지금 값의 % 깎기', type: 'num', ph: '0', w: '1fr'},
-    {k: 'oncePerSession', label: '세션에 한 번만', type: 'check', w: '100px'},
-    {k: 'repeatPoints', label: '같은 세션에 또 나오면', type: 'num', ph: '같은 점수', w: '1fr'},
-  ], rows, {fixed: true});
-  const err = h('div', {class: 'errtxt', hidden: true}); // 틀린 칸은 표 바로 밑에
-  const fail = msg => { err.textContent = msg; err.hidden = false; throw new Error(msg); };
-  const isInt = n => n == null || Number.isInteger(n);
-  return {el: h('div', null, ed.el, err), get() {
-    err.hidden = true;
-    const out = {};
-    for (const r of ed.get()) {
-      const name = SIGNALS[r.sig] || r.sig;
-      const empty = r.points == null && !r.lossPercent && !r.oncePerSession && r.repeatPoints == null;
-      if (empty && !r._had) continue;
-      if (r.points == null) {
-        if (empty) continue; // 원래 있던 줄을 다 비우면 뺀다 (= 0점)
-        fail(`${name}: 점수를 넣어 주세요`);
-      }
-      if (!isInt(r.points) || !isInt(r.repeatPoints)) fail(`${name}: 점수는 정수로 넣어 주세요`);
-      if (!isInt(r.lossPercent) || (r.lossPercent ?? 0) < 0 || r.lossPercent > 100) fail(`${name}: % 깎기는 0~100 정수로 넣어 주세요`);
-      out[r.sig] = {points: r.points, lossPercent: r.lossPercent ?? 0, oncePerSession: !!r.oncePerSession, repeatPoints: r.repeatPoints};
-    }
-    return out;
-  }};
-}
-
 /* ---------- 1. 대화 테스트 ---------- */
 function chatTab() {
   let rooms = [], current = null, sending = false, saveTimer = null, savePromise = null;
@@ -601,7 +561,7 @@ function chatTab() {
     const c = current.config;
     head.replaceChildren(
       h('div', {class: 'grow'}, h('b', null, current.title),
-        muted(`${charName(current.characterId)} · ${stageLabel(c.relationLevel || 1)}${c.episode ? ' · ' + c.episode : ''}`)),
+        muted(`${charName(current.characterId)} · 친밀도 ${stageLabel(c.relationLevel || 1, current.characterId)}${c.episode ? ' · ' + c.episode : ''} · 호감도 ${roomAffinity(current)}점`)),
       h('button', {class: 'ghost small', onclick: rename}, '이름 바꾸기'),
       h('button', {class: 'ghost small', onclick: reset}, '대화 비우기'),
       h('button', {class: 'ghost small danger', onclick: remove}, '삭제'),
@@ -618,7 +578,7 @@ function chatTab() {
       x.emotion && h('span', {class: 'expr', title: '고른 표정'}, x.emotion),
       x.latencyMs != null && h('span', null, fmtSec(x.latencyMs)),
       x.costUsd != null && h('span', {title: fmtUsd(x.costUsd)}, fmtKrw(x.costUsd)),
-      x.affinity != null && h('span', {title: '서비스였다면 이 말의 호감도 점수'}, '호감도 ' + (x.affinity > 0 ? '+' : '') + x.affinity),
+      x.affinity != null && h('span', {title: '이 말로 바뀐 호감도 · 말 종류 (하루 상한 등 계정 규칙은 실제 연결에서만)'}, `호감도 ${signed(x.affinity)}${x.trace?.signal ? ' · ' + (SIGNALS[x.trace.signal] || x.trace.signal) : ''}`),
       x.overBudget && h('span', {class: 'chip warn', title: '서비스였다면 마감을 넘겨 미리 쓴 대체 대사가 나갔어요'}, `마감 ${budgetMs() / 1000}초 넘음 → 서비스는 대체 대사`),
       x.rating && h('span', {title: '내가 준 점수'}, '★' + x.rating),
       h('span', {class: 'muted'}, '· 눌러서 자세히'));
@@ -635,7 +595,7 @@ function chatTab() {
   // 대사 위 지문 (서비스 응답의 narration과 같은 값): 답의 '지문:' 칸
   const narration = t => (t.trace?.aside || '').match(/^지문:\s*(.*)$/m)?.[1] || null;
   function extraBubble(x) {
-    const r = x.result, o = r.output || {}, text = o.content ?? o.summary ?? o.closingLine;
+    const r = x.result, o = r.output || {}, text = o.content ?? o.summary;
     const open = () => drawer({...r, emotion: o.emotion, reply: text}, {kind: x.kind, label: x.label});
     return [h('div', {class: 'msg ' + (x.kind === 'reaction' ? 'bot' : 'sys')},
       h('div', {class: 'who'}, `(${x.label})`),
@@ -656,7 +616,7 @@ function chatTab() {
     try {
       const t = await api('POST', `/sessions/${s.id}/turns`, {text});
       s.turns.push(t);
-      if (current === s) renderMsgs();
+      if (current === s) { renderMsgs(); renderHead(); }
       loadRooms().catch(() => {});
     } catch (e) {
       pending.forEach(p => p.remove());
@@ -668,7 +628,7 @@ function chatTab() {
     }
   }
   const typing = () => h('div', {class: 'msg bot'}, h('div', {class: 'bubble typing', title: '생각 중'}, h('span'), h('span'), h('span')));
-  // 상태 반응 · 세션 카드 · 완료 대사: playground로 한 번. 결과는 이 화면에만 (다음 답장의 대화 기록에는 안 들어감)
+  // 상태 반응 · 흐름 카드: playground로 한 번. 결과는 이 화면에만 (다음 답장의 대화 기록에는 안 들어감)
   async function play(kind, label, extra) {
     if (!current || sending) return;
     sending = true;
@@ -693,9 +653,7 @@ function chatTab() {
       ? [1, 2, 3].map(n => h('button', {title: `자리 비움 강도 ${n}`, onclick: () => react(t, n)}, `자리 비움 · ${AWAY_LEVELS[n]}`))
       : [h('button', {title: llm.includes(t) ? '서비스에서도 AI가 만드는 반응' : '서비스에서는 AI 대신 미리 쓴 대사가 나가요. 여기서는 AI로 만들어 봐요', onclick: () => react(t)}, TRIGGERS[t] || t)]);
     const menu = h('details', {class: 'menu'}, h('summary', null, '더보기 ▾'), h('div', {class: 'pop'},
-      h('button', {onclick: () => { menu.open = false; play('summary', '세션 카드 미리보기', {previousSummary: (current.config.facts || []).join('\n') || null}); }}, '세션 카드 미리보기'),
-      h('button', {onclick: () => { menu.open = false; play('closing', '완료 대사 미리보기 · 직접 끝냄', {endType: 'NORMAL'}); }}, '완료 대사 미리보기 · 직접 끝냄'),
-      h('button', {onclick: () => { menu.open = false; play('closing', '완료 대사 미리보기 · 자동 종료', {endType: 'AUTO_CLOSED'}); }}, '완료 대사 미리보기 · 자동 종료')));
+      h('button', {onclick: () => { menu.open = false; play('summary', '흐름 카드 미리보기', {previousSummary: (current.config.facts || []).join('\n') || null}); }}, '흐름 카드 미리보기')));
     quick.replaceChildren(h('span', {class: 'lab'}, '상황 반응:'), ...btns, menu);
   }
   // 상황 패널: 실험 조건(LabConfig). 바꾸면 이 방에 저장하고 다음 말부터 들어간다
@@ -707,16 +665,15 @@ function chatTab() {
     const area = (k, ph, isList) => h('textarea', {rows: 3, placeholder: ph, value: isList ? (c[k] || []).join('\n') : c[k] ?? '',
       onchange: e => { const v = isList ? lines(e.target.value) : e.target.value.trim(); set(k, isList ? (v.length ? v : null) : v || null); }});
     const num = (k, attrs) => h('input', {type: 'number', value: c[k] ?? '', placeholder: '기본', ...attrs, onchange: e => set(k, e.target.value === '' ? null : Number(e.target.value))});
-    // 에피소드(장면): 에피소드가 있는 캐릭터만. 목록은 캐릭터 설정에서 받아 채운다
+    // 에피소드(장면): 에피소드가 있는 캐릭터만. 단계를 바꾸면 '단계 기본'이 가리키는 장면도 바뀐다
     const episode = h('div');
-    api('GET', `/characters/${current.characterId}/content`, undefined, {quiet: true}).then(content => {
-      if (content.episodes?.length) episode.replaceChildren(field('에피소드', sel([['', '첫 에피소드'], ...content.episodes.map(e => [e.code, `${e.code} · ${e.title}`])], c.episode ?? '',
-        {onchange: e => set('episode', e.target.value || null)}), '지금 장면. 서비스에서는 연결할 때 고른 에피소드'));
-    }).catch(() => {});
+    const paintEpisode = () => episodesOf(current.characterId).then(eps => {
+      if (eps.length) episode.replaceChildren(field('에피소드', sel(episodeOptions(eps, c.relationLevel || 1), c.episode ?? '',
+        {onchange: e => set('episode', e.target.value || null)}), '이 방의 장면. 서비스는 연결할 때 친밀도 단계로 정하고(다 열린 뒤엔 사용자가 고름), 끊을 때까지 그대로'));
+    });
+    paintEpisode();
     const pins = h('div');
     const adv = h('details', {class: 'adv', ontoggle: () => { if (adv.open) busy(null, () => fillPins(pins, c, status)); }}, h('summary', null, '고급 (모델 · 프롬프트 버전)'),
-      field('답장 방식', sel(META.pipelines.map(p => [p, p === 'SCENE' ? 'SCENE · 캐릭터 설정 사용' : p === 'SIMPLE' ? 'SIMPLE · 공통 프롬프트' : p]), current.pipeline,
-        {onchange: e => { current.pipeline = e.target.value; scheduleSave(status, true); }})),
       field('공급자', sel([['', `기본 (${META.defaultProvider})`], ...META.providers.filter(p => p.name !== 'jev').map(p => [p.name, p.ready ? p.name : p.name + ' (키 없음)'])], c.provider ?? '',
         {onchange: e => set('provider', e.target.value || null)})),
       field('모델', txt('model', {placeholder: '기본 (용도별 등급의 모델)'}), '비우면 운영 설정의 모델 표대로'),
@@ -727,11 +684,14 @@ function chatTab() {
       muted('여기 값은 이 실험 방에만 쓰여요. 실제 사용자 데이터 · 서비스 설정은 바뀌지 않아요.'), h('div', {style: 'height:10px'}),
       field('캐릭터', h('div', null, charName(current.characterId)), '방마다 고정. 다른 캐릭터는 새 방에서'),
       field('닉네임', txt('nickname', {placeholder: '테스터'})),
-      field('관계 단계', sel(stageOptions(), String(c.relationLevel || 1), {onchange: e => set('relationLevel', Number(e.target.value))}), '서비스에서는 호감도 구간으로 정해져요 (운영 설정 “관계 단계”)'),
+      field('친밀도 단계', sel(stageOptions(current.characterId), String(c.relationLevel || 1), {onchange: e => { set('relationLevel', Number(e.target.value)); paintEpisode(); }}),
+        '서비스에서는 함께한 시간으로 올라요. 에피소드 해금 · 미리 쓴 대사 묶음이 이 단계로 정해져요'),
       episode,
-      field('지난 세션 흐름', area('summary', '11/05 55분, 주말 여행 얘기하다 일찍 끝냄'), '지난 연결의 세션 카드 (최근 것이 아래, 서비스는 최근 2장)'),
+      field('시작 호감도', h('input', {type: 'number', min: 0, max: 100, value: c.affinity ?? 50,
+        onchange: e => set('affinity', e.target.value === '' ? null : Math.min(100, Math.max(0, Math.round(Number(e.target.value)))))}),
+        `지금 ${roomAffinity(current)}점 = 시작 값 + 턴마다 바뀐 만큼. 대화를 비우면 시작 값으로. 하루 상한 등 계정 규칙은 실제 연결에서만`),
+      field('지난 연결 흐름', area('summary', '11/05 55분, 주말 여행 얘기하다 일찍 끝냄'), '지난 연결의 흐름 카드 (최근 것이 아래, 서비스는 최근 2장)'),
       field('캐릭터가 아는 사실', area('facts', '주말마다 등산을 감', true), '한 줄에 하나. 답장 전에 결정 모델이 이번 말에 맞는 하나만 골라 넣어요'),
-      field('사용자 일정', area('memories', '약속: 친구 생일 (2026-12-05)', true), '한 줄에 하나. 이 세션 첫 대화에만 들어가요'),
       adv, status);
   }
   async function fillPins(box, c, status) {
@@ -744,33 +704,50 @@ function chatTab() {
           {onchange: e => { const p = {...(c.pinnedPrompts || {})}; if (e.target.value) p[k.key] = Number(e.target.value); else delete p[k.key]; c.pinnedPrompts = Object.keys(p).length ? p : null; scheduleSave(status); }}));
     }));
   }
-  function scheduleSave(status, withPipeline) {
+  function scheduleSave(status) {
     status.textContent = '저장 중…';
     clearTimeout(saveTimer);
     const s = current;
     saveTimer = setTimeout(() => {
       saveTimer = null;
-      savePromise = api('PATCH', '/sessions/' + s.id, {config: s.config, pipeline: withPipeline ? s.pipeline : null})
+      savePromise = api('PATCH', '/sessions/' + s.id, {config: s.config})
         .then(() => { status.textContent = '저장했어요 · 다음 말부터 들어가요'; })
         .catch(() => { status.textContent = '저장 못 함'; })
         .finally(() => { savePromise = null; });
     }, 400);
   }
   async function flushSave() {
-    if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; await api('PATCH', '/sessions/' + current.id, {config: current.config, pipeline: current.pipeline}).catch(() => {}); }
+    if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; await api('PATCH', '/sessions/' + current.id, {config: current.config}).catch(() => {}); }
     if (savePromise) await savePromise;
   }
   async function newRoom() {
-    const title = h('input', {placeholder: '예: 시험 전날 불안', style: 'width:100%'});
+    const title = h('input', {placeholder: '예: 친구랑 싸운 날', style: 'width:100%'});
+    const was = current?.config || {};
     const ch = charSel(current?.characterId ?? META.characters[0]?.id);
+    const stage = h('div'), episode = h('div');
+    const aff = h('input', {type: 'number', min: 0, max: 100, value: was.affinity ?? 50});
+    let stageSel = null, epSel = null;
+    // 메이트를 바꾸면 단계 이름 · 에피소드 목록도 그 메이트 것으로
+    const paint = async () => {
+      const n = stageSel ? Number(stageSel.value) : was.relationLevel || 1, keep = epSel ? epSel.value : was.episode ?? '';
+      stageSel = sel(stageOptions(ch.value), String(n), {onchange: paint});
+      stage.replaceChildren(field('친밀도 단계', stageSel, '에피소드 해금 · 미리 쓴 대사 묶음 기준'));
+      const eps = await episodesOf(ch.value);
+      epSel = eps.length ? sel(episodeOptions(eps, n), eps.some(e => e.code === keep) ? keep : '') : null;
+      episode.replaceChildren(epSel ? field('에피소드', epSel, '비우면 그 단계로 열린 것 중 마지막 (서비스와 같음)') : muted('이 캐릭터는 에피소드가 없어요.'));
+    };
+    ch.onchange = paint;
+    paint();
     const copy = h('input', {type: 'checkbox', checked: !!current});
-    const ok = await modal('새 실험 대화방', [field('방 이름', title, '비우면 캐릭터 · 시각으로'), field('캐릭터', ch),
-      current && h('label', {class: 'chk'}, copy, '지금 방의 상황 그대로 가져오기')], {ok: '만들기'});
+    const ok = await modal('새 실험 대화방', [field('방 이름', title, '비우면 캐릭터 · 시각으로'), field('캐릭터', ch), stage, episode,
+      field('시작 호감도', aff, '0~100. 기본 50 (서비스의 첫 만남 값)'),
+      current && h('label', {class: 'chk'}, copy, '지금 방의 닉네임 · 아는 사실 · 고급 설정도 가져오기')], {ok: '만들기'});
     if (!ok) return;
     await busy(null, async () => {
       const name = title.value.trim() || `${charName(ch.value)} · ${fmtTime(new Date())}`;
-      const s = await api('POST', '/sessions', {title: name, characterId: Number(ch.value), pipeline: copy.checked && current ? current.pipeline : null,
-        config: copy.checked && current ? current.config : {}});
+      const a = aff.value === '' ? null : Math.min(100, Math.max(0, Math.round(Number(aff.value))));
+      const config = {...(copy.checked && current ? current.config : {}), relationLevel: Number(stageSel.value), episode: epSel?.value || null, affinity: a};
+      const s = await api('POST', '/sessions', {title: name, characterId: Number(ch.value), config});
       await open(s.id);
     });
   }
@@ -780,7 +757,7 @@ function chatTab() {
     await busy(null, async () => { await api('PATCH', '/sessions/' + current.id, {title: title.value.trim() || null}); await open(current.id); });
   }
   async function reset() {
-    if (!await modal('대화 비우기', muted(`“${current.title}”의 대화 ${current.turns.length}턴을 지워요. 상황 설정은 그대로예요. 실험 기록이라 서비스와는 무관해요.`), {ok: '비우기', danger: true})) return;
+    if (!await modal('대화 비우기', muted(`“${current.title}”의 대화 ${current.turns.length}턴을 지워요. 상황 설정은 그대로고 호감도는 시작 값(${current.config.affinity ?? 50}점)으로 돌아가요. 실험 기록이라 서비스와는 무관해요.`), {ok: '비우기', danger: true})) return;
     await busy(null, async () => { await api('POST', `/sessions/${current.id}/reset`); extras.delete(current.id); await open(current.id); });
   }
   async function remove() {
@@ -790,7 +767,7 @@ function chatTab() {
   // 말풍선을 누르면: 이 답장은 어떻게 만들어졌나 (트레이스 · 호출 원문)
   function drawer(x, {kind, label}) {
     const d = $('#drawer'), us = x.usages || [], trace = x.trace || {};
-    const mainKinds = {chat: 'CHAT', reaction: 'REACTION', summary: 'SUMMARY', closing: 'CLOSING'};
+    const mainKinds = {chat: 'CHAT', reaction: 'REACTION', summary: 'SUMMARY'};
     const main = us.find(u => u.purpose === mainKinds[kind]) || us.find(u => u.purpose !== 'DECIDE') || us[0];
     const others = us.filter(u => u !== main);
     const tok = k => sum(us, u => u[k]);
@@ -811,10 +788,11 @@ function chatTab() {
         sec('고른 것', h('div', {class: 'kv'},
           h('div', null, '고른 표정'), h('div', null, x.emotion || '—'),
           kind === 'chat' && [h('div', null, '고른 기억'), h('div', null, trace.fact || '없음 (메이트는 기억을 상황 카드에 키워드로 넣어요. 아래 상황 카드 참고)'),
-            h('div', null, '말 종류'), h('div', null, trace.signal ? `${SIGNALS[trace.signal] || trace.signal}${trace.signalConfidence != null ? ` (확신 ${Number(trace.signalConfidence).toFixed(2)})` : ' (결정 실패 · 늦음 → 0점)'}` : '—'),
-            h('div', null, '호감도 점수'), h('div', null, x.affinity == null ? '—' : (x.affinity > 0 ? '+' : '') + x.affinity + ' (서비스였다면, 하루 상한 전)'),
+            h('div', null, '말 종류'), h('div', null, trace.signal ? SIGNALS[trace.signal] || trace.signal : '—'),
+            h('div', null, '호감도 변화'), h('div', null, x.affinity == null ? '—' : signed(x.affinity) + ' (하루 상한 등 계정 규칙은 실제 연결에서만)'),
             h('div', null, '걸린 로어북 카드'), h('div', null, lore.length ? lore.join('\n') : '없음 (이번 말에 원작 키워드가 없음)'),
-            h('div', null, '관계 단계'), h('div', null, trace.stage ? stageLabel(trace.stage) : '—'),
+            h('div', null, '친밀도 단계'), h('div', null, trace.stage ? stageLabel(trace.stage, current?.characterId) : '—'),
+            h('div', null, '에피소드'), h('div', null, trace.episode || '—'),
             h('div', null, '답장 방식'), h('div', null, trace.pipeline || '—')],
           promptsUsed && [h('div', null, '프롬프트'), h('div', null, promptsUsed)])),
         sec('시간 · 토큰 · 비용', h('div', {class: 'kv'},
@@ -868,9 +846,9 @@ function loreFromScene(scene) {
 
 /* ---------- 2. 캐릭터 ---------- */
 const CHAR_FIELDS = [
-  ['speaker', '말하는 이름'], ['safety', '안전 기준'], ['bible', '성격 · 말투'], ['rules', '꼭 지킬 것'], ['stageTones', '관계 단계별 사이'],
-  ['samples', '말투 예시'], ['studyStyle', '지금 말하는 법'], ['expressions', '표정 목록'],
-  ['expressionGuide', '표정 고르는 기준'], ['lines', '미리 쓴 대사'], ['lore', '원작 키워드 카드'], ['scores', '대화 점수표'], ['habits', '피할 말버릇'],
+  ['speaker', '말하는 이름'], ['safety', '안전 기준'], ['bible', '성격 · 말투'], ['rules', '꼭 지킬 것'],
+  ['expressions', '표정 목록'],
+  ['expressionGuide', '표정 고르는 기준'], ['lines', '미리 쓴 대사'], ['lore', '원작 키워드 카드'],
 ];
 const sortedJson = xs => (xs || []).map(x => canon(x)).sort();
 function characterTab() {
@@ -899,23 +877,16 @@ function characterTab() {
     const safety = sel(safetyOpts.some(o => o[0] === c.safety) ? safetyOpts : [...safetyOpts, [c.safety ?? '', c.safety || '(없음)']], c.safety ?? '');
     const bible = h('textarea', {rows: 14, value: c.bible ?? ''});
     const rules = h('textarea', {rows: 10, value: c.rules ?? ''});
-    const study = h('textarea', {rows: 3, value: c.studyStyle ?? ''});
-    const old = !c.episodes?.length; // 에피소드가 없는 옛 구조 캐릭터만 “지금:” 줄을 쓴다
-    const nStages = Math.max(stageList().length, ...Object.keys(c.stageTones || {}).map(Number));
-    const tones = Array.from({length: nStages}, (_, i) => [i + 1, h('textarea', {rows: 3, value: c.stageTones?.[i + 1] ?? c.stageTones?.[String(i + 1)] ?? ''})]);
-    const samples = Array.from({length: nStages}, (_, i) => [i + 1, rowsEditor([
-      {k: 'user', label: '사용자 말', ph: '오늘 뭐 했어?'}, {k: 'reply', label: `${c.speaker || '캐릭터'} 답 ({name} = 닉네임)`, type: 'area', w: '2fr'}],
-    (c.samples || []).filter(s => s.minStage === i + 1), {add: '+ 예시 추가'})]);
     const exprRows = [...(c.expressions || []), ...Object.keys(c.expressionGuide || {}).filter(k => !(c.expressions || []).includes(k))]
       .map(name => ({name, guide: c.expressionGuide?.[name] ?? ''}));
-    const exprs = rowsEditor([{k: 'name', label: '표정 이름', w: '160px'}, {k: 'guide', label: '언제 고르나 (결정 모델이 보는 설명)', type: 'area'}], exprRows, {add: '+ 표정 추가'});
+    const exprs = rowsEditor([{k: 'name', label: '표정 이름', w: '160px'}, {k: 'guide', label: '언제 고르나 (답 형식에 들어가는 설명)', type: 'area'}], exprRows, {add: '+ 표정 추가'});
     const exprOpts = () => [['', '(없음)'], ...exprs.get().map(r => r.name).filter(Boolean)];
     const bySit = groupBy(c.lines || [], l => l.situation);
     const sits = [...Object.keys(SITUATIONS), ...[...bySit.keys()].filter(k => !SITUATIONS[k])];
     const lineEds = sits.map(s => {
       const rows = (bySit.get(s) || []).slice().sort((a, b) => a.minStage - b.minStage || a.sort - b.sort).map(l => ({...l, minStage: String(l.minStage), expression: l.expression ?? ''}));
       const ed = rowsEditor([
-        {k: 'minStage', label: '단계부터', type: 'select', options: stageOptions().map(([v, t]) => [v, t.split(' (')[0]]), w: '150px'},
+        {k: 'minStage', label: '친밀도 단계부터', type: 'select', options: stageOptions(c.characterId), w: '150px'},
         {k: 'text', label: '대사 ({name} = 닉네임)', type: 'area', w: '3fr'},
         {k: 'expression', label: '표정', type: 'select', options: exprOpts, w: '120px'}], rows, {add: '+ 대사 추가', blank: () => ({situation: s, minStage: '1', expression: ''})});
       const [name, desc] = SITUATIONS[s] || [s, '이 화면이 모르는 상황 이름이에요'];
@@ -923,37 +894,24 @@ function characterTab() {
     });
     const lore = rowsEditor([{k: 'title', label: '제목', w: '140px'}, {k: 'keys', label: '키워드 (쉼표로)', type: 'list', w: '1fr'}, {k: 'text', label: '내용 (캐릭터 입장에서)', type: 'area', w: '2fr', rows: 3}],
       c.lore || [], {add: '+ 카드 추가'});
-    const scores = scoresEditor(c.scores);
-    const habits = rowsEditor([{k: 'word', label: '말'}, {k: 'rule', label: '규칙', type: 'select', options: [['NO_OPENING', '첫마디로 쓰지 않기'], ['ONCE_PER_SESSION', '세션에 한 번만']]}],
-      Object.entries(c.habits || {}).map(([word, rule]) => ({word, rule})), {add: '+ 말버릇 추가', blank: () => ({rule: 'NO_OPENING'})});
-    const toc = [['c-basic', '기본'], ['c-persona', '성격 · 규칙'], ['c-stage', '관계 단계'], old && ['c-style', '지금 말하는 법'], ['c-expr', '표정'], ['c-lines', '미리 쓴 대사'], ['c-lore', '원작 카드'], ['c-score', '점수 · 말버릇']].filter(Boolean);
+    const toc = [['c-basic', '기본'], ['c-persona', '성격 · 규칙'], ['c-expr', '표정'], ['c-lines', '미리 쓴 대사'], ['c-lore', '원작 카드']].filter(Boolean);
     const el = h('div', null,
       h('div', {class: 'toc'}, toc.map(([id, t]) => h('a', {href: '#' + id, onclick: e => { e.preventDefault(); document.getElementById(id)?.scrollIntoView({behavior: 'smooth'}); }}, t))),
       card('c-basic', '기본',
-        cf('말하는 이름', '프롬프트와 말투 예시에서 캐릭터를 부르는 이름.', ['채팅', '반응'], speaker),
+        cf('말하는 이름', '프롬프트에서 캐릭터를 부르는 이름.', ['채팅', '반응'], speaker),
         cf('안전 기준', 'MINOR = 미성년 기준: 연애 · 성적 대화는 하지 않아요.', ['채팅', '반응'], safety),
         cf('버전', '', [], h('div', null, h('b', null, `지금 v${c.version} · git 파일 ${src?.fileVersion != null ? 'v' + src.fileVersion : '없음'} · ${edited()}`),
           muted(`git 파일(characters/${c.code}/profile.yml)의 version이 더 높으면 서버를 시작할 때 파일 값으로 바꿔요. 단 여기서 한 번이라도 저장했으면 바꾸지 않고 위에 “파일에 새 버전”을 띄워요: 파일 값을 쓰려면 [파일 값으로 바꾸기]를 누르세요. 여기서 고친 것을 git에도 남기려면 파일에 옮기고 version을 올려 주세요.`)))),
       card('c-persona', '성격 · 규칙',
         cf('성격 · 말투', '누구인지, 지금 상황, 성격, 말하는 법. 관계가 발전해도 바뀌지 않는 정체성이에요.', ['채팅 고정 블록', '반응 고정 블록'], bible),
         cf('꼭 지킬 것', '어떤 상황에서도 지킬 규칙.', ['채팅 고정 블록', '반응 고정 블록'], rules)),
-      card('c-stage', '관계 단계',
-        cf('관계 단계별 사이', '그 단계에서 사용자와의 거리감 · 호칭 · 챙김 수위. 지금 단계 것 한 줄만 들어가요. 단계 이름 · 호감도 구간은 운영 설정에서.', ['채팅 고정 블록', '반응 카드'],
-          h('div', null, tones.map(([n, ta]) => h('div', {class: 'f'}, h('span', {class: 'lbl'}, stageLabel(n)), ta)))),
-        cf('말투 예시', '사용자 말 → 캐릭터 답 한 쌍씩. 지금 단계 이하 중 가장 높은 단계 묶음만 들어가요. 흔한 말(안녕 · 고마워)은 빼야 그대로 베끼지 않아요.', ['채팅 고정 블록'],
-          h('div', null, samples.map(([n, ed]) => h('div', {class: 'f'}, h('span', {class: 'lbl'}, stageLabel(n)), ed.el))))),
-      old && card('c-style', '지금 말하는 법',
-        cf('지금 말하는 법', '상황 카드 맨 끝 “지금:” 줄. 에피소드가 있는 캐릭터는 에피소드가 대신해요.', ['채팅 상황 카드'], study)),
       card('c-expr', '표정',
-        cf('표정 목록 · 표정 고르는 기준', '대사를 다 만든 뒤 결정 모델이 이 중 하나를 골라요 (명세 19 · 20의 emotion 값). 이름은 프론트 Live2D 표정과 맞아야 해요. 설명이 없으면 이름만 보여 줘요.', ['결정 모델 보기'], exprs.el)),
+        cf('표정 목록 · 표정 고르는 기준', '답의 표정 줄이 이 중 하나를 골라요. 없거나 목록 밖이면 표정을 안 바꿔요 (명세 19 · 20의 emotion 값). 설명은 답 형식에 같이 들어가요. 이름은 프론트 Live2D 표정과 맞아야 해요. 설명이 없으면 이름만 보여 줘요.', ['결정 모델 보기'], exprs.el)),
       card('c-lines', '미리 쓴 대사',
-        muted('상태 변화(연결 인사 · 자리 비움 · 돌아옴 · 말 걸기)는 AI 반응의 말투 예시로 그 단계 두 줄이 들어가고, AI가 마감을 넘기면 이 대사가 나가요. 동작(졸음 · 하품 · 손 흔들기 · 고개 돌림)은 이 대사를 그대로 써요. 지금 단계 이하 중 가장 높은 단계 묶음에서 순서대로 돌려 써요.'),
+        muted('상태 변화(연결 인사 · 자리 비움 · 돌아옴 · 말 걸기)는 AI 반응의 말투 예시로 그 단계 두 줄이 들어가고, AI가 마감을 넘기면 이 대사가 나가요. 지금 단계 이하 중 가장 높은 단계 묶음에서 순서대로 돌려 써요.'),
         lineEds.map(x => x[2])),
       card('c-lore', '원작 키워드 카드',
-        cf('원작 키워드 카드 (로어북)', '사용자 말에 키워드가 하나라도 있으면(띄어쓰기 무시) 그 카드 내용을 넣어요. 한 말에 위에서부터 최대 2장. 평범한 말에 걸리지 않게 키워드는 좁게.', ['채팅 상황 카드'], lore.el)),
-      card('c-score', '점수 · 말버릇',
-        cf('대화 점수표', '사용자 말의 종류마다 호감도 점수 (명세 20). 비운 종류는 0점이고, 표를 다 비우면 운영 설정의 기본 점수표를 써요. “% 깎기”가 있으면 지금 호감도의 그 %를 깎되 “점수”만큼은 꼭 깎아요.', ['호감도'], scores.el),
-        cf('피할 말버릇', '첫마디로 쓰지 않기 = 그 말로 시작하면 떼어 내요. 세션에 한 번만 = 이미 쓴 세션에서는 피하라고 알려요.', ['채팅 상황 카드', '반응 카드'], habits.el)));
+        cf('원작 키워드 카드 (로어북)', '사용자 말에 키워드가 하나라도 있으면(띄어쓰기 무시) 그 카드 내용을 넣어요. 한 말에 위에서부터 최대 2장. 평범한 말에 걸리지 않게 키워드는 좁게.', ['채팅 상황 카드'], lore.el)));
     const get = () => {
       const exprList = exprs.get().filter(r => r.name);
       const lines = lineEds.flatMap(([s, ed]) => {
@@ -962,12 +920,8 @@ function characterTab() {
         return rows.map(r => ({situation: s, minStage: Number(r.minStage) || 1, sort: r.sort ?? next++, text: r.text, expression: r.expression || null}));
       });
       return {...c, speaker: speaker.value.trim(), safety: safety.value || null, bible: bible.value, rules: rules.value,
-        stageTones: Object.fromEntries(tones.map(([n, ta]) => [String(n), ta.value]).filter(([, v]) => v.trim())),
-        samples: samples.flatMap(([n, ed]) => ed.get().filter(r => r.user && r.reply).map(r => ({minStage: n, user: r.user, reply: r.reply}))),
-        studyStyle: study.value,
         expressions: exprList.map(r => r.name), expressionGuide: Object.fromEntries(exprList.filter(r => r.guide).map(r => [r.name, r.guide])),
-        lines, lore: lore.get().filter(r => r.title || r.text).map(r => ({title: r.title, keys: r.keys, text: r.text})),
-        scores: scores.get(), habits: Object.fromEntries(habits.get().filter(r => r.word).map(r => [r.word, r.rule]))};
+        lines, lore: lore.get().filter(r => r.title || r.text).map(r => ({title: r.title, keys: r.keys, text: r.text}))};
     };
     return {el, get};
   }
@@ -983,8 +937,7 @@ function characterTab() {
         continue;
       }
       const x = a[k], y = b[k];
-      const eq = k === 'samples' ? canon(sortedJson(x)) === canon(sortedJson(y)) : same(x, y);
-      if (eq) continue;
+      if (same(x, y)) continue;
       const count = v => Array.isArray(v) ? v.length : v && typeof v === 'object' ? Object.keys(v).length : null;
       out.push(count(x) != null && count(x) !== count(y) ? `${name}: ${count(x)}개 → ${count(y)}개` : `${name} 바뀜`);
     }
@@ -1037,7 +990,7 @@ function characterTab() {
   return {
     el: h('div', null,
       h('div', {class: 'card'}, h('div', {class: 'section-head'}, h('h2', {class: 'grow', style: 'margin:0'}, '캐릭터 설정'), scope(true)),
-        muted('캐릭터의 성격 · 말투 · 대사 · 점수표. 저장하면 다음 대화부터 서비스 답장 · 상태 반응에 바로 쓰여요. 각 칸 옆의 회색 표는 프롬프트의 어디에 들어가는지예요.'),
+        muted('캐릭터의 성격 · 말투 · 대사. 저장하면 다음 대화부터 서비스 답장 · 상태 반응에 바로 쓰여요. 각 칸 옆의 회색 표는 프롬프트의 어디에 들어가는지예요.'),
         h('div', {class: 'row', style: 'margin-top:10px'}, field('캐릭터', ch))),
       fileNote, stale, box,
       h('div', {class: 'card savebar', style: 'margin:0;border-radius:12px'}, saveBtn, h('span', {class: 'hint grow'}, '저장 전에 바뀐 곳을 보여 줘요'), reseedBtn)),
@@ -1047,7 +1000,7 @@ function characterTab() {
 
 /* ---------- 3. 운영 설정 (ADR 0026) ---------- */
 // yml 값 위에 바꾼 칸만 DB에 저장한다. 저장하면 다음 요청부터 서비스에 들어간다 (이 서버는 바로, 서버가 여럿이면 30초 안)
-const SECTIONS = [['relation', '호감도 · 레벨'], ['dialogue', '대화'], ['llm', 'AI 모델']];
+const SECTIONS = [['relation', '호감도'], ['dialogue', '대화'], ['llm', 'AI 모델']];
 const overridesOf = sec => Object.fromEntries(sec.fields.filter(f => f.overridden).map(f => [f.path, f.value]));
 function fmtSetting(info, v) {
   if (v == null || v === '') return '(비움)';
@@ -1124,8 +1077,7 @@ function settingEditor(section, f, info) {
   const holder = h('div');
   let ed;
   const make = x => {
-    if (info.kind === 'scores') ed = scoresEditor(x);
-    else if (info.kind === 'stages') {
+    if (info.kind === 'stages') {
       const r = rowsEditor([{k: 'min', label: '호감도 부터', type: 'num', w: '120px'}, {k: 'name', label: '단계 이름'}], x || [], {add: '+ 단계 추가'});
       ed = {el: r.el, get: () => r.get().map(s => { if (s.min == null) throw new Error('“호감도 부터”가 빈 줄이 있어요'); return {min: s.min, name: s.name}; })};
     } else if (info.kind === 'routes') {
@@ -1176,7 +1128,7 @@ function settingsTab() {
   const intro = () => h('div', {class: 'card'},
     h('div', {class: 'section-head'}, h('h2', {class: 'grow', style: 'margin:0'}, '운영 설정'), scope(true)),
     muted('배포 없이 서비스 동작을 바꿔요. 저장하면 다음 요청부터 실제 서비스(대화 · 호감도)에 들어가요 (이 서버는 바로, 서버가 여럿이면 30초 안). 바꾼 칸만 DB에 남고 나머지는 기본값(application.yml)이에요.'),
-    muted('말투 · 대사 · 점수표는 🎭 캐릭터 탭, 프롬프트 틀은 📝 공통 프롬프트 탭에서 바꿔요.'),
+    muted('말투 · 대사는 🎭 캐릭터 탭, 프롬프트 틀은 📝 공통 프롬프트 탭에서 바꿔요.'),
     readOnly && h('div', {class: 'notice', style: 'margin-top:10px'}, '이 서버는 공용 개발 DB에 인증 없이 붙어 있어서 운영 설정을 저장할 수 없어요 (SETTINGS_READ_ONLY). 보기만 돼요.'));
   function sectionCard(s) {
     const dict = SET[s.section] || {_groups: []};
@@ -1420,6 +1372,167 @@ function promptsTab() {
 }
 
 /* ---------- 5. 비용 · 상태 ---------- */
+/* ---------- 음성 (ADR 0045): 공급자 · 모델 · 목소리 · 태그 · 음성 설정을 바꿔 들어 본다. 서비스 값은 안 바뀜 ---------- */
+const VOICE_MODELS = ['eleven_v4_turbo', 'eleven_v4', 'eleven_v3_conversational', 'eleven_v3', 'eleven_flash_v2_5', 'eleven_multilingual_v2', 'gpt-4o-mini-tts', 'tts-1', 'tts-1-hd'];
+const VOICE_LINES = ['왔어? 오늘 좀 늦었네.', '진짜? 그거 완전 대박인데.', '…그런 말 하면 나 좀 부끄럽잖아.', '착각하지 마. 그냥 추워 보여서 그런 거야.',
+  '괜찮아? 목소리가 좀 처져 있는데.', '뭐래. 말도 안 되는 소리 하지 마.', '아, 졸려… 너는 안 졸려?', '그래서, 그 다음엔 어떻게 됐는데?'];
+const USD_PER_1K_CHARS = 0.04; // ElevenLabs turbo · v3 conversational 대략 (v3 · v4는 두 배). 바뀌면 공식 가격표로
+function voiceTab() {
+  let info = null, mate = null, spent = 0;
+  const num = (v, min, max, step) => h('input', {type: 'number', min, max, step, value: v, style: 'width:90px'});
+  const range = (v, min, max, step) => {
+    const r = h('input', {type: 'range', min, max, step, value: v}), out = h('span', {class: 'small'}, String(v));
+    r.oninput = () => { out.textContent = r.value; };
+    return {el: h('span', {class: 'row'}, r, out), get value() { return Number(r.value); }, set(v) { r.value = v; out.textContent = String(v); }};
+  };
+  const provider = sel([['elevenlabs', 'ElevenLabs'], ['openai', 'OpenAI'], ['fake', '가짜 (무음)']], 'elevenlabs');
+  const mateSel = charSel(META.characters[0]?.id);
+  const model = h('input', {placeholder: '비우면 운영 설정 기본값', style: 'width:240px'});
+  model.setAttribute('list', 'voiceModels'); // input.list는 읽기 전용이라 h()의 속성 대입이 오류를 낸다 (탭 전체가 안 만들어졌음)
+  const voice = h('input', {placeholder: '목소리 ID (ElevenLabs) · 이름 (OpenAI coral)', style: 'width:280px'});
+  const speed = range(1, 0.7, 1.2, 0.05), stability = range(0.5, 0, 1, 0.05), similarity = range(0.75, 0, 1, 0.05), style = range(0, 0, 1, 0.05);
+  const boost = h('input', {type: 'checkbox', checked: true}), lang = h('input', {placeholder: '예: ko (비우면 안 보냄)', style: 'width:140px'});
+  const instructions = h('textarea', {rows: 2, placeholder: 'OpenAI gpt-4o-mini-tts만: 말투 지시'});
+  const clean = h('input', {type: 'checkbox', checked: true});
+  const status = h('div', {class: 'row'});
+  const tagChips = h('div', {class: 'row'});
+  const total = h('span', {class: 'small muted'});
+  const addCost = sent => { spent += (sent || '').length; total.textContent = `이 화면에서 보낸 글자 ${fmtInt(spent)}자 · 대략 ${fmtUsd(spent / 1000 * USD_PER_1K_CHARS)} (${fmtKrw(spent / 1000 * USD_PER_1K_CHARS)})`; };
+
+  const settingsBody = () => ({
+    provider: provider.value, model: model.value.trim() || null, voice: voice.value.trim() || null, speed: speed.value,
+    stability: stability.value, similarityBoost: similarity.value, style: style.value, speakerBoost: boost.checked,
+    languageCode: lang.value.trim(), instructions: instructions.value.trim() || null,
+    characterId: mateSel.value ? Number(mateSel.value) : null, clean: clean.checked});
+  async function say(extra) {
+    const r = await api('POST', '/voice/speak', {...settingsBody(), ...extra});
+    if (r.sent) addCost(r.sent);
+    return r;
+  }
+  const player = r => r.audio ? h('audio', {controls: true, src: 'data:audio/mpeg;base64,' + r.audio, preload: 'auto'}) : h('span', {class: 'chip off', title: r.error || ''}, '실패');
+  const resultView = r => h('div', {class: 'card'},
+    h('div', {class: 'row'}, player(r), h('span', {class: 'small muted'}, `${r.provider} · ${r.model || '—'} · ${fmtSec(r.millis)} · ${fmtInt(r.bytes)}바이트`)),
+    r.sent && field('보낸 글', h('code', null, r.sent)),
+    r.tags && muted('태그: ' + r.tags + (r.sent && !r.sent.startsWith(r.tags) ? ' (이 모델은 태그를 안 붙임)' : '')),
+    r.error && h('pre', {class: 'small'}, r.error));
+
+  async function loadInfo() {
+    info = await api('GET', '/voice');
+    status.replaceChildren(
+      h('span', {class: 'chip'}, '기본 음성 공급자 ' + info.provider),
+      h('span', {class: 'chip ' + (info.elevenlabsKey ? 'ok' : 'off')}, 'ElevenLabs 키 ' + (info.elevenlabsKey ? '있음' : '없음')),
+      h('span', {class: 'chip ' + (info.openaiKey ? 'ok' : 'off')}, 'OpenAI 키 ' + (info.openaiKey ? '있음' : '없음')),
+      muted(`운영 기본값: ElevenLabs ${info.elevenlabsModel} · 목소리 ${info.elevenlabsVoice || '(없음)'} · stability ${info.stability} · similarity ${info.similarityBoost} · style ${info.style}`));
+    stability.set(info.stability); similarity.set(info.similarityBoost); style.set(info.style);
+    boost.checked = info.speakerBoost; lang.value = info.languageCode || '';
+  }
+  async function loadMate() {
+    if (!mateSel.value) { mate = null; tagChips.replaceChildren(); return; }
+    mate = await api('GET', '/voice/characters/' + mateSel.value);
+    const chip = t => h('button', {class: 'ghost small', title: `${t.tag} · ${t.when || ''}`, onclick: () => {
+      voiceLine.value = [voiceLine.value.trim(), t.name].filter(Boolean).join(', ');
+    }}, t.name);
+    tagChips.replaceChildren(h('span', {class: 'chip'}, `서비스에서 이 메이트: ${mate.provider} · ${mate.ttsModel || '기본 모델'} · ${mate.ttsVoice || '기본 목소리'}`), h('span', {class: 'small muted'}, '말투:'), ...mate.delivery.map(chip), h('span', {class: 'small muted'}, '소리:'), ...mate.sounds.map(chip));
+    paintSet();
+  }
+  const useMateRow = h('button', {class: 'ghost small', onclick: () => {
+    if (!mate) return;
+    provider.value = mate.provider; model.value = mate.ttsModel || ''; voice.value = mate.ttsVoice || ''; instructions.value = mate.ttsInstructions || '';
+    toast(mate.ttsVoice ? '메이트 목소리 행 값을 넣었어요' : '이 메이트는 목소리 행이 비어 있어요 (운영 기본값으로 읽음)', 'ok');
+  }}, '메이트 목소리 행 값 쓰기');
+  mateSel.onchange = () => busy(null, loadMate);
+
+  // 한 번 듣기
+  const text = h('textarea', {rows: 3, value: VOICE_LINES[0]});
+  const raw = h('textarea', {rows: 4, placeholder: '대화 테스트 탭의 메이트 답 원문을 그대로 ({"voice": …, "sound": …, "lines": [{"expression": …, "line": …}]}). 있으면 위 글 대신 이 답의 말 · 말투 · 소리로 읽어요'});
+  const voiceLine = h('input', {placeholder: "'목소리:' 줄 이름 (예: 속삭임, 피식). 아래 버튼으로 넣기", style: 'width:320px'});
+  const rawTags = h('input', {placeholder: '태그를 그대로 (예: [whispers]) — 있으면 이름보다 먼저', style: 'width:300px'});
+  const once = h('div');
+  const sayBtn = h('button', {class: 'primary', onclick: () => busy(sayBtn, async () => {
+    once.prepend(resultView(await say({text: text.value, raw: raw.value.trim() || null, voiceLine: voiceLine.value.trim() || null, tags: rawTags.value.trim() || null})));
+  })}, '듣기');
+
+  // 간이 테스트 셋: 한 줄 × 태그 전부, 또는 줄 전부 × 지금 태그
+  const setLines = h('textarea', {rows: 8, value: VOICE_LINES.join('\n')});
+  const setLine = h('select');
+  const setBox = h('div');
+  const ratings = new Map(); // 태그 이름 → ✓ · △ · ✗ (이 화면에만)
+  let stop = false;
+  function paintSet() {
+    const ls = lines(setLines.value);
+    setLine.replaceChildren(...ls.map((l, i) => h('option', {value: i}, l)));
+  }
+  setLines.oninput = paintSet;
+  const rate = name => {
+    const s = sel([['', '평가'], ['✓', '✓ 효과 있음'], ['△', '△ 애매'], ['✗', '✗ 효과 없음']], ratings.get(name) || '');
+    s.onchange = () => ratings.set(name, s.value);
+    return s;
+  };
+  async function runAllTags(btn) {
+    if (!mate) return toast('메이트를 골라 주세요');
+    const line = lines(setLines.value)[Number(setLine.value) || 0];
+    const cases = [{name: '(태그 없음)', tag: '', when: '비교 기준'}, ...mate.delivery.map(t => ({...t, kind: '말투'})), ...mate.sounds.map(t => ({...t, kind: '소리'}))];
+    const chars = line.length * cases.length;
+    if (!await modal('태그 전부 듣기', `"${line}"을 ${cases.length}번 읽어요. 대략 ${fmtInt(chars)}자 · ${fmtUsd(chars / 1000 * USD_PER_1K_CHARS)}`, {ok: '만들기'})) return;
+    stop = false;
+    const rows = h('tbody');
+    setBox.replaceChildren(h('div', {class: 'scroll'}, h('table', {class: 'tbl'},
+      h('thead', null, h('tr', null, ['구분', '이름', '태그', '언제', '소리', '평가'].map(x => h('th', null, x)))), rows)));
+    for (const c of cases) {
+      if (stop) break;
+      const r = await say({text: line, tags: c.tag || null, voiceLine: null, raw: null});
+      rows.append(h('tr', null, h('td', null, c.kind || '—'), h('td', null, c.name), h('td', null, h('code', null, c.tag || '—')), h('td', {class: 'small'}, c.when || ''),
+        h('td', null, player(r), r.error && h('div', {class: 'small muted'}, r.error.slice(0, 120))), h('td', null, c.tag ? rate(c.name) : '')));
+    }
+  }
+  async function runAllLines() {
+    const ls = lines(setLines.value);
+    stop = false;
+    const rows = h('tbody');
+    setBox.replaceChildren(h('div', {class: 'scroll'}, h('table', {class: 'tbl'}, h('thead', null, h('tr', null, ['글', '태그', '소리'].map(x => h('th', null, x)))), rows)));
+    for (const l of ls) {
+      if (stop) break;
+      const r = await say({text: l, voiceLine: voiceLine.value.trim() || null, tags: rawTags.value.trim() || null, raw: null});
+      rows.append(h('tr', null, h('td', null, l), h('td', null, h('code', null, r.tags || '—')), h('td', null, player(r), r.error && h('div', {class: 'small muted'}, r.error.slice(0, 120)))));
+    }
+  }
+  const copyRatings = h('button', {class: 'ghost small', onclick: async () => {
+    const all = mate ? [...mate.delivery, ...mate.sounds] : [];
+    const out = all.filter(t => ratings.get(t.name)).map(t => `${ratings.get(t.name)} ${t.name} ${t.tag}`).join('\n');
+    if (!out) return toast('평가한 태그가 없어요');
+    try { await navigator.clipboard.writeText(out); toast('평가 결과를 복사했어요', 'ok'); } catch { toast('복사하지 못했어요. 아래 글을 직접 복사해 주세요', 'err', out); }
+  }}, '평가 결과 복사');
+  const tagsBtn = h('button', {class: 'primary', onclick: () => busy(tagsBtn, () => runAllTags(tagsBtn))}, '이 줄을 태그 전부로');
+  const linesBtn = h('button', {onclick: () => busy(linesBtn, runAllLines)}, '줄 전부를 지금 태그로');
+
+  const el = h('div', null,
+    h('datalist', {id: 'voiceModels'}, VOICE_MODELS.map(m => h('option', {value: m}))),
+    h('div', {class: 'card'}, h('div', {class: 'section-head'}, h('h2', {class: 'grow', style: 'margin:0'}, '음성 설정'), scope(false)),
+      status,
+      muted('여기 값은 이 화면의 시험에만 써요. 서비스에 반영하려면 환경변수(.env.local · Railway)와 메이트 목소리 관리 API로. 키는 서버의 ELEVENLABS_API_KEY · OPENAI_API_KEY를 써요'),
+      h('div', {class: 'row'}, field('공급자', provider), field('메이트', mateSel, '태그 목록 · 목소리 행'), useMateRow),
+      h('div', {class: 'row'}, field('모델', model, 'eleven_v3 · v4 계열만 태그를 읽어요'), field('목소리', voice, '비우면 운영 기본 목소리')),
+      h('div', {class: 'row'}, field('빠르기', speed.el, 'ElevenLabs 0.7~1.2 · 서비스는 느리게 0.85 · 보통 1 · 빠르게 1.2'), field('stability', stability.el, '낮을수록 감정 폭이 크고 불안정'),
+        field('similarity', similarity.el, '원래 목소리에 붙는 정도'), field('style', style.el, '말투 과장 (높으면 느려짐)')),
+      h('div', {class: 'row'}, field('speaker boost', boost), field('언어 코드', lang), field('읽기용 정리', clean, '지문 · 이모지 · ㅋㅋ 빼기 (서비스와 같음)')),
+      field('말투 지시 (OpenAI)', instructions),
+      total),
+    h('div', {class: 'card'}, h('h3', null, '한 번 듣기'),
+      field('읽을 글', text), field('메이트 답 원문 (선택)', raw),
+      h('div', {class: 'row'}, field('목소리 줄 이름', voiceLine), field('태그 그대로', rawTags)),
+      tagChips,
+      h('div', {class: 'row'}, sayBtn, h('button', {class: 'ghost small', onclick: () => { voiceLine.value = ''; rawTags.value = ''; }}, '태그 지우기')),
+      once),
+    h('div', {class: 'card'}, h('h3', null, '간이 테스트 셋'),
+      muted('① 한 줄을 골라 메이트 태그 전부(+태그 없음)로 읽고 태그마다 효과를 평가해요. ② 줄 전부를 지금 태그(목소리 줄 · 태그 칸)로 읽어 목소리 · 설정을 비교해요. 평가는 이 화면에만 남아요'),
+      field('테스트 줄 (한 줄에 하나)', setLines),
+      h('div', {class: 'row'}, field('태그 비교할 줄', setLine), tagsBtn, linesBtn, h('button', {class: 'ghost small', onclick: () => { stop = true; }}, '멈추기'), copyRatings),
+      setBox));
+  paintSet();
+  let loaded = false;
+  return {el, show: () => { if (!loaded) { loaded = true; busy(null, async () => { await loadInfo(); await loadMate(); }); } }};
+}
+
 function usageTab() {
   let days = 1, source = '';
   const box = h('div', null, muted('불러오는 중…'));
@@ -1474,6 +1587,76 @@ function usageTab() {
   };
 }
 
+/* ---------- 테스트 계정: 실제 계정의 친밀도 단계 · 호감도 · 다음 연결 에피소드 ---------- */
+function testerTab() {
+  const uid = h('input', {type: 'number', min: 1, placeholder: '예: 12'});
+  const mate = charSel(META.characters[0]?.id);
+  const stage = sel(stageOptions(mate.value), 5);
+  mate.onchange = () => { const n = stage.value; stage.replaceChildren(...stageOptions(mate.value).map(([v, t]) => h('option', {value: v}, t))); stage.value = n; };
+  const points = h('input', {type: 'number', min: 0, max: 100, placeholder: '0~100'});
+  const out = h('div');
+  const q = () => {
+    if (!uid.value) throw new Error('userId를 넣어 주세요');
+    return `userId=${encodeURIComponent(uid.value)}`;
+  };
+  const relPath = () => `/relations?${q()}&characterId=${encodeURIComponent(mate.value)}`;
+  const epPath = () => `/episodes?${q()}&mateId=${encodeURIComponent(mate.value)}`;
+  // 지금 상태 + 에피소드 목록 (api.md 50과 같은 값). 다 열렸으면 다음 연결 장면을 고른다 (51)
+  function show(v, eps) {
+    const pick = code => busy(null, async () => {
+      show(v, await api('PUT', `${epPath()}&code=${encodeURIComponent(code)}`));
+      toast(`다음 연결부터 ${code} 장면이에요`, 'ok');
+    });
+    out.replaceChildren(h('div', null,
+      h('p', {class: 'strong'}, `지금 ${charName(mate.value)}와 친밀도 ${stageLabel(v.intimacyStage, mate.value)} · 호감도 ${v.relation.points}점`),
+      eps.episodes.length ? [
+        table(['에피소드', '열리는 단계', '상태', ''], eps.episodes.map(e => [
+          `${e.code} · ${e.title || ''}`, e.unlockStage + '단계', e.unlocked ? '열림' : '잠김',
+          e.code === eps.current ? h('span', {class: 'chip ok'}, '다음 연결') :
+            h('button', {class: 'ghost small', disabled: !eps.selectable, title: eps.selectable ? '' : '5단계로 맞춘 뒤 고를 수 있어요', onclick: () => pick(e.code)}, '다음 연결에 쓰기')])),
+        muted(eps.selectable ? '다 열려서 고를 수 있어요. 진행 중인 연결의 장면은 그대로고 다음 연결부터 바뀌어요.'
+          : '5단계로 맞춘 뒤 고를 수 있어요. 지금은 열린 것 중 마지막 장면이 다음 연결에 나와요.')]
+        : muted('이 메이트는 에피소드가 없어요.')));
+  }
+  const refresh = async () => show(await api('GET', relPath()), await api('GET', epPath()));
+  const look = h('button', {class: 'ghost', onclick: () => busy(look, refresh)}, '지금 보기');
+  const setStage = h('button', {class: 'primary', onclick: () => busy(setStage, async () => {
+    await api('PUT', relPath(), {intimacyStage: Number(stage.value)});
+    await refresh();
+    toast(`${stage.value}단계로 맞췄어요. 다음 연결부터 그 단계 에피소드가 나와요`, 'ok');
+    loadRecent();
+  })}, '이 단계로 맞추기');
+  const setPoints = h('button', {class: 'primary', onclick: () => busy(setPoints, async () => {
+    if (points.value === '') throw new Error('호감도를 넣어 주세요');
+    await api('PUT', relPath(), {points: Math.round(Number(points.value))});
+    await refresh();
+    toast(`호감도를 ${Math.min(100, Math.max(0, Math.round(Number(points.value))))}점으로 맞췄어요`, 'ok');
+  })}, '이 호감도로 맞추기');
+  // 최근 연결: 운영자가 앱에서 메이트와 한 번 연결하면 여기 뜬다. '선택'을 누르면 위 칸이 채워진다
+  const recent = h('div', null, muted('불러오는 중…'));
+  async function loadRecent() {
+    const rows = await api('GET', '/relations/recent') || [];
+    recent.replaceChildren(rows.length ? table(['닉네임', 'userId', '메이트', '친밀도', '최근 연결', ''], rows.map(r => [
+      r.nickname, r.userId, charName(r.characterId), r.intimacyStage + '단계', fmtTime(r.lastMetAt),
+      h('button', {class: 'ghost small', onclick: () => { uid.value = r.userId; mate.value = String(r.characterId); mate.onchange(); stage.value = String(r.intimacyStage); busy(null, refresh); }}, '선택')]), [1])
+      : h('div', {class: 'card empty'}, '아직 연결한 사용자가 없어요.'));
+  }
+  return {el: h('div', null,
+    h('div', {class: 'card'},
+      h('div', {class: 'section-head'}, h('h2', {class: 'grow', style: 'margin:0'}, '테스트 계정'), scope(true)),
+      muted('실제 계정의 친밀도 단계 · 호감도를 바로 바꾸고, 다음 연결의 에피소드를 골라요. 에피소드는 친밀도 단계로 열리고(5단계면 전부 열려 고를 수 있음), 단계를 내리면 다시 잠겨요. 진행 중인 연결의 장면은 그대로고 다음 연결부터 바뀌어요.'),
+      h('div', {class: 'row', style: 'margin-top:10px'},
+        field('userId', uid, '아래 최근 연결에서 고르거나 직접'), field('메이트', mate)),
+      h('div', {class: 'row'}, field('친밀도 단계', stage), setStage, field('호감도', points), setPoints, look),
+      out),
+    h('div', {class: 'card'},
+      h('div', {class: 'section-head'}, h('h3', {class: 'grow', style: 'margin:0'}, '최근 연결한 사용자'),
+        h('button', {class: 'ghost small', onclick: () => busy(null, loadRecent)}, '새로고침')),
+      muted('앱에서 테스트할 계정으로 로그인해 메이트와 한 번 연결하면 맨 위에 나와요.'),
+      recent)),
+    show: () => busy(null, loadRecent)};
+}
+
 /* ---------- 머리줄 · 시작 ---------- */
 function header() {
   const m = META;
@@ -1483,7 +1666,6 @@ function header() {
     m.providers.filter(p => !p.ready).map(p => h('span', {class: 'chip off'}, `${p.name} 키 없음`)),
     m.defaultProvider === 'fake' && h('span', {class: 'chip warn'}, '가짜 AI: 형식만 확인. 실제 품질은 CAPSULE_LLM_PROVIDER=anthropic 또는 openai로'),
     h('span', {class: 'grow'}),
-    h('a', {href: '/internal/llm-lab/flow', target: '_blank', rel: 'noopener', class: 'small'}, '전체 흐름 테스트 ↗'),
     ADMIN ? [h('span', {class: 'chip ok'}, ADMIN + ' 로그인'), h('button', {class: 'ghost small', onclick: logout}, '로그아웃')]
       : m.tokenRequired || TOKEN ? h('button', {class: 'ghost small', onclick: askToken}, '토큰') : null));
 }
@@ -1504,8 +1686,14 @@ async function init() {
   header();
   if (META.tokenRequired && !TOKEN) askToken();
   await loadSettings().catch(() => {}); // 단계 이름 · 마감 시간 · AI 반응 목록. 못 읽어도 화면은 연다
-  const makers = {chat: chatTab, character: characterTab, settings: settingsTab, prompts: promptsTab, usage: usageTab};
-  for (const k in makers) { TABS[k] = makers[k](); $('#tab-' + k).replaceChildren(TABS[k].el); }
+  const makers = {chat: chatTab, character: characterTab, settings: settingsTab, voice: voiceTab, prompts: promptsTab, usage: usageTab, tester: testerTab};
+  for (const k in makers) {
+    try { TABS[k] = makers[k](); } catch (e) { // 탭 하나가 깨져도 다른 탭은 연다
+      console.error('탭을 못 만듦: ' + k, e);
+      TABS[k] = {el: h('div', {class: 'card'}, h('h3', null, '이 탭을 열지 못했어요'), h('pre', {class: 'small'}, String(e && e.message || e)))};
+    }
+    $('#tab-' + k).replaceChildren(TABS[k].el);
+  }
   const k = location.hash.slice(1);
   showTab(TABS[k] ? k : 'chat');
 }

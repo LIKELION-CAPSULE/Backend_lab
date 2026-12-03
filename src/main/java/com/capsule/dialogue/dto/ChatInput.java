@@ -6,82 +6,81 @@ import java.util.Map;
 
 /**
  * 답장 파이프라인 입력. 메시지 전송(20)은 DB 값으로, 실험실은 LabConfig로 채운다. 파이프라인은 둘을 구분하지 않는다.
- * 기억은 세 겹 (ADR 0022): facts(아는 사실) · summary(지난 세션 흐름 카드) · history(이번 세션 원문)
+ * 기억은 세 겹 (ADR 0022): notes(아는 사실 · 기억) · summary(지난 연결 흐름 카드) · history(이번 연결 원문)
  *
- * @param stage 관계 단계 (호감도 구간, 1부터)
- * @param summary 지난 세션 흐름 카드들을 줄마다 (오래된 것부터). 없으면 null
- * @param facts 캐릭터가 아는 사실 한 줄씩
- * @param memories 사용자가 넣은 일정 한 줄씩 (예: "시험: 중간고사 (2026-11-20)")
- * @param history 이번 세션의 앞선 메시지 (이번 userMessage는 빠짐)
+ * @param stage 친밀도 단계 (1~5, ADR 0039)
+ * @param summary 지난 연결 흐름 카드들을 줄마다 (오래된 것부터). 없으면 null
+ * @param history 이번 연결의 앞선 메시지 (이번 userMessage는 빠짐)
  * @param pinnedPrompts 실험실에서 고정한 프롬프트 버전 (키 → id). 서비스는 빈 값
- * @param notes 기억 후보 전부 (종류 · 키워드가 붙은 facts). 메이트 구조만 쓴다
+ * @param notes 기억 후보 전부 (종류 · 키워드가 붙은 사실). 이번 말에 맞는 것만 MateScene.recall이 고른다
  * @param episode 이번 답장의 에피소드 코드 그대로 (서비스 = 이 연결에 고정한 장면 EpisodeService.forConnection, 실험실 = 고른 값).
  *     null이면 친밀도로 열린 마지막 장면
- * @param story 오늘 꺼낼 메이트 이야기 대목 번호 (0부터, 대화한 날 수). 오늘 이미 연결한 적이 있으면 null (ADR 0040)
  */
 public record ChatInput(
         CharacterInfo character,
         String nickname,
         int stage,
         String summary,
-        List<String> facts,
-        List<String> memories,
         List<ChatLine> history,
         String userMessage,
         Map<String, Long> pinnedPrompts,
         List<Note> notes,
         String episode,
-        Integer story) {
+        Policy policy) {
 
-    /** 에피소드를 고르지 않고, 이야기 대목 없이 */
+    public ChatInput {
+        policy = policy == null ? Policy.NONE : policy;
+    }
+
+    /** 정책 없이 (실험실 · 테스트: 카드에 사실 줄이 없고 후보 검사는 지친 낱말 · 질문 상태를 모른다) */
     public ChatInput(
             CharacterInfo character,
             String nickname,
             int stage,
             String summary,
-            List<String> facts,
-            List<String> memories,
+            List<ChatLine> history,
+            String userMessage,
+            Map<String, Long> pinnedPrompts,
+            List<Note> notes,
+            String episode) {
+        this(character, nickname, stage, summary, history, userMessage, pinnedPrompts, notes, episode, null);
+    }
+
+    /** 에피소드를 고르지 않고 */
+    public ChatInput(
+            CharacterInfo character,
+            String nickname,
+            int stage,
+            String summary,
             List<ChatLine> history,
             String userMessage,
             Map<String, Long> pinnedPrompts,
             List<Note> notes) {
-        this(
-                character,
-                nickname,
-                stage,
-                summary,
-                facts,
-                memories,
-                history,
-                userMessage,
-                pinnedPrompts,
-                notes,
-                null,
-                null);
+        this(character, nickname, stage, summary, history, userMessage, pinnedPrompts, notes, null, null);
     }
 
-    /** 기억 후보 없이 (옛 구조 · 테스트) */
-    public ChatInput(
-            CharacterInfo character,
-            String nickname,
-            int stage,
-            String summary,
+    /**
+     * 이번 턴의 정책 결과 (파이프라인 v10, ADR 0057). 카드 끝에 붙는 사실 줄과 후보 검사에 필요한 것.
+     *
+     * @param facts 카드 끝 사실 줄 (넘겨진 질문 · 먼저 건 말 · 꺼내 둔 얘기 · 방금 생긴 일 · 지금 하는 일)
+     * @param move 코드 · 결정 모델이 정한 이번 행동 (모델에는 안 간다. 후보 검사의 '행동 밖 질문'에만)
+     * @param state 검사가 읽는 상태 (지친 낱말 · 마지막 질문 · 마지막 메이트 말)
+     * @param userWords 상대가 꺼낸 낱말 (말버릇 검사에서 뺀다)
+     * @param userAsked 상대가 물었는지 (묻지 않았는데 조언으로 끝나면 벌점)
+     * @param banmal 반말 캐릭터인지 (존댓말 문장은 탈락)
+     */
+    public record Policy(
             List<String> facts,
-            List<String> memories,
-            List<ChatLine> history,
-            String userMessage,
-            Map<String, Long> pinnedPrompts) {
-        this(
-                character,
-                nickname,
-                stage,
-                summary,
-                facts,
-                memories,
-                history,
-                userMessage,
-                pinnedPrompts,
-                facts.stream().map(Note::profile).toList());
+            String move,
+            PolicyState state,
+            List<String> userWords,
+            boolean userAsked,
+            boolean banmal) {
+        public static final Policy NONE = new Policy(List.of(), "follow", null, List.of(), false, true);
+
+        public boolean present() {
+            return state != null;
+        }
     }
 
     /**

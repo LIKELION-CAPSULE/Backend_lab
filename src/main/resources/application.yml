@@ -10,6 +10,15 @@ spring:
   flyway:
     enabled: true
     out-of-order: true # 타임스탬프 버전이라 만든 순서 ≠ 머지 순서 (ADR 0002)
+  data:
+    redis:
+      # Redis가 느리거나 끊겨도 요청이 오래 붙잡히지 않게 (ADR 0056: 기본은 명령당 60초). 요청 제한 · 기억 정리 차례 · 운영 셈
+      timeout: 2s
+      connect-timeout: 2s
+  task:
+    scheduling:
+      pool:
+        size: 4 # 자동 마감(LLM 초안) · 보낼 표 비우기 · 어제 요약 · 정리가 한 스레드에서 서로 밀리지 않게 (ADR 0056)
 
 # Swagger는 기본으로 끈다(운영에서 API 목록을 공개하지 않음). local 프로필(로컬 · 개발 서버)에서만 켠다 (ADR 0019)
 springdoc:
@@ -51,8 +60,10 @@ capsule:
     routes: # 용도별 등급(공급자의 models 키)과 출력 한도. temperature를 비우면 공급자 기본값
       # 출력 한도는 상한일 뿐 쓴 만큼만 낸다. 숨은 생각 토큰도 여기서 빠지므로(Claude 5.5) 보이는 답의 3~4배로 둔다
       CHAT: { tier: smart, max-tokens: 800 }
-      REACTION: { tier: fast, max-tokens: 800 } # 메이트 반응도 표정 · 지문 · 말 세 줄이라 CHAT과 같게 (400이면 지문에서 끊겼다, 2026-11-29 QA)
-      SUMMARY: { tier: fast, max-tokens: 600 } # 세션 카드 한 장 (80자 이내)
+      # 반응도 CHAT과 같은 모델: 모델이 다르면 고정 블록 캐시가 갈리고(캐시는 모델별) 반응의 성격이 답장과 어긋났다("기다리고 있을게", ADR 0047 '남은 것').
+      # 더 드는 돈은 반응 하나에 약 $0.002 (고정 블록 캐시 읽기 + 입력 400 + 출력 120 토큰, 2026-12-01 독립 심사 R7)
+      REACTION: { tier: smart, max-tokens: 800 } # 표정 · 지문 · 말이라 CHAT과 같게 (400이면 지문에서 끊겼다, 2026-11-29 QA)
+      SUMMARY: { tier: fast, max-tokens: 600 } # 흐름 카드 한 장 (80자 이내)
       MEMORY: { tier: fast, max-tokens: 300 } # 기억 한 줄 (40자 이내)
       CLOSING: { tier: fast, max-tokens: 400 }
       EVAL_JUDGE: { tier: judge, max-tokens: 600 }
@@ -66,60 +77,33 @@ capsule:
       token: ${CAPSULE_LLM_LAB_TOKEN:} # 공용 서버에서 켤 때만: X-Lab-Token 헤더 검사
       eval-parallelism: 3
   dialogue:
-    # SCENE(DB 캐릭터 설정 고정 블록 + 상황 카드, 기본, ADR 0022 결정 15 · 19) | SIMPLE(LLM 한 번, 공통 프롬프트)
-    chat-pipeline: SCENE
+    # 답장 파이프라인은 SceneChatPipeline 하나 (메이트 구조, ADR 0037). 옛 칸 chat-pipeline · emotions · severe-min-confidence · chat-scores
+    #   · chat-repeat-* · reply-min/max-sentences · fact-pick-wait는 2026-11-30에 지움 (ADR 0051)
     # 상태 반응(19)을 LLM으로 만들 trigger (승희 2026-11-05, ADR 0022 결정 18): 상태 변화는 LLM이 대사 + 표정.
     #   LLM이 마감(llm-budget)을 넘기면 미리 쓴 대사(character_lines)로. 쉬는 시간(BREAK · BREAK_END)은 베타에서 없어짐 (2026-11-29)
     #   IDLE = 말 걸기(18 IDLE_TALK, 2026-11-25 J-20): 한동안 대화가 없을 때 메이트가 지금 장면의 얘깃거리를 하나 던진다
     reaction-llm-triggers: [GREETING, AWAY, RETURN, IDLE]
-    reaction-context-lines: 6 # 상태 반응 LLM에 같이 넣을 이번 세션 최근 대화 수
-    # 답장 감정 후보 (명세 19·20). TODO: #9 반응 매핑(live2d_reaction_maps)에서 캐릭터별로 읽기
-    emotions: [HAPPY, SHY, ANGRY, SAD, SURPRISED, NEUTRAL]
-    # 사용자 말의 종류(SignalType)는 결정 모델이 문장 뜻을 보고 고른다 (2026-11-07 승희: 말 패턴 폐기, 명세 20)
-    signal-min-confidence: 0.6 # 확신도가 이보다 낮거나 결정 모델이 실패 · 늦으면 NEUTRAL(0점). 실험실 평가로 조정
-    severe-min-confidence: 0.8 # 혐오 · 성적은 이 확신도 이상일 때만 (비율 감점이라). 낮으면 RUDE로
-    # 대화 한 번의 점수표 (임시, 명세 20. 2026-11-07 승희: 종류 12개 · 점수폭 키움). 없는 종류는 0. 캐릭터 설정(profile.yml scores)이 있으면 그 표를 쓴다
-    #   once-per-session: 세션당 1번만 점수, repeat-points: 같은 세션에서 또 나오면 이 점수, loss-percent: 지금 값의 %를 깎음(points는 최소 감점)
-    #   오르는 쪽은 한 번에 +5까지 (DB CHECK relation_logs_chat_range)
-    chat-scores:
-      AFFECTION: { points: 3 }
-      CONFIDE: { points: 3, once-per-session: true }
-      COMPLIMENT: { points: 2 }
-      THANKS: { points: 2 }
-      SHARE: { points: 1 }
-      CURIOUS: { points: 1 }
-      LOW_EFFORT: { points: 0, repeat-points: -1 }
-      COMPLAINT: { points: -1 }
-      TEASE: { points: -2 }
-      RUDE: { points: -4, repeat-points: -6 }
-      HATE_OR_SEXUAL: { points: -10, loss-percent: 30 }
-    chat-repeat-window: 10 # 최근 10턴 안에
-    chat-repeat-limit: 2 #   같은 종류가 이미 2번 있으면 세 번째부터 0점 (오르는 쪽만, 칭찬 연타 방지)
+    reaction-context-lines: 6 # 상태 반응 LLM에 같이 넣을 이번 연결 최근 대화 수
+    signal-min-confidence: 0.6 # 결정 모델(기억 정리의 고치기 · 지우기)이 이보다 낮은 확신도면 따르지 않음 (ADR 0047)
     memory-max: 20 # 캐릭터가 아는 사실 최대 개수. 넘치면 결정 모델이 가장 덜 중요한 하나를 버린다
-    recap-max: 2 # 지난 세션 흐름 카드 최대 장수 (답장에 다 들어감). 넘치면 오래된 카드부터 지운다
+    recap-max: 2 # 지난 연결 흐름 카드 최대 장수 (답장에 다 들어감). 넘치면 오래된 카드부터 지운다
     memory-async: true # 기억 정리를 답장 뒤 따로 돈다 (테스트는 false: 바로 돌려서 확인)
     memory-enabled: true # 끄면 새 기억을 만들지 않는다 (매 턴 결정 모델 1번 + 한 줄 쓰기 0~1번이 빠짐)
-    llm-budget: 7s # 명세 19·20·22: 이 안에 LLM이 못 만들면 고정 대사 (실험실은 넘었는지 표시만). 2026-11-06 승희: 5초 → 7초 (말포이 v5 답이 길어 5초면 22턴 중 4번 대체)
-    in-flight-wait: 10s # 명세 20: 같은 requestId가 처리 중이면 이만큼 기다린다 (LLM 7초 + 저장 여유). 지나면 이 요청이 이어서 답함
+    reply-candidates: true # 답장을 후보 둘 {a, b}로 받아 코드 검사(되묻기 · 겹침 · 존댓말 탈락, 말끝 · 말버릇 벌점)로 고른다 (v10, ADR 0057). 끄면 하나만 (출력 토큰 절반)
+    llm-budget: 7s # 명세 19·20·22: 이 안에 LLM이 못 만들면 고정 대사 (실험실은 넘었는지 표시만). 2026-11-06 승희: 5초 → 7초 (당시 답이 길어 5초면 22턴 중 4번 대체)
+    in-flight-wait: 35s # 명세 20: 같은 requestId가 처리 중이면 이만큼 기다린다. 지나면 이 요청이 이어서 답함. 스트리밍(28)은 마감 뒤에도 끝까지 받아(최대 http-timeout 30초) 10초면 같은 답을 LLM · 기억 정리로 한 번 더 돌렸다 (2026-11-30)
     in-flight-poll: 200ms #   기다리는 동안 답장이 저장됐는지 보는 간격
     message-limit: 30 # 명세 20: 사용자 한 명이 window 안에 보낼 수 있는 메시지 수 (넘으면 429, 재전송은 세지 않음)
     message-limit-window: 1m
     away-intensity-max: 3 # 명세 19: AWAY intensity 1~3 (눈치 / 말 걸기 / 서운함). 넘으면 400
-    reply-min-sentences: 3 # 명세 20: 채팅 답장 길이 'N~M문장 안팎' (에피소드가 없는 캐릭터만, 승희 2026-11-06). 실험실 운영 설정에서 바꿈
-    reply-max-sentences: 6
-    history-lines: 15 # J-05: 답장 LLM에 넘길 이번 세션 대화 수 (승희 2026-11-04. 프롬프트가 길수록 지시를 덜 따름)
-    signal-context-lines: 4 # J-05: 결정 모델(말의 종류 · 기억 정리)에 같이 보여 줄 앞 대화 수
-    fact-pick-wait: 1500ms # J-05: 아는 사실 고르기를 기다리는 한도. 답장이 llm-budget 안에 나가야 해서 짧게, 늦으면 선택 안 함
+    history-lines: 15 # J-05: 답장 LLM에 넘길 이번 연결 대화 수 (메이트는 최소 30, MateScene.HISTORY) (승희 2026-11-04. 프롬프트가 길수록 지시를 덜 따름)
+    signal-context-lines: 4 # J-05: 결정 모델(기억 정리)에 같이 보여 줄 앞 대화 수
     content-cache-ttl: 30s # DB 캐릭터 설정을 메모리에 들고 있는 시간 (실험실에서 고치면 바로 비움)
     content-max-cursors: 10000 # 순서대로 돌려 쓰는 상황 대사의 다음 자리를 몇 개까지 들고 있을지 (넘으면 오래된 것부터 버림)
   # 호감도 · 레벨 (호감도 최종안 2026-11-04, ADR 0022). PM 답이 오면 값만 바꾼다. 날짜는 한국 날짜
-  #   호감도 0~100, 50에서 시작(DB 기본값). 대화 한 번의 점수표는 캐릭터마다 달라서 dialogue 쪽(chat-scores)
+  #   호감도 0~100, 50에서 시작(DB 기본값). 대화 점수는 2026-11-30부터 매기지 않는다 (메이트는 0점, ADR 0051)
   relation:
     chat-daily-gain-cap: 25 # 대화로 하루에 오를 수 있는 최대. 내려가는 쪽은 상한 없음 (2026-11-07: 15 → 25, 명세 20)
-    away-min-seconds: 60 # 이보다 길게 비워야 감점 (AWAY를 끝낸 상태 이벤트에서 판단)
-    away-penalty: -1
-    away-daily-cap: 3 # 자리 비움으로 하루에 깎일 수 있는 최대
-    streak-points: 1 # 연속 출석 2일째부터 하루 한 번 (그날 처음 연결하면 출석)
     level-seconds: 3600 # 자리 지킴 60분당 레벨 1, 상한 없음
     stages: # 관계 단계 = 호감도 구간 (이름 임시). 호감도가 내려가면 단계도 내려간다
       - { min: 0, name: 아는 사이 }
@@ -137,9 +121,23 @@ capsule:
     refresh-cookie-same-site: Lax # 프론트와 백엔드 도메인이 다르면 None (B12)
   cors:
     allowed-origins: ${CAPSULE_CORS_ORIGINS:}
+  proxy:
+    # 프론트 프록시와 나눈 비밀. 같으면 X-Capsule-Client-Ip를 접속 주소로 믿는다 (common.web.ClientIp). 비우면 안 믿음
+    secret: ${CAPSULE_PROXY_SECRET:}
   session:
     auto-close-after: 6h # 명세 21: heartbeat가 이보다 오래 없으면 자동 종료(AUTO_CLOSED)
     auto-close-interval: PT10M # 자동 종료 배치를 도는 간격
-    motion-cooldown: 1m # 명세 18: 같은 동작 이벤트가 이 안에 다시 오면 무시
   beta:
     max-users: ${CAPSULE_BETA_MAX_USERS:100} # 12/1 베타 정원 (명세 4 · 6): 탈퇴하지 않은 가입자가 이 수 이상이면 가입 403 BETA_FULL
+  # 운영 신호 (ops 모듈, ADR 0056): 서버 이벤트 → Mixpanel, 알림 → Slack. 값이 비면 그쪽은 꺼진다 (보낼 표에도 쌓지 않음)
+  ops:
+    mixpanel:
+      token: ${CAPSULE_MIXPANEL_TOKEN:} # Mixpanel 프로젝트 토큰 (Project Settings > Access Keys)
+      host: ${CAPSULE_MIXPANEL_HOST:https://api.mixpanel.com} # 데이터 거주지가 EU면 https://api-eu.mixpanel.com
+    slack: # 채널마다 Incoming Webhook 주소 하나
+      alerts: ${CAPSULE_SLACK_ALERTS_WEBHOOK:} # #장애: 오류 한 건(종류마다 처음) · 5xx 급증 · LLM 대체 대사 급증 · 음성 실패 · 기억 정리 밀림 · 배포
+      activity: ${CAPSULE_SLACK_ACTIVITY_WEBHOOK:} # #운영-실시간: 새 가입 · 첫 대화 · 베타 정원 90% · 100%
+      safety: ${CAPSULE_SLACK_SAFETY_WEBHOOK:} # #안전: 안전 위반 턴 (대화 원문 없이 종류 · 연결 id)
+      voices: ${CAPSULE_SLACK_VOICES_WEBHOOK:} # #사용자-목소리: 답장 신고 · 베타 피드백
+      daily: ${CAPSULE_SLACK_DAILY_WEBHOOK:} # #운영-매일: 어제 사용량 · LLM 비용 요약 (오전 9시), 비용 한도 넘김
+    daily-cost-alert-usd: ${CAPSULE_DAILY_COST_ALERT_USD:30} # 오늘 LLM 비용이 이 값을 넘으면 #운영-매일에 한 번 알림

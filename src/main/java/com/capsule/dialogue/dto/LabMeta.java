@@ -7,8 +7,6 @@ import java.util.Map;
 public record LabMeta(
         String defaultProvider,
         List<Provider> providers,
-        List<String> pipelines,
-        String defaultPipeline,
         List<Route> routes,
         List<Key> promptKeys,
         List<Character> characters,
@@ -22,5 +20,6 @@ public record LabMeta(
 
     public record Key(String key, String format, String description) {}
 
-    public record Character(long id, String name) {}
+    /** stageNames = 친밀도 단계 1~5 이름 (없으면 빈 목록) */
+    public record Character(long id, String name, List<String> stageNames) {}
 }

@@ -35,7 +35,7 @@ public class MeController {
     private final TokenService tokens;
     private final SettingsService settings;
 
-    @Operation(summary = "8. 내 정보 조회", description = "내 정보 + 온보딩 필요 여부 + 진행 중 세션(H18 판단) (명세: api.md 8)")
+    @Operation(summary = "8. 내 정보 조회", description = "내 정보 + 온보딩 필요 여부 + 진행 중 연결(SCR-20 이어하기 판단) (명세: api.md 8)")
     @GetMapping
     public ApiResponse<MeResponse> me(@LoginUser long userId) {
         return ApiResponse.ok(profiles.me(userId));
@@ -61,7 +61,7 @@ public class MeController {
 
     @Operation(
             summary = "27. 회원 탈퇴",
-            description = "개인정보를 비우고 일정 · 대화 기억 삭제, 모든 기기 로그아웃. 진행 중 세션이 있으면 409 (명세: api.md 27)")
+            description = "개인정보를 비우고 대화 · 기억 삭제, 모든 기기 로그아웃. 진행 중 연결이 있으면 409 (명세: api.md 27)")
     @DeleteMapping
     public ResponseEntity<Void> withdraw(@LoginUser long userId) {
         withdrawals.withdraw(userId);

@@ -15,10 +15,10 @@ public enum DialogueErrorCode implements ErrorCode {
     CHAT_SUSPENDED(HttpStatus.FORBIDDEN),
     /** 고급 모드인데 크레딧이 모자람 (api.md 20 · 28, detail.credits) */
     CREDIT_INSUFFICIENT(HttpStatus.CONFLICT),
+    /** 기본 모드 하루 상한 (api.md 20 '하루 상한', detail.resetAt) */
+    DAILY_CHAT_LIMIT(HttpStatus.TOO_MANY_REQUESTS),
     // 대화방 기록 (api.md 32, 2026-11-23)
     MATE_NOT_FOUND(HttpStatus.NOT_FOUND),
-    /** 47 대화 초기화: 이 메이트와 연결 중이면 끝낸 뒤에 (2026-11-24) */
-    CONNECTION_IN_PROGRESS(HttpStatus.CONFLICT),
     // 에피소드 (api.md 50 · 51, 2026-11-28)
     EPISODE_NOT_FOUND(HttpStatus.NOT_FOUND),
     /** 51: 에피소드가 다 열리기 전에는 고를 수 없다 (E-1) */

@@ -4,26 +4,34 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.startsWith;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doAnswer;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.capsule.TestcontainersConfiguration;
+import com.capsule.dialogue.client.Decider;
 import com.capsule.dialogue.client.LlmJson;
 import com.jayway.jsonpath.JsonPath;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
@@ -39,6 +47,12 @@ class LabTest {
 
     @Autowired
     MockMvc mvc;
+
+    @Autowired
+    JdbcTemplate jdbc;
+
+    @MockitoSpyBean // 호감도 테스트만 태도를 정해 준다. 나머지는 진짜(가짜 공급자) 결정 그대로
+    Decider decider;
 
     @Test
     void pageAndMetaOpenWithoutLogin() throws Exception {
@@ -63,7 +77,7 @@ class LabTest {
 
     @Test
     void draftPromptCanBeTriedInLabThenActivated() throws Exception {
-        mvc.perform(get(API + "/prompts").param("key", "chat.system"))
+        mvc.perform(get(API + "/prompts").param("key", "mate.system"))
                 .andExpect(jsonPath("$[0].status").value("ACTIVE"))
                 .andExpect(jsonPath("$[0].note").value(startsWith("시드")));
 
@@ -71,15 +85,18 @@ class LabTest {
                 post(API + "/prompts"),
                 Map.of(
                         "key",
-                        "chat.system",
+                        "mate.system",
                         "characterId",
                         1,
                         "body",
-                        "너는 {{characterName}}. 실험 버전",
+                        "너는 {{speaker}}. 실험 버전",
                         "note",
                         "실험",
                         "activate",
                         false)));
+        // 파이프라인은 SCENE 하나 (비우면 SCENE). SIMPLE은 모르는 이름
+        call(post(API + "/sessions"), Map.of("title", "옛 파이프라인", "characterId", 1, "pipeline", "SIMPLE"))
+                .andExpect(status().isBadRequest());
         long session = id(call(
                 post(API + "/sessions"),
                 Map.of(
@@ -87,21 +104,19 @@ class LabTest {
                         "드래프트 시험",
                         "characterId",
                         1,
-                        "pipeline",
-                        "SIMPLE",
                         "config",
-                        Map.of("nickname", "민수", "pinnedPrompts", Map.of("chat.system", draft)))));
+                        Map.of("nickname", "민수", "pinnedPrompts", Map.of("mate.system", draft)))));
 
         String turn = body(call(post(API + "/sessions/" + session + "/turns"), Map.of("text", "안녕"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.reply").value("「안녕」… 그렇구나. 나도 그래."))
-                .andExpect(jsonPath("$.emotion").value("NEUTRAL"))
-                // 메이트(채린)는 옛 호감도를 안 쓴다: 말의 종류를 고르지 않아 점수도 결정 모델 호출도 없다 (I-1, ADR 0039)
-                .andExpect(jsonPath("$.affinity").doesNotExist())
-                .andExpect(jsonPath("$.trace.signal").doesNotExist())
+                // Fake 답의 앞은 마지막 메시지(상황 카드 + 이번 말)의 머리라 꼬리만 본다
+                .andExpect(jsonPath("$.reply").value(org.hamcrest.Matchers.endsWith("… 그렇구나. 나도 그래.")))
+                // 구조화 출력(ADR 0050): Fake는 표정 enum의 첫 값(채린 '삐짐'). 호감도는 정책 읽기의 태도: 가짜 결정 모델은 NEUTRAL → 0
+                .andExpect(jsonPath("$.emotion").value("삐짐"))
+                .andExpect(jsonPath("$.affinity").value(0))
                 .andExpect(jsonPath("$.overBudget").value(false))
-                .andExpect(jsonPath("$.trace.prompts['chat.system'].id").value(draft))
-                .andExpect(jsonPath("$.usages[*].purpose").value(contains("CHAT")))
+                .andExpect(jsonPath("$.trace.prompts['mate.system'].id").value(draft))
+                .andExpect(jsonPath("$.usages[*].purpose").value(hasItem("CHAT"))) // v10: 정책 읽기(DECIDE)가 앞에 올 수 있다
                 .andExpect(jsonPath("$.usages[?(@.purpose == 'CHAT')].request.system[0].text")
                         .value(contains("너는 채린. 실험 버전")))
                 .andExpect(jsonPath("$.usages[?(@.purpose == 'CHAT')].request.system[0].cache")
@@ -119,8 +134,8 @@ class LabTest {
         call(post(API + "/prompts/" + draft + "/activate"), null)
                 .andExpect(jsonPath("$.status").value("ACTIVE"));
         mvc.perform(get(API + "/prompts/active").param("characterId", "1"))
-                .andExpect(jsonPath("$['chat.system'].id").value(draft))
-                .andExpect(jsonPath("$['chat.context'].characterId").value(org.hamcrest.Matchers.nullValue()));
+                .andExpect(jsonPath("$['mate.system'].id").value(draft))
+                .andExpect(jsonPath("$['summary.system'].characterId").value(org.hamcrest.Matchers.nullValue()));
 
         call(post(API + "/sessions/" + session + "/reset"), null)
                 .andExpect(jsonPath("$.turnCount").value(0));
@@ -128,24 +143,9 @@ class LabTest {
 
     @Test
     void playgroundRunsOneStepManyTimes() throws Exception {
-        call(
-                        post(API + "/playground"),
-                        Map.of(
-                                "kind",
-                                "closing",
-                                "characterId",
-                                1,
-                                "repeat",
-                                3,
-                                "config",
-                                Map.of("nickname", "민수"),
-                                "seconds",
-                                3000))
-                .andExpect(jsonPath("$.length()").value(3))
-                .andExpect(jsonPath("$[0].output.closingLine").value("(가짜 완료 대사) 오늘 수고했어."))
-                .andExpect(jsonPath("$[0].usages[0].purpose").value("CLOSING"))
-                .andExpect(jsonPath("$[0].usages[0].request.system[0].text")
-                        .value(org.hamcrest.Matchers.containsString("50분")));
+        // 완료 대사(closing)는 LLM이 아니라 미리 쓴 대사라 실험실에 없다 (ADR 0051)
+        call(post(API + "/playground"), Map.of("kind", "closing", "characterId", 1, "repeat", 3))
+                .andExpect(status().isBadRequest());
 
         // 상태 반응에도 방금 나눈 대화가 들어간다 (서비스처럼 최근 몇 줄만)
         call(
@@ -159,31 +159,93 @@ class LabTest {
                                 "AWAY",
                                 "intensity",
                                 3,
+                                "repeat",
+                                3,
                                 "config",
                                 Map.of("nickname", "민수"),
                                 "history",
                                 List.of(
                                         Map.of("sender", "USER", "content", "잠깐 물 좀 떠 올게"),
                                         Map.of("sender", "CHARACTER", "content", "그래, 다녀와."))))
+                .andExpect(jsonPath("$.length()").value(3))
                 .andExpect(jsonPath("$[0].output.content").value(startsWith("(가짜 반응)")))
-                // 캐릭터 설정이 있으면 [답장과 같은 고정 블록] + [상황 카드], 방금 나눈 대화는 메시지로, 일어난 일은 마지막 사용자 차례
+                .andExpect(jsonPath("$[0].usages[0].purpose").value("REACTION"))
+                // 캐릭터 설정이 있으면 답장과 같은 고정 블록 하나, 방금 나눈 대화는 메시지로, 상황 카드 + 일어난 일은 마지막 사용자 차례 (ADR 0047)
                 .andExpect(jsonPath("$[0].usages[0].request.messages[0].text").value("잠깐 물 좀 떠 올게"))
                 .andExpect(jsonPath("$[0].usages[0].request.messages[2].text")
-                        .value(org.hamcrest.Matchers.containsString("5분째 돌아오지 않았다")))
-                .andExpect(jsonPath("$[0].usages[0].request.system[1].text")
-                        .value(org.hamcrest.Matchers.containsString("말도 없이 가네."))) // AWAY_3 칸이 없으면 AWAY 대사가 반응 카드에 예시로
-                // 반응 고정 블록은 바이블 · 지금 장면 · 규칙만: 장면의 말투(tone) · 예시 대사는 카드에
+                        .value(org.hamcrest.Matchers.allOf(
+                                org.hamcrest.Matchers.containsString("<상황>"),
+                                org.hamcrest.Matchers.containsString("상대: 민수"),
+                                org.hamcrest.Matchers.containsString("5분째 돌아오지 않았다"),
+                                org.hamcrest.Matchers.not(
+                                        org.hamcrest.Matchers.containsString("말도 없이 가네"))))) // 말투 예시 없음
+                .andExpect(jsonPath("$[0].usages[0].request.system.length()").value(1))
+                // 고정 블록은 mate.system 그대로: 정체성 · 지금 장면 · 이 장면의 말투 · 규칙 · 답 형식 (답장과 같은 캐시)
                 .andExpect(jsonPath("$[0].usages[0].request.system[0].text")
                         .value(org.hamcrest.Matchers.allOf(
                                 org.hamcrest.Matchers.containsString("이름은 강채린"),
                                 org.hamcrest.Matchers.containsString("# 지금 장면"),
-                                org.hamcrest.Matchers.containsString("(방금 일어난 일: …)"),
-                                org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("아직 어색한 단계")),
+                                org.hamcrest.Matchers.containsString("아직 어색한 단계"),
+                                org.hamcrest.Matchers.containsString(
+                                        "네 얼굴과 목소리만 간다"), // 매체 사실 (v10, ADR 0057: 대화 예시는 뺌)
+                                org.hamcrest.Matchers.containsString("# 답하는 형식"),
                                 org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("말도 없이 가네")))));
 
         mvc.perform(get(API + "/usages/summary").param("days", "1"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$[*].purpose").value(hasItem("CLOSING")));
+                .andExpect(jsonPath("$[*].purpose").value(hasItem("REACTION")));
+    }
+
+    @Test
+    void labTurnStoresAffinityDeltaFromThePolicyRead() throws Exception {
+        // ADR 0058: 결정 모델이 태도를 COMPLIMENT(+2)로 읽으면 그 턴의 호감도 변화로 남는다. 방의 시작 호감도 위에서 0~100으로 잘린다 (99 → 100이라 +1)
+        doAnswer(inv -> {
+                    Map<String, ?> q = inv.getArgument(1);
+                    return q.containsKey("attitude")
+                            ? Map.of("attitude", new Decider.Decision("COMPLIMENT", 0.9))
+                            : inv.callRealMethod();
+                })
+                .when(decider)
+                .decide(anyString(), any(), any());
+        long session = id(call(
+                post(API + "/sessions"),
+                Map.of("title", "호감도", "characterId", 1, "config", Map.of("relationLevel", 3, "affinity", 99))));
+        call(post(API + "/sessions/" + session + "/turns"), Map.of("text", "오늘 설명 진짜 잘했어, 너 똑똑하다"))
+                .andExpect(jsonPath("$.affinity").value(1))
+                .andExpect(jsonPath("$.trace.signal").value("COMPLIMENT"))
+                .andExpect(jsonPath("$.trace.stage").value(3));
+        // 100에서 더 오르지 않는다
+        call(post(API + "/sessions/" + session + "/turns"), Map.of("text", "역시 너 최고야, 진짜 똑똑하다"))
+                .andExpect(jsonPath("$.affinity").value(0));
+        mvc.perform(get(API + "/sessions/" + session))
+                .andExpect(jsonPath("$.config.affinity").value(99))
+                .andExpect(jsonPath("$.turns[*].affinity").value(contains(1, 0)));
+    }
+
+    @Test
+    void testerAccountPicksTheNextEpisodeOnlyWhenAllUnlocked() throws Exception {
+        long userId = jdbc.queryForObject(
+                "INSERT INTO users (nickname, email, password) VALUES ('장면', ?, 'x') RETURNING id",
+                Long.class,
+                "episode-" + UUID.randomUUID() + "@test.invalid");
+        String q = "?userId=" + userId + "&mateId=1";
+        mvc.perform(get(API + "/episodes" + q))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.selectable").value(false))
+                .andExpect(jsonPath("$.current").value("EP01"));
+        mvc.perform(put(API + "/episodes" + q + "&code=EP03"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("EPISODE_LOCKED"));
+
+        call(put("/internal/llm-lab/api/relations?userId=" + userId + "&characterId=1"), Map.of("intimacyStage", 5))
+                .andExpect(status().isOk());
+        mvc.perform(put(API + "/episodes" + q + "&code=EP02"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.current").value("EP02"));
+        mvc.perform(get(API + "/episodes" + q))
+                .andExpect(jsonPath("$.selectable").value(true))
+                .andExpect(jsonPath("$.stage").value(5))
+                .andExpect(jsonPath("$.current").value("EP02"));
     }
 
     @Test
@@ -217,7 +279,12 @@ class LabTest {
         assertThat((Integer) JsonPath.read(run, "$.errors")).isZero();
         assertThat((Double) JsonPath.read(run, "$.avgJudge")).isEqualTo(7.0);
         assertThat((String) JsonPath.read(run, "$.results[0].caseName")).isEqualTo("짧은 대화");
-        assertThat((List<?>) JsonPath.read(run, "$.results[0].transcript")).hasSize(2);
+        // 대본 맨 앞에 16 첫마디(채린 GREETING 미리 쓴 대사, ADR 0054) + 대본 두 턴
+        assertThat((List<?>) JsonPath.read(run, "$.results[0].transcript")).hasSize(3);
+        assertThat((String) JsonPath.read(run, "$.results[0].transcript[0].user"))
+                .isEqualTo("@GREETING");
+        assertThat((String) JsonPath.read(run, "$.results[0].transcript[0].reply"))
+                .isNotBlank();
 
         long resultId = ((Number) JsonPath.read(run, "$.results[0].id")).longValue();
         call(patch(API + "/eval/results/" + resultId), Map.of("score", 4))

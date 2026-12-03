@@ -64,6 +64,27 @@ class PasswordResetApiTest extends UserApiTestSupport {
         login(email, NEW_PASSWORD).andExpect(status().isOk());
     }
 
+    /** 여러 주소에서 틀려 이메일 전체가 잠긴 것도 재설정이 푼다 (api.md 5 '잠금', LoginGuard.unlock) */
+    @Test
+    void resetUnlocksEmailWideLock() throws Exception {
+        String email = uniqueEmail();
+        signedUp(email);
+        String wrong = "{\"email\":\"%s\",\"password\":\"wrong-password\"}".formatted(email);
+        for (int i = 1; i <= 30; i++) {
+            postJsonFrom("10.204.0." + i, "/api/auth/email/login", wrong);
+        }
+        login(email, PASSWORD).andExpect(status().isTooManyRequests()); // 이메일 전체 잠금
+
+        requestReset(email).andExpect(status().isAccepted());
+        String link = sentLink(email);
+        reset(link.substring(link.indexOf("token=") + "token=".length()), NEW_PASSWORD)
+                .andExpect(status().isNoContent());
+
+        login(email, NEW_PASSWORD).andExpect(status().isOk());
+        postJsonFrom("10.204.0.30", "/api/auth/email/login", wrong.replace("wrong-password", NEW_PASSWORD))
+                .andExpect(status().isOk()); // 그 주소별 잠금도 풀림
+    }
+
     @Test
     void unknownEmailGetsSameAnswerAndNoMail() throws Exception {
         String email = uniqueEmail();

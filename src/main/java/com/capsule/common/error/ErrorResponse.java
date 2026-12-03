@@ -9,7 +9,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * 모든 에러 응답 형식 (api.md '공통 규칙', ADR 0030). 예:
- * {"success":false,"code":"SESSION_ALREADY_IN_PROGRESS","message":"...","detail":{"sessionId":512}}
+ * {"success":false,"code":"CONNECTION_ALREADY_IN_PROGRESS","message":"...","detail":{"connectionId":512}}
  * {@code message}는 지금 {@code code}와 같은 값 (화면용 문구는 확정 필요)
  */
 public record ErrorResponse(boolean success, String code, String message, Map<String, Object> detail) {

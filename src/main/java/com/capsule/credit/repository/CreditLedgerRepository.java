@@ -19,7 +19,7 @@ public interface CreditLedgerRepository extends JpaRepository<CreditLedgerEntry,
             + " order by e.id desc")
     List<CreditLedgerEntry> findPage(long userId, Collection<String> types, long beforeId, Pageable page);
 
-    /** 33 todayUsed: 그날(오전 5시부터) 쓴 양 */
+    /** 33 todayUsed: 그날(0시부터) 쓴 양 */
     @Query("select coalesce(-sum(e.change), 0) from CreditLedgerEntry e where e.userId = :userId and e.type = 'USE'"
             + " and e.createdAt >= :from")
     int usedSince(long userId, Instant from);

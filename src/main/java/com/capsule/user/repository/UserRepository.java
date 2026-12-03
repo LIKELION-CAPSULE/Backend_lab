@@ -26,6 +26,11 @@ public interface UserRepository extends JpaRepository<User, Long> {
             nativeQuery = true)
     void insertSocialAccount(String provider, String providerUserId, long userId);
 
+    /** 옛 일정(user_memories). 저장 · 조회는 모두 없어졌고 탈퇴 때 지우기만 한다 (테이블 삭제는 따로) */
+    @Modifying
+    @Query(value = "DELETE FROM user_memories WHERE user_id = :userId", nativeQuery = true)
+    void deleteOldMemories(long userId);
+
     /** 베타 정원 (api.md 4 · 6): 탈퇴하지 않은 가입자 수 */
     long countByWithdrawnAtIsNull();
 

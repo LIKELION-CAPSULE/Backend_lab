@@ -2,6 +2,7 @@ package com.capsule.user.controller;
 
 import com.capsule.common.config.ApiTags;
 import com.capsule.common.response.ApiResponse;
+import com.capsule.common.web.ClientIp;
 import com.capsule.user.dto.AccessTokenResponse;
 import com.capsule.user.dto.ConfirmRequest;
 import com.capsule.user.dto.EmailRequest;
@@ -22,6 +23,7 @@ import com.capsule.user.service.PasswordResetService;
 import com.capsule.user.service.TokenService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -46,8 +48,8 @@ public class AuthController {
     @Operation(summary = "25. 비밀번호 재설정 메일 요청", description = "이메일로 비밀번호 재설정 링크 발송. 가입 여부와 상관없이 같은 응답 (명세: api.md 25)")
     @PostMapping("/api/auth/password/reset-request")
     @ResponseStatus(HttpStatus.ACCEPTED)
-    public void requestPasswordReset(@RequestBody EmailRequest req) {
-        passwordReset.requestReset(req.email());
+    public void requestPasswordReset(@RequestBody EmailRequest req, HttpServletRequest http) {
+        passwordReset.requestReset(req.email(), ClientIp.of(http));
     }
 
     @Operation(summary = "26. 비밀번호 재설정", description = "메일 링크의 토큰과 새 비밀번호로 변경. 바꾸면 모든 기기에서 로그아웃 (명세: api.md 26)")
@@ -66,8 +68,8 @@ public class AuthController {
     @Operation(summary = "2. 이메일 인증번호 요청", description = "가입할 이메일로 6자리 인증번호 발송 (5분 유효) (명세: api.md 2)")
     @PostMapping("/api/auth/email/verification")
     @ResponseStatus(HttpStatus.ACCEPTED)
-    public ApiResponse<ExpiresResponse> requestVerification(@RequestBody EmailRequest req) {
-        return ApiResponse.ok(new ExpiresResponse(auth.requestVerification(req.email())));
+    public ApiResponse<ExpiresResponse> requestVerification(@RequestBody EmailRequest req, HttpServletRequest http) {
+        return ApiResponse.ok(new ExpiresResponse(auth.requestVerification(req.email(), ClientIp.of(http))));
     }
 
     @Operation(summary = "3. 이메일 인증 확인", description = "인증번호 확인 → 가입용 토큰 발급 (명세: api.md 3)")
@@ -84,8 +86,8 @@ public class AuthController {
 
     @Operation(summary = "5. 이메일 로그인", description = "이메일 · 비밀번호 로그인 (명세: api.md 5)")
     @PostMapping("/api/auth/email/login")
-    public ResponseEntity<ApiResponse<LoginResponse>> login(@RequestBody LoginRequest req) {
-        return loggedIn(HttpStatus.OK, auth.login(req.email(), req.password()));
+    public ResponseEntity<ApiResponse<LoginResponse>> login(@RequestBody LoginRequest req, HttpServletRequest http) {
+        return loggedIn(HttpStatus.OK, auth.login(req.email(), req.password(), ClientIp.of(http)));
     }
 
     @Operation(
@@ -122,8 +124,8 @@ public class AuthController {
                 .body(ApiResponse.ok(new AccessTokenResponse(issued.accessToken())));
     }
 
-    /** 진행 중 세션은 끝내지 않는다 (재로그인 시 이어하기) */
-    @Operation(summary = "24. 로그아웃", description = "리프레시 토큰 폐기. 진행 중 세션은 유지 (재로그인 시 이어하기) (명세: api.md 24)")
+    /** 진행 중 연결은 끝내지 않는다 (재로그인 시 이어하기) */
+    @Operation(summary = "24. 로그아웃", description = "리프레시 토큰 폐기. 진행 중 연결은 유지 (재로그인 시 이어하기) (명세: api.md 24)")
     @PostMapping("/api/auth/logout")
     public ResponseEntity<Void> logout(
             @CookieValue(name = TokenService.REFRESH_COOKIE, required = false) String refreshToken) {

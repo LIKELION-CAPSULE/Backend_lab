@@ -12,7 +12,7 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** api.md 34 크레딧 내역. 먼저 출석 지급 · 소멸을 처리해야 오늘 내역이 보여서 CreditService.current를 거친다 */
+/** api.md 34 크레딧 내역. 먼저 지난 출석분 소멸을 처리해야 내역에 보여서 CreditService.current를 거친다 */
 @Service
 @Transactional
 @RequiredArgsConstructor
@@ -27,6 +27,8 @@ public class CreditHistoryService {
                     List.of(
                             CreditLedgerEntry.ATTENDANCE,
                             CreditLedgerEntry.INVITE,
+                            CreditLedgerEntry.BUSINESS,
+                            CreditLedgerEntry.REFUND,
                             CreditLedgerEntry.USE,
                             CreditLedgerEntry.EXPIRE),
             "ATTENDANCE", List.of(CreditLedgerEntry.ATTENDANCE, CreditLedgerEntry.EXPIRE),

@@ -3,13 +3,10 @@ package com.capsule.relation;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.capsule.TestcontainersConfiguration;
-import com.capsule.relation.api.RelationQuery;
-import com.capsule.relation.api.RelationTypes.StudySettlement;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -22,7 +19,7 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
-/** 흐름 테스트의 호감도 맞추기 (local 실험실 전용 내부 API) */
+/** 실험실 테스트 계정 탭의 호감도 · 친밀도 맞추기 (실험실 내부 API) */
 @SpringBootTest
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
@@ -36,9 +33,6 @@ class RelationLabTest {
 
     @Autowired
     JdbcTemplate jdbc;
-
-    @Autowired
-    RelationQuery query;
 
     @Test
     void adjustKeepsLedgerAndReportConsistent() throws Exception {
@@ -58,43 +52,62 @@ class RelationLabTest {
         adjust(userId, "{\"points\": 150, \"sessionId\": " + sessionId + "}")
                 .andExpect(jsonPath("$.relation.points").value(100))
                 .andExpect(jsonPath("$.logs[0].delta").value(20));
-        // 점수는 세션 기록으로만 (세션 없는 기록은 리포트 계산에서 빠질 수 있음). 시간만 맞출 때는 세션이 없어도 된다
-        mvc.perform(put("/internal/llm-lab/api/relations")
-                        .param("userId", String.valueOf(userId))
-                        .param("characterId", String.valueOf(CHARACTER))
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"points\": 10}"))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value("SESSION_REQUIRED"));
-        adjust(userId, "{\"presentMinutes\": 125}")
-                .andExpect(jsonPath("$.relation.points").value(100))
-                .andExpect(jsonPath("$.relation.level").value(3))
-                .andExpect(jsonPath("$.relation.totalPresentSeconds").value(7500))
-                .andExpect(jsonPath("$.relation.totalStudySeconds").value(7500));
+        // 테스트 계정 탭은 연결 없이 맞춘다: 기록의 연결 id만 비어 있다 (relation_logs.connection_id는 null 허용)
+        adjust(userId, "{\"points\": 60}")
+                .andExpect(jsonPath("$.relation.points").value(60))
+                .andExpect(jsonPath("$.logs[0].delta").value(-40))
+                .andExpect(jsonPath("$.logs[0].sessionId").doesNotExist());
 
-        // 50 + 기록의 합 = 지금 점수 → 리포트도 같은 값을 계산한다
+        // 50 + 기록의 합 = 지금 점수
         int logSum = jdbc.queryForObject(
                 "SELECT sum(delta) FROM relation_logs l JOIN user_character_relations r ON r.id = l.relation_id"
                         + " WHERE r.user_id = ?",
                 Integer.class,
                 userId);
-        assertThat(50 + logSum).isEqualTo(100);
-        StudySettlement report = query.settlementOf(userId, CHARACTER, sessionId);
-        assertThat(report.pointsBefore()).isEqualTo(50);
-        assertThat(report.pointsAfter()).isEqualTo(100);
+        assertThat(50 + logSum).isEqualTo(60);
 
         mvc.perform(get("/internal/llm-lab/api/relations")
                         .param("userId", String.valueOf(userId))
                         .param("characterId", String.valueOf(CHARACTER)))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.logs.length()").value(2));
+                .andExpect(jsonPath("$.logs.length()").value(3));
     }
 
     @Test
-    void flowPageAndAdjustOnlyFromThisComputer() throws Exception {
-        mvc.perform(get("/internal/llm-lab/flow"))
+    void intimacyStageJumpsBothWaysForEpisodeTesting() throws Exception {
+        // 5단계는 누적 40시간 (하루 2시간 한도라 20일): 에피소드 해금 테스트용으로 바로 맞춘다. 연결 없이도 된다
+        long userId = jdbc.queryForObject(
+                "INSERT INTO users (nickname, email, password) VALUES ('단계', ?, 'x') RETURNING id",
+                Long.class,
+                "stage-" + UUID.randomUUID() + "@test.invalid");
+
+        adjust(userId, "{\"intimacyStage\": 5}")
+                .andExpect(jsonPath("$.intimacyStage").value(5));
+        assertThat(jdbc.queryForObject(
+                        "SELECT credited_seconds FROM user_character_relations WHERE user_id = ?",
+                        Integer.class,
+                        userId))
+                .isEqualTo(144_000);
+        adjust(userId, "{\"intimacyStage\": 2}")
+                .andExpect(jsonPath("$.intimacyStage").value(2));
+        // 테스트 계정 탭의 최근 연결 목록: 운영자가 userId를 몰라도 고른다 (닉네임 · 저장된 단계)
+        jdbc.update(
+                "UPDATE user_character_relations SET last_met_at = now() + interval '1 day' WHERE user_id = ?", userId);
+        mvc.perform(get("/internal/llm-lab/api/relations/recent"))
                 .andExpect(status().isOk())
-                .andExpect(content().contentTypeCompatibleWith(MediaType.TEXT_HTML));
+                .andExpect(jsonPath("$[0].userId").value(userId))
+                .andExpect(jsonPath("$[0].nickname").value("단계"))
+                .andExpect(jsonPath("$[0].intimacyStage").value(2));
+        mvc.perform(put("/internal/llm-lab/api/relations")
+                        .param("userId", String.valueOf(userId))
+                        .param("characterId", String.valueOf(CHARACTER))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"intimacyStage\": 6}"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void adjustOnlyFromThisComputer() throws Exception {
         // 실험실 보안 체인이 이 경로도 맡는다: 토큰이 없으면 이 컴퓨터(loopback)에서 온 요청만
         mvc.perform(put("/internal/llm-lab/api/relations")
                         .param("userId", "1")

@@ -101,7 +101,99 @@ class LlmProviderTest {
                 thinking);
     }
 
+    // --- 구조화 출력 (ADR 0050) ---
+
+    static final tools.jackson.databind.JsonNode SCHEMA = LlmJson.tree("""
+            {"type":"object","properties":{"expression":{"type":"string","enum":["웃음"]},"line":{"type":"string"}},
+             "required":["expression","line"],"additionalProperties":false}""");
+
+    static ProviderRequest withSchema(LlmProperties.Thinking thinking) {
+        ProviderRequest r = request(null, null, "model-x", thinking);
+        return new ProviderRequest(
+                r.purpose(),
+                r.model(),
+                r.system(),
+                r.messages(),
+                r.maxTokens(),
+                r.temperature(),
+                r.reasoningEffort(),
+                r.thinking(),
+                SCHEMA);
+    }
+
+    @Test
+    void anthropicSendsTheSchemaAsOutputFormatNextToEffort() {
+        responseBody = """
+                {"content":[{"type":"text","text":"{}"}],"stop_reason":"end_turn","usage":{"input_tokens":1,"output_tokens":1}}""";
+        new AnthropicProvider(props()).complete(withSchema(new LlmProperties.Thinking(null, "low")), null);
+        tools.jackson.databind.JsonNode out = requestBody.path("output_config");
+        assertThat(out.path("effort").asString()).isEqualTo("low");
+        assertThat(out.path("format").path("type").asString()).isEqualTo("json_schema");
+        assertThat(out.path("format").path("schema")).isEqualTo(SCHEMA);
+    }
+
+    @Test
+    void openAiSendsTheSchemaAsStrictResponseFormat() {
+        responseBody = """
+                {"choices":[{"message":{"content":"{}"},"finish_reason":"stop"}],"usage":{"prompt_tokens":1,"completion_tokens":1}}""";
+        new OpenAiProvider(props()).complete(withSchema(null), null);
+        tools.jackson.databind.JsonNode f = requestBody.path("response_format");
+        assertThat(f.path("type").asString()).isEqualTo("json_schema");
+        assertThat(f.path("json_schema").path("strict").asBoolean()).isTrue();
+        assertThat(f.path("json_schema").path("schema")).isEqualTo(SCHEMA);
+    }
+
+    @Test
+    void noSchemaSendsNoFormat() {
+        responseBody = """
+                {"content":[{"type":"text","text":"응"}],"stop_reason":"end_turn","usage":{"input_tokens":1,"output_tokens":1}}""";
+        new AnthropicProvider(props()).complete(request(null), null);
+        assertThat(requestBody.has("output_config")).isFalse();
+    }
+
     // --- Anthropic ---
+
+    @Test
+    void anthropicPutsACacheBreakpointOnTheCachedTurn() {
+        // 지난 대화의 턴에 둔 캐시 지점은 content 블록 배열로 (cache_control은 블록에만 붙는다, ADR 0047). 나머지 턴은 글 그대로
+        responseBody = """
+                {"content":[{"type":"text","text":"응"}],"stop_reason":"end_turn","usage":{"input_tokens":1,"output_tokens":1}}""";
+        ProviderRequest r = new ProviderRequest(
+                LlmPurpose.CHAT,
+                "model-x",
+                List.of(new Llm.SystemBlock("캐릭터 규칙", true)),
+                List.of(
+                        new Llm.ChatTurn("user", "안녕"),
+                        new Llm.ChatTurn("assistant", "왔어?", true),
+                        new Llm.ChatTurn("user", "응")),
+                300,
+                null,
+                null,
+                null);
+        new AnthropicProvider(props()).complete(r, null);
+
+        assertThat(requestBody.path("messages").get(0).path("content").asString())
+                .isEqualTo("안녕");
+        assertThat(requestBody
+                        .path("messages")
+                        .get(1)
+                        .path("content")
+                        .get(0)
+                        .path("text")
+                        .asString())
+                .isEqualTo("왔어?");
+        assertThat(requestBody
+                        .path("messages")
+                        .get(1)
+                        .path("content")
+                        .get(0)
+                        .path("cache_control")
+                        .path("type")
+                        .asString())
+                .isEqualTo("ephemeral");
+        assertThat(requestBody.path("messages").get(2).path("content").asString())
+                .isEqualTo("응");
+    }
 
     @Test
     void anthropicSendsCacheControlAndReadsUsage() {
@@ -229,7 +321,6 @@ class LlmProviderTest {
         assertThat(requestBody.has("temperature")).isFalse();
         assertThat(r.text()).isEqualTo("반가워");
         assertThat(r.usage()).isEqualTo(new Llm.Usage(100, 0, 2000, 30));
-        assertThat(r.thinkingSeen()).isTrue();
         assertThat(r.stopReason()).isEqualTo("stop");
     }
 

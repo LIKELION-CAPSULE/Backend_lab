@@ -22,6 +22,7 @@ import com.capsule.TestcontainersConfiguration;
 import com.capsule.content.api.AvatarQuery;
 import com.capsule.content.api.BackgroundQuery;
 import com.capsule.content.api.CharacterQuery;
+import com.capsule.content.api.ClosingVoiceQuery;
 import com.capsule.content.api.ContentTypes.AvatarInfo;
 import com.capsule.content.api.ContentTypes.BackgroundInfo;
 import com.capsule.content.api.ContentTypes.CharacterInfo;
@@ -88,20 +89,18 @@ class SessionApiTest {
 
     static final CharacterInfo CHAERIN = new CharacterInfo(
             1,
-            0,
             "채린",
             "https://cdn.capsule.invalid/chaerin.png",
             List.of("같은반"),
             "차갑게 굴지만 나한테만 다정한 짝꿍",
             true,
-            CHAERIN_MODEL,
-            null);
+            CHAERIN_MODEL);
     static final MateInfo CHAERIN_MATE = new MateInfo(
             1,
             "채린",
-            "시험기간 밤, 각자 공부하며 연결 중인 같은 반 친구",
+            "방과 후, 영상통화를 켜 두고 같이 있는 같은 반 친구",
             "ALL",
-            List.of("같은반", "시험기간"),
+            List.of("같은반", "방과후"),
             "https://cdn.capsule.invalid/chaerin/full.png",
             "https://cdn.capsule.invalid/chaerin/card.png",
             null,
@@ -137,6 +136,15 @@ class SessionApiTest {
 
     @Autowired
     SessionService service;
+
+    @Autowired
+    org.springframework.data.redis.core.StringRedisTemplate redis;
+
+    /** 자동 마감은 서버가 여러 대여도 한 번만 돌게 Redis로 잠근다 (ADR 0056): 테스트는 매번 새로 */
+    void autoClose() {
+        redis.delete("session:auto-close");
+        service.autoCloseStale();
+    }
 
     @Autowired
     SessionQuery sessionQuery;
@@ -180,6 +188,11 @@ class SessionApiTest {
     @MockitoBean // 장면 · 에피소드 배경은 dialogue (DialogueTest). 여기서는 받은 배경으로 시작하는지만
     ConnectionOpeningHandler openingHandler;
 
+    @MockitoBean // 표 읽기 · 문장 맞추기는 content ClosingVoiceQueryTest. 여기서는 응답에 실리는지만
+    ClosingVoiceQuery closingVoiceQuery;
+
+    static final String CLOSING_AUDIO = "https://cdn.capsule.invalid/voice/closing/chaerin/01.mp3";
+
     long userId;
 
     @BeforeEach
@@ -192,6 +205,7 @@ class SessionApiTest {
         given(mateQuery.activeMates()).willReturn(List.of(CHAERIN_MATE, COMING_SOON));
         given(characterQuery.find(1L)).willReturn(Optional.of(CHAERIN));
         given(openingHandler.open(anyLong(), anyLong(), anyLong())).willReturn(Opening.NONE); // 장면 · 의상 없는 메이트
+        given(openingHandler.fixed(anyLong(), anyLong())).willReturn(Opening.NONE);
         given(relationQuery.intimacyOf(anyLong(), anyLong(), anyLong())).willReturn(SETTLEMENT);
         given(relationQuery.stage(anyLong(), anyLong())).willReturn(2);
         given(relationCommands.settleIntimacy(anyLong(), anyLong(), anyLong(), any(), anyInt(), anyInt()))
@@ -204,6 +218,8 @@ class SessionApiTest {
             return DRAFT;
         });
         given(closingHandler.close(any(), any())).willReturn(CLOSING_LINE);
+        // 한마디 음성 표 (api.md 22 '한마디 음성'): 채린의 이 문장만 녹음이 있다고 둔다
+        given(closingVoiceQuery.audioUrl(1L, CLOSING_LINE)).willReturn(Optional.of(CLOSING_AUDIO));
         given(reactionQuery.pick(anyLong(), anyString(), any())).willReturn(Reaction.NONE);
         given(backgroundQuery.current(anyLong(), any())).willCallRealMethod();
     }
@@ -408,6 +424,7 @@ class SessionApiTest {
         given(relationQuery.stage(userId, 1L)).willReturn(1);
         given(relationQuery.previewStage(eq(userId), eq(1L), any(), anyInt())).willReturn(1);
         heartbeat(id, 600, 500, 600, 0).andExpect(jsonPath("$.data.stageUp").value(nullValue()));
+        verify(relationQuery).previewStage(eq(userId), eq(1L), any(), eq(600)); // 연결 시간으로 미리 봄 (2026-12-01)
 
         given(relationQuery.previewStage(eq(userId), eq(1L), any(), anyInt())).willReturn(2);
         given(unlockQuery.between(1L, 1, 2)).willReturn(List.of(SHY));
@@ -428,6 +445,83 @@ class SessionApiTest {
     }
 
     static final UnlockInfo NIGHT_UNLOCK = new UnlockInfo(10, "VOICE_LINE", "밤 인사", 3, null, "voice/night.mp3");
+
+    /** 쓰다듬기 횟수 (api.md 21 · 22 · 23 tapCount, 2026-12-01): 누적값 중 큰 값만, 끊기 · 기록 응답에 */
+    @Test
+    void tapCountKeepsTheLargestAndShowsInTheReport() throws Exception {
+        long id = start(userId);
+        backdate(id, 30);
+
+        heartbeatJson(id, "{" + timesJson(600, 500, 600, 0) + ",\"tapCount\":5}")
+                .andExpect(status().isOk());
+        heartbeatJson(id, "{" + timesJson(700, 600, 700, 0) + ",\"tapCount\":3}") // 늦게 온 heartbeat: 줄지 않음
+                .andExpect(status().isOk());
+        heartbeatJson(id, "{" + timesJson(800, 700, 800, 0) + "}").andExpect(status().isOk()); // 없으면 그대로
+        expectError(
+                heartbeatJson(id, "{" + timesJson(900, 800, 900, 0) + ",\"tapCount\":-1}"),
+                400,
+                "INVALID_CONNECTION_TIME");
+        expectError(
+                heartbeatJson(id, "{" + timesJson(900, 800, 900, 0) + ",\"tapCount\":100001}"),
+                400,
+                "INVALID_CONNECTION_TIME");
+        assertThat(jdbc.queryForObject("SELECT tap_count FROM connections WHERE id = ?", Integer.class, id))
+                .isEqualTo(5);
+        // 다른 탭 · 새로고침으로 이어 하면 지금까지의 횟수부터 (17, 2026-12-01)
+        mvc.perform(post("/api/connections/{id}/resume", id).with(login(userId)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.tapCount").value(5));
+
+        mvc.perform(post("/api/connections/{id}/end", id)
+                        .with(login(userId))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{" + timesJson(1000, 900, 1000, 0) + ",\"tapCount\":9}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.tapCount").value(9));
+        mvc.perform(get("/api/connections/{id}", id).with(login(userId)))
+                .andExpect(jsonPath("$.data.tapCount").value(9));
+
+        // 끊기에 없으면 마지막 heartbeat 값, 아무것도 없으면 0
+        long other = start(userId);
+        backdate(other, 30);
+        heartbeatJson(other, "{" + timesJson(600, 500, 600, 0) + ",\"tapCount\":4}")
+                .andExpect(status().isOk());
+        end(other, 700, 600, 700, 0, null).andExpect(jsonPath("$.data.tapCount").value(4));
+        long none = start(userId);
+        backdate(none, 30);
+        end(none, 700, 600, 700, 0, null).andExpect(jsonPath("$.data.tapCount").value(0));
+    }
+
+    /** 22 · 23 firstMeet (2026-12-01): 이 메이트와의 첫 연결만 true, 23으로 다시 봐도 그대로, 취소한 연결은 만남이 아님 */
+    @Test
+    void reportTellsTheFirstMeeting() throws Exception {
+        long cancelled = start(userId); // 전화 받기 연출 중 취소: 만남으로 안 셈
+        end(cancelled, 0, 0, 0, 0, "CANCELLED")
+                .andExpect(jsonPath("$.data.firstMeet").value(false));
+
+        long first = start(userId);
+        backdate(first, 30);
+        end(first, 600, 500, 600, 0, null)
+                .andExpect(jsonPath("$.data.firstMeet").value(true));
+
+        long second = start(userId);
+        backdate(second, 30);
+        end(second, 600, 500, 600, 0, null)
+                .andExpect(jsonPath("$.data.firstMeet").value(false));
+
+        // 뒤에 연결이 생겨도 첫 연결의 기록은 그대로 첫 만남
+        mvc.perform(get("/api/connections/{id}", first).with(login(userId)))
+                .andExpect(jsonPath("$.data.firstMeet").value(true));
+        mvc.perform(get("/api/connections/{id}", second).with(login(userId)))
+                .andExpect(jsonPath("$.data.firstMeet").value(false));
+    }
+
+    ResultActions heartbeatJson(long id, String body) throws Exception {
+        return mvc.perform(post("/api/connections/{id}/heartbeat", id)
+                .with(login(userId))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(body));
+    }
 
     @Test
     void heartbeatStoresTimesAndResumeReturnsThem() throws Exception {
@@ -462,7 +556,7 @@ class SessionApiTest {
                 .andExpect(jsonPath("$.data.cameraOnSeconds").value(1700))
                 .andExpect(jsonPath("$.data.pipSeconds").value(900))
                 .andExpect(jsonPath("$.data.studySeconds").doesNotExist());
-        // 이어하기는 이벤트를 넣지 않는다 (쉬는 시간 없음)
+        // 이어하기는 이벤트를 넣지 않는다
         assertThat(jdbc.queryForObject(
                         "SELECT count(*) FROM connection_events WHERE connection_id = ?", Integer.class, id))
                 .isZero();
@@ -482,7 +576,7 @@ class SessionApiTest {
         // 실제 조회(활성 · 정렬)는 content BackgroundQueryTest. 여기서는 목록 → 응답 모양과 지금 배경 고르기
         given(backgroundQuery.backgrounds(1L))
                 .willReturn(List.of(
-                        new BackgroundInfo("classroom", "교실", "https://cdn.test/bg/classroom.png", "공부할 때", true),
+                        new BackgroundInfo("classroom", "교실", "https://cdn.test/bg/classroom.png", "교실에 있을 때", true),
                         new BackgroundInfo("cafe", "카페", "https://cdn.test/bg/cafe.png", null, false)));
         String body = startRequest(userId, 1)
                 .andExpect(status().isCreated())
@@ -510,7 +604,8 @@ class SessionApiTest {
         // 대화 쪽이 정한 장면의 배경이 있으면 기본 배경이 아니라 그 배경으로 시작하고 연결에 저장 (ADR 0041).
         // 장면의 의상에 모델이 있으면 메이트 모델이 그 의상 모델
         given(openingHandler.open(anyLong(), anyLong(), eq(1L)))
-                .willReturn(new Opening("EP02", "study_room_night", "gym_uniform"));
+                .willReturn(new Opening("EP02", "night_classroom", "gym_uniform", "…왔어? 다들 갔어.", "삐짐"));
+        given(reactionQuery.pick(1L, "삐짐", null)).willReturn(POUT);
         given(outfitQuery.find(1L, "gym_uniform"))
                 .willReturn(Optional.of(new OutfitInfo(
                         "gym_uniform",
@@ -520,27 +615,38 @@ class SessionApiTest {
         given(backgroundQuery.backgrounds(1L))
                 .willReturn(List.of(
                         new BackgroundInfo("classroom_sunset", "노을 교실", "https://cdn.test/bg/ep01.webp", null, true),
-                        new BackgroundInfo("study_room_night", "야자실", "https://cdn.test/bg/ep02.webp", null, false)));
+                        new BackgroundInfo("night_classroom", "야자실", "https://cdn.test/bg/ep02.webp", null, false)));
         String body = startRequest(userId, 1)
                 .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.data.background").value("study_room_night"))
+                .andExpect(jsonPath("$.data.background").value("night_classroom"))
                 .andExpect(jsonPath("$.data.episode").value("EP02"))
                 .andExpect(jsonPath("$.data.outfit.name").value("체육복"))
                 .andExpect(jsonPath("$.data.mate.modelJsonUrl").value("https://cdn.test/chaerin/ep02/model.json"))
+                // 첫마디와 그 대사의 표정 (반응표 감정 이름 → 표정 파일, 2026-11-30)
+                .andExpect(jsonPath("$.data.greeting.line").value("…왔어? 다들 갔어."))
+                .andExpect(jsonPath("$.data.greeting.expression").value("삐짐"))
                 .andReturn()
                 .getResponse()
                 .getContentAsString();
         long id = ((Number) JsonPath.read(body, "$.data.connectionId")).longValue();
         assertThat(jdbc.queryForObject("SELECT background_code FROM connections WHERE id = ?", String.class, id))
-                .isEqualTo("study_room_night");
+                .isEqualTo("night_classroom");
         mvc.perform(post("/api/connections/{id}/resume", id).with(login(userId)))
-                .andExpect(jsonPath("$.data.background").value("study_room_night"))
+                .andExpect(jsonPath("$.data.background").value("night_classroom"))
                 .andExpect(jsonPath("$.data.episode").value("EP02"))
                 .andExpect(jsonPath("$.data.outfit.code").value("gym_uniform"))
                 .andExpect(jsonPath("$.data.mate.modelJsonUrl").value("https://cdn.test/chaerin/ep02/model.json"));
         // 의상이 없는 장면이면 메이트 기본 모델, outfit null
+        // 연결 기록(22 · 23)도 그 연결의 장면 · 의상 (2026-12-01, 기록 화면에서만 기본 의상이던 것)
+        given(openingHandler.fixed(id, 1L)).willReturn(new Opening("EP02", "night_classroom", "gym_uniform"));
         given(openingHandler.open(anyLong(), anyLong(), eq(1L))).willReturn(new Opening("EP01", null, null));
-        end(id, 0, 0, 0, 0, "CANCELLED").andExpect(status().isOk()); // 방금 시작한 연결이라 0초로 끝낸다
+        end(id, 0, 0, 0, 0, "CANCELLED") // 방금 시작한 연결이라 0초로 끝낸다
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.episode").value("EP02"))
+                .andExpect(jsonPath("$.data.outfit.code").value("gym_uniform"))
+                .andExpect(jsonPath("$.data.outfit.imageUrl").value("https://cdn.test/outfit/ep02.webp"));
+        mvc.perform(get("/api/connections/{id}", id).with(login(userId)))
+                .andExpect(jsonPath("$.data.outfit.name").value("체육복"));
         startRequest(userId, 1)
                 .andExpect(jsonPath("$.data.outfit").value(org.hamcrest.Matchers.nullValue()))
                 .andExpect(jsonPath("$.data.mate.modelJsonUrl")
@@ -548,6 +654,33 @@ class SessionApiTest {
     }
 
     // ---- 22 연결 끊기 · 23 연결 기록
+
+    @Test
+    void eventsOverTheLimitInAMinuteAreRejected() throws Exception {
+        // 이벤트마다 이 연결의 이벤트를 다 다시 읽는다: 끝없이 보내면 느려져서 한 사용자 1분 60번 (명세 18, 12/2)
+        long id = start(userId);
+        Instant t0 = startedAt(id);
+        for (int i = 0; i < 60; i++)
+            postEvent(userId, id, "PRESENT", t0.plusMillis(i)).andExpect(status().isCreated());
+        expectError(postEvent(userId, id, "PRESENT", t0.plusSeconds(1)), 429, "TOO_MANY_REQUESTS");
+    }
+
+    @Test
+    void aHeartbeatWhileEndIsDraftingDoesNotKeepTheConnectionOpen() throws Exception {
+        // 끊기는 마무리 초안(LLM)을 트랜잭션 밖에서 몇 초 쓴다. 그사이 heartbeat가 더 큰 연결 시간을 남기면 끊기 본문이 '줄어든 값'이 돼
+        // 400으로 실패했고 연결이 안 닫혀 다시 연결하면 409였다 (12/2) → 그 heartbeat 값으로 끊는다
+        long id = start(userId);
+        backdate(id, 60);
+        given(closingHandler.draft(any())).willAnswer(inv -> {
+            heartbeat(id, 3100, 3000, 3100, 0).andExpect(status().isOk());
+            return DRAFT;
+        });
+
+        end(id, 3000, 2900, 3000, 0, null)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.connectedSeconds").value(3100));
+        startRequest(userId, 1).andExpect(status().isCreated());
+    }
 
     @Test
     void endStoresTimesOnceAndReportRepeatsIt() throws Exception {
@@ -576,7 +709,7 @@ class SessionApiTest {
         verify(relationCommands, times(1)).settleIntimacy(anyLong(), anyLong(), anyLong(), any(), anyInt(), anyInt());
         verify(relationCommands).settleIntimacy(eq(userId), eq(1L), eq(id), any(), eq(2000), eq(3000));
         verify(relationCommands, times(1)).recordUnlocks(userId, List.of(9L));
-        SessionClosing closing = new SessionClosing(id, userId, 1L, "채린", "AUTO_AWAY", 3000, null);
+        SessionClosing closing = new SessionClosing(id, userId, 1L, "채린", "AUTO_AWAY", 3000);
         verify(closingHandler, times(1)).draft(any());
         verify(closingHandler).close(eq(closing), same(DRAFT));
         assertThat(jdbc.queryForMap(
@@ -653,6 +786,7 @@ class SessionApiTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.endType").value("CANCELLED"))
                 .andExpect(jsonPath("$.data.closingLine").value(nullValue()))
+                .andExpect(jsonPath("$.data.closingLineAudioUrl").value(nullValue())) // 한마디가 없으면 음성도 없음
                 .andExpect(jsonPath("$.data.referralReward").value(nullValue()));
         // 23으로 다시 조회해도 같은 모양
         mvc.perform(get("/api/connections/{id}", id).with(login(userId)))
@@ -721,7 +855,7 @@ class SessionApiTest {
                 id);
         long fresh = start(newUserAdult());
 
-        service.autoCloseStale();
+        autoClose();
 
         assertThat(jdbc.queryForMap(
                         "SELECT end_type, ended_at = last_heartbeat_at AS at_heartbeat, connected_seconds,"
@@ -736,8 +870,7 @@ class SessionApiTest {
                 .containsEntry("pip_seconds", 100)
                 .containsEntry("closing_line", CLOSING_LINE);
         verify(relationCommands).settleIntimacy(eq(userId), eq(1L), eq(id), any(), eq(3000), eq(3600));
-        verify(closingHandler)
-                .close(eq(new SessionClosing(id, userId, 1L, "채린", "AUTO_CLOSED", 3600, null)), same(DRAFT));
+        verify(closingHandler).close(eq(new SessionClosing(id, userId, 1L, "채린", "AUTO_CLOSED", 3600)), same(DRAFT));
         assertThat(sessionQuery.find(fresh)).get().matches(SessionInfo::inProgress);
     }
 
@@ -747,7 +880,7 @@ class SessionApiTest {
         backdate(id, 8 * 60);
         jdbc.update("UPDATE connections SET last_heartbeat_at = started_at WHERE id = ?", id);
 
-        service.autoCloseStale();
+        autoClose();
 
         assertThat(jdbc.queryForMap("SELECT end_type, connected_seconds FROM connections WHERE id = ?", id))
                 .containsEntry("end_type", "AUTO_CLOSED")
@@ -859,6 +992,7 @@ class SessionApiTest {
                         jsonPath("$.data.relation.unlocked[0].expressionName").value("shy"))
                 .andExpect(jsonPath("$.data.relation.pointsAfter").doesNotExist())
                 .andExpect(jsonPath("$.data.closingLine").value(CLOSING_LINE))
+                .andExpect(jsonPath("$.data.closingLineAudioUrl").value(CLOSING_AUDIO)) // 22 · 23 같은 값
                 .andExpect(jsonPath("$.data.betaFeedbackAvailable").value(true)) // 오늘 평가 전
                 .andExpect(jsonPath("$.data.referralReward").value(org.hamcrest.Matchers.nullValue()));
     }

@@ -12,6 +12,7 @@ public record CreditSummaryResponse(
         boolean low,
         boolean exhausted,
         boolean attendanceGrantedNow,
+        int businessBalance,
         int todayUsed,
         int invitedFriends) {
 
@@ -24,6 +25,7 @@ public record CreditSummaryResponse(
                 c.low(),
                 c.exhausted(),
                 c.attendanceGrantedNow(),
+                c.businessBalance(),
                 todayUsed,
                 invitedFriends);
     }

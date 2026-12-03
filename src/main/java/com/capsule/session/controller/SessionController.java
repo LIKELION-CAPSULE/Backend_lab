@@ -28,7 +28,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
-/** 2026-11-23 /api/sessions → /api/connections, 12 스터디룸 상세 삭제 (api.md 공통 규칙) */
+/** 2026-11-23 /api/sessions → /api/connections (api.md 공통 규칙) */
 @RestController
 @RequiredArgsConstructor
 public class SessionController {
@@ -36,13 +36,13 @@ public class SessionController {
     private final SessionService service;
 
     @Tag(name = ApiTags.ONBOARDING_HOME)
-    @Operation(summary = "11. 홈 조회", description = "오늘 공부 시간 · 이어하기 · 마지막 메이트 · 메이트 리스트 (명세: api.md 11)")
+    @Operation(summary = "11. 홈 조회", description = "오늘 함께한 시간 · 이어하기 · 마지막 메이트 · 메이트 리스트 (명세: api.md 11)")
     @GetMapping("/api/home")
     public ApiResponse<HomeResponse> home(@LoginUser long userId) {
         return ApiResponse.ok(service.home(userId));
     }
 
-    @Tag(name = ApiTags.STUDY_SESSION)
+    @Tag(name = ApiTags.CONNECTION)
     @Operation(summary = "16. 연결 시작", description = "메이트 1명과 연결 생성 + 메이트 · 내 아바타 모델 (명세: api.md 16)")
     @PostMapping("/api/connections")
     @ResponseStatus(HttpStatus.CREATED)
@@ -56,18 +56,20 @@ public class SessionController {
         }
     }
 
-    @Tag(name = ApiTags.STUDY_SESSION)
-    @Operation(summary = "17. 연결 이어하기", description = "비정상 종료된 연결 이어하기. 끊긴 구간은 자동 휴식 처리 (명세: api.md 17)")
+    @Tag(name = ApiTags.CONNECTION)
+    @Operation(
+            summary = "17. 연결 이어하기",
+            description = "비정상 종료된 연결 이어하기. 마지막 heartbeat 값부터, 끊긴 동안은 시간에 들어가지 않음 (명세: api.md 17)")
     @PostMapping("/api/connections/{connectionId}/resume")
     public ApiResponse<ResumeResponse> resume(@LoginUser long userId, @PathVariable long connectionId) {
         return ApiResponse.ok(service.resume(userId, connectionId));
     }
 
-    @Tag(name = ApiTags.STUDY_SESSION)
+    @Tag(name = ApiTags.CONNECTION)
     @Operation(
             summary = "18. 상태 기록",
-            description = "상태가 바뀌거나 동작(졸음 · 하품 · 손 흔들기 · 고개 돌림)이 감지될 때마다 1건씩 전송"
-                    + " → 저장 + 호감도 반영 → eventId + 캐릭터별 '알아채는' 동작 · 호감도 (명세: api.md 18)")
+            description = "PRESENT 얼굴 보임 · AWAY 자리 비움 · RETURN 돌아옴 · IDLE_TALK 말 걸기를 1건씩 전송"
+                    + " → 저장 → eventId + 메이트 반응(표정) (명세: api.md 18)")
     @PostMapping("/api/connections/{connectionId}/events")
     public ResponseEntity<ApiResponse<EventResponse>> event(
             @LoginUser long userId, @PathVariable long connectionId, @RequestBody EventRequest req) {
@@ -76,7 +78,7 @@ public class SessionController {
                 .body(ApiResponse.ok(res));
     }
 
-    @Tag(name = ApiTags.STUDY_SESSION)
+    @Tag(name = ApiTags.CONNECTION)
     @Operation(summary = "21. heartbeat", description = "1분마다 생존 신호 + 누적 시간 4개 → 청소년 남은 시간 (명세: api.md 21)")
     @PostMapping("/api/connections/{connectionId}/heartbeat")
     public ApiResponse<HeartbeatResponse> heartbeat(
@@ -88,15 +90,15 @@ public class SessionController {
                 service.heartbeat(userId, connectionId, req).orElseThrow(SessionService::invalidConnectionTime));
     }
 
-    @Tag(name = ApiTags.REPORT)
-    @Operation(summary = "22. 연결 끊기", description = "연결 끊기 + 정산 + 관계 갱신 → 시간 · 호감도 변화 (명세: api.md 22)")
+    @Tag(name = ApiTags.CONNECTION_RECORD)
+    @Operation(summary = "22. 연결 끊기", description = "연결 끊기 + 정산 + 관계 갱신 → 시간 · 친밀도 변화 (명세: api.md 22)")
     @PostMapping("/api/connections/{connectionId}/end")
     public ApiResponse<ReportResponse> end(
             @LoginUser long userId, @PathVariable long connectionId, @RequestBody EndRequest req) {
         return ApiResponse.ok(service.end(userId, connectionId, req));
     }
 
-    @Tag(name = ApiTags.REPORT)
+    @Tag(name = ApiTags.CONNECTION_RECORD)
     @Operation(summary = "23. 연결 기록 조회", description = "연결 기록 다시 불러오기 (연결 끊기와 같은 응답) (명세: api.md 23)")
     @GetMapping("/api/connections/{connectionId}")
     public ApiResponse<ReportResponse> report(@LoginUser long userId, @PathVariable long connectionId) {

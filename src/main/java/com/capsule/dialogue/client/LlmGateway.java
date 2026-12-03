@@ -1,6 +1,7 @@
 package com.capsule.dialogue.client;
 
 import com.capsule.common.settings.RuntimeSettings;
+import com.capsule.dialogue.api.DialogueEvents.LlmCalled;
 import com.capsule.dialogue.config.LlmProperties;
 import com.capsule.dialogue.domain.LlmUsage;
 import com.capsule.dialogue.dto.LlmContext;
@@ -18,6 +19,7 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Component;
 
 /**
@@ -35,19 +37,40 @@ public class LlmGateway {
     private final LlmUsageRepository usages;
     private final Clock clock;
     private final LangfuseExporter langfuse;
+    private final ApplicationEventPublisher publisher;
 
     public LlmGateway(
             List<LlmProvider> providers,
             RuntimeSettings<LlmProperties> props,
             LlmUsageRepository usages,
             Clock clock,
-            LangfuseExporter langfuse) {
+            LangfuseExporter langfuse,
+            ApplicationEventPublisher publisher) {
         this.providers = providers.stream().collect(Collectors.toMap(LlmProvider::name, Function.identity()));
         this.props = props;
         this.usages = usages;
         this.clock = clock;
         this.langfuse = langfuse;
+        this.publisher = publisher;
         provider(props.defaults().provider()); // 설정 오타는 앱 시작 때 잡는다
+    }
+
+    /**
+     * 장애 때 지금 어느 공급자로 도는지 로그 한 줄로 보이게 (2026-11-30: 대체 공급자가 기본과 같아 대체가 없던 것을 늦게 알았다).
+     * 지금 값으로: 용도별 공급자(routes[].provider)는 실험실 '운영 설정'이 덮을 수 있다
+     */
+    @org.springframework.context.event.EventListener(org.springframework.boot.context.event.ApplicationReadyEvent.class)
+    public void logProviders() {
+        LlmProperties s = props.current();
+        Map<LlmPurpose, String> routed = new java.util.TreeMap<>();
+        s.routes().forEach((purpose, r) -> {
+            if (present(r.provider())) routed.put(purpose, r.provider());
+        });
+        log.info(
+                "LLM 공급자: 기본 {}, 대체 {}, 용도별 {}",
+                s.provider(),
+                present(s.fallbackProvider()) ? s.fallbackProvider() : "없음",
+                routed);
     }
 
     public Llm.Result complete(
@@ -56,11 +79,33 @@ public class LlmGateway {
             List<Llm.ChatTurn> messages,
             LlmContext ctx,
             Consumer<String> onText) {
+        return complete(purpose, system, messages, ctx, onText, null);
+    }
+
+    /** @param schema 답의 JSON 스키마 (구조화 출력, ADR 0050). 공급자가 이 모양 · enum 밖으로 못 쓰게 막는다 */
+    public Llm.Result complete(
+            LlmPurpose purpose,
+            List<Llm.SystemBlock> system,
+            List<Llm.ChatTurn> messages,
+            LlmContext ctx,
+            Consumer<String> onText,
+            tools.jackson.databind.JsonNode schema) {
         // 호출 한 번은 한 사본으로: 저장하는 순간에 걸쳐도 용도(옛 값) · 모델(새 값)이 섞여 깨지지 않게
         LlmProperties settings = props.current();
         LlmProperties.Route route = settings.route(purpose);
         String primary = primary(settings, ctx, route);
         LlmCallException last = null;
+        // 화면에 글이 나간 스트림은 다시 부르지 않는다: 같은 onText로 처음부터 다시 흘리면 화면 글이 되감기고 비용이 두 배다.
+        // 받는 쪽이 화면에 나갔는지 알면(TextSink) 그 값으로: 숨긴 칸(표정 줄)만 온 때는 대체 공급자로 넘어가도 된다
+        java.util.concurrent.atomic.AtomicBoolean received = new java.util.concurrent.atomic.AtomicBoolean();
+        Consumer<String> sink = onText == null
+                ? null
+                : text -> {
+                    received.set(true);
+                    onText.accept(text);
+                };
+        java.util.function.BooleanSupplier streamed =
+                onText instanceof Llm.TextSink shown ? shown::shown : received::get;
         for (String name : order(settings, ctx, route)) {
             LlmProvider provider = provider(name);
             String model = !name.equals(primary)
@@ -79,7 +124,8 @@ public class LlmGateway {
                     ctx.maxTokens() != null ? ctx.maxTokens() : route.maxTokens(),
                     ctx.temperature() != null ? ctx.temperature() : route.temperature(),
                     p == null ? null : p.reasoningEffort(),
-                    p == null ? null : p.thinkingFor(model)); // 표에 없는 모델(실험에서 고정한 모델 등)은 null = 안 보냄
+                    p == null ? null : p.thinkingFor(model), // 표에 없는 모델(실험에서 고정한 모델 등)은 null = 안 보냄
+                    schema);
             for (int attempt = 0; ; attempt++) {
                 if (ctx.deadline() != null && !Instant.now(clock).isBefore(ctx.deadline())) {
                     // 서비스가 이미 대체 대사로 넘어갔다: 결과가 버려질 호출은 시작하지 않는다 (기록할 호출도 없음)
@@ -88,16 +134,18 @@ public class LlmGateway {
                 long t0 = System.nanoTime();
                 Llm.Result r;
                 try {
-                    r = provider.complete(req, onText);
+                    r = provider.complete(req, sink);
                 } catch (LlmCallException e) {
                     record(ctx, req, name, null, e.getMessage(), t0);
                     last = e;
+                    if (streamed.getAsBoolean()) throw e; // 서비스가 대체 대사로 (재시도 · 대체 공급자 없이)
                     if (!e.retryable() || attempt >= settings.maxRetries()) break;
                     pause();
                     continue;
                 } catch (RuntimeException e) {
                     record(ctx, req, name, null, e.toString(), t0);
                     last = LlmCallException.unexpected(name, e);
+                    if (streamed.getAsBoolean()) throw last;
                     break;
                 }
                 if (LlmCallException.REFUSAL.equals(r.stopReason())) {
@@ -198,6 +246,13 @@ public class LlmGateway {
                     Instant.now(clock)));
         } catch (RuntimeException e) {
             log.warn("llm_usages 기록 실패 (호출 결과는 그대로 씀)", e);
+        }
+        try {
+            // 운영 신호 (ADR 0056): 하루 비용 · 실패 셈. 실험실 · 평가 호출은 서비스 비용이 아니라 뺀다
+            if (LlmContext.APP.equals(ctx.source()))
+                publisher.publishEvent(new LlmCalled(req.purpose().name(), req.model(), cost, error != null));
+        } catch (RuntimeException e) {
+            log.debug("LLM 호출 신호 실패 (호출 결과는 그대로 씀): {}", e.toString());
         }
     }
 

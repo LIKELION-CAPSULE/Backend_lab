@@ -17,6 +17,9 @@ public interface CreditGrantRepository extends JpaRepository<CreditGrant, Long> 
 
     boolean existsByUserIdAndKindAndSource(long userId, String kind, String source);
 
+    /** 52 출석한 날 수 (출석 건은 하루 한 줄) */
+    long countByUserIdAndKind(long userId, String kind);
+
     /** 33 invitedFriends: 초대한 사람 몫만 (받은 사람 몫은 친구를 초대한 게 아니라서 빼고 센다) */
     @Query("select count(g) from CreditGrant g where g.userId = :userId and g.kind = 'INVITE'" + " and g.source like '%"
             + CreditGrant.INVITER_SUFFIX + "'")

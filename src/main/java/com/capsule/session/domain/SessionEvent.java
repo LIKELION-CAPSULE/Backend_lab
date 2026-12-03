@@ -39,7 +39,6 @@ public class SessionEvent {
     private long sessionId;
 
     private String type;
-    private boolean falsePositive;
     private Instant occurredAt;
 
     public SessionEvent(long sessionId, String type, Instant occurredAt) {

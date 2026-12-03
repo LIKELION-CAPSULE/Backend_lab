@@ -34,7 +34,7 @@ public class ChatMessage {
     private UUID requestId;
     private String sender;
     private String content;
-    private String signal; // 사용자 말의 종류 (SignalType 이름). 답장을 저장할 때 채운다
+    // 컬럼 signal(사용자 말의 종류)은 2026-11-30부터 쓰지 않는다 (ADR 0051). 컬럼 삭제는 운영 배포 뒤 새 마이그레이션
     private Instant createdAt;
 
     /** 흐름 카드에 넣은 시각. null이면 아직 (2026-11-23: 지우지 않고 대화방 기록으로 남김) */
@@ -55,8 +55,14 @@ public class ChatMessage {
     /** 신고로 가린 시각 (api.md 41). 대화방 · 이전 대화에서 빠진다 */
     private Instant hiddenAt;
 
-    /** CHARACTER만: 메이트 답의 숨긴 칸(속 · 행동 · 표정, ADR 0039). 다음 턴 프롬프트에만 쓰고 화면에는 안 나간다 */
+    /** CHARACTER만: 메이트 답의 숨긴 칸(표정 · 지문 줄, ADR 0039). 다음 턴 프롬프트에 쓰고, 지문은 narration으로 화면에도 */
     private String aside;
+
+    /**
+     * CHARACTER만: 19 상태 반응이면 그 trigger 이름(AWAY · AWAY_2 · RETURN · IDLE), 답장(20)은 null (ADR 0047).
+     * 반응 대사도 대화에 남겨 다음 답장 · 반응 · 흐름 카드가 메이트가 방금 한 말을 안다. 32 대화방 기록에는 안 나간다
+     */
+    private String reaction;
 
     public ChatMessage(
             long conversationId, long sessionId, UUID requestId, String sender, String content, Instant now) {
@@ -82,6 +88,25 @@ public class ChatMessage {
         ChatMessage m = new ChatMessage(conversationId, sessionId, requestId, CHARACTER, content, now);
         m.mode = mode;
         return m;
+    }
+
+    /** 19 상태 반응 대사 (reaction = trigger 이름). 숨긴 칸은 답장과 같은 모양(표정 · 지문 줄) */
+    public static ChatMessage reaction(
+            long conversationId,
+            long sessionId,
+            UUID requestId,
+            String reaction,
+            String content,
+            String aside,
+            Instant now) {
+        ChatMessage m = new ChatMessage(conversationId, sessionId, requestId, CHARACTER, content, now);
+        m.reaction = reaction;
+        m.aside = aside;
+        return m;
+    }
+
+    public boolean isReaction() {
+        return reaction != null;
     }
 
     public ChatMessage withAside(String aside) {

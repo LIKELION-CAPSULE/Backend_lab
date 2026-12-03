@@ -2,7 +2,7 @@ package com.capsule.session.adapter;
 
 import com.capsule.content.api.CharacterQuery;
 import com.capsule.content.api.ContentTypes.CharacterInfo;
-import com.capsule.session.repository.StudySessionRepository;
+import com.capsule.session.repository.MateConnectionRepository;
 import com.capsule.user.api.ActiveSessionLookup;
 import com.capsule.user.api.UserTypes.ActiveSessionSummary;
 import java.util.Optional;
@@ -15,7 +15,7 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 public class ActiveSessionLookupAdapter implements ActiveSessionLookup {
 
-    private final StudySessionRepository sessions;
+    private final MateConnectionRepository sessions;
     private final CharacterQuery characters;
 
     @Override

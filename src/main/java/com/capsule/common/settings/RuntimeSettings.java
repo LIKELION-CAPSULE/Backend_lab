@@ -47,6 +47,9 @@ public final class RuntimeSettings<T> {
     private final JsonMapper json;
     private final ReentrantLock lock = new ReentrantLock(); // 저장과 다시 읽기의 순서. synchronized는 가상 스레드를 묶어 둔다
     private final AtomicBoolean reloading = new AtomicBoolean();
+    /** 이미 경고한 '바꿀 수 없는 칸' (다시 읽을 때마다 같은 경고가 쌓이지 않게) */
+    private final java.util.Set<String> warnedLocked = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
     private volatile Snapshot<T> snap;
 
     private record Snapshot<T>(T value, JsonNode overrides, Instant updatedAt, long loadedAt) {}
@@ -222,19 +225,37 @@ public final class RuntimeSettings<T> {
                         : new Snapshot<>(s.value(), s.overrides(), s.updatedAt(), System.nanoTime());
                 return;
             }
-            T value;
+            T value = applyKeepingValid(overrides);
+            snap = new Snapshot<>(value, overrides, updatedAt, System.nanoTime());
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /**
+     * 저장된 값으로 다시 읽기: 검사에 걸리면 그 칸만 버리고(ERROR 로그에 칸 이름) 나머지 저장값은 살린다.
+     * 예전엔 한 칸만 틀려도 그 구역 전체가 yml 값으로 돌아갔다 (검사가 엄격해지면 실험실에서 바꾼 다른 값까지 말없이 사라짐).
+     * 어느 칸인지 모르는 오류(형식 등)면 그때만 yml 값
+     */
+    private T applyKeepingValid(JsonNode overrides) {
+        ObjectNode kept = json.createObjectNode();
+        overrides.properties().forEach(e -> kept.set(e.getKey(), e.getValue()));
+        while (true) {
             try {
-                value = apply(overrides);
+                return apply(kept);
             } catch (RuntimeException e) {
+                Object path = e instanceof ApiException a ? a.detail().get("path") : null;
+                if (path instanceof String p && kept.has(p)) {
+                    log.error("저장된 운영 설정 {}.{}가 맞지 않아 그 칸만 yml 값으로 돎: {}", section, p, ((ApiException) e).detail());
+                    kept.remove(p);
+                    continue;
+                }
                 log.error(
                         "저장된 운영 설정 {}가 맞지 않아 yml 값으로 돎: {}",
                         section,
                         e instanceof ApiException a ? a.detail() : e.toString());
-                value = defaults;
+                return defaults;
             }
-            snap = new Snapshot<>(value, overrides, updatedAt, System.nanoTime());
-        } finally {
-            lock.unlock();
         }
     }
 
@@ -242,7 +263,8 @@ public final class RuntimeSettings<T> {
         ObjectNode tree = json.valueToTree(defaults);
         for (Map.Entry<String, JsonNode> e : overrides.properties()) {
             if (paths.contains(e.getKey())) set(tree, e.getKey(), e.getValue());
-            else log.warn("운영 설정 {}의 {}는 이제 바꿀 수 없는 칸이라 무시", section, e.getKey());
+            else if (warnedLocked.add(e.getKey()))
+                log.warn("운영 설정 {}의 {}는 이제 바꿀 수 없는 칸이라 무시 (다시 저장하면 사라짐)", section, e.getKey());
         }
         T value;
         try {

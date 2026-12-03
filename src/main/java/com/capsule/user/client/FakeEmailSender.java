@@ -12,7 +12,7 @@ import org.springframework.stereotype.Component;
 
 /**
  * 메일을 보내지 않고 마지막 번호만 들고 있다. E2E 테스트가 {@link #lastCode}로 번호를 읽으므로 public.
- * Brevo 키(CAPSULE_BREVO_KEY)가 있으면 실제 메일(BrevoEmailSender)을 쓰고 이 빈은 뜨지 않는다. 개발 서버는 카카오만 Fake로 둘 수 있다
+ * Brevo 키(CAPSULE_BREVO_KEY)가 있으면 실제 메일(BrevoEmailSender)을 쓰고 이 빈은 뜨지 않는다. 개발 서버(dev-server)는 카카오도 Fake로 못 둔다 (FakeKakaoClient, 12/2)
  */
 @Component
 @Profile({"local", "test"}) // 설정값을 잘못 켜도 운영에서는 뜨지 않게

@@ -1,13 +1,13 @@
 package com.capsule.dialogue.service;
 
-import static com.capsule.relation.api.RelationTypes.START_POINTS;
-
 import com.capsule.common.error.ApiException;
 import com.capsule.common.error.CommonErrorCode;
 import com.capsule.common.settings.RuntimeSettings;
 import com.capsule.common.time.ClockConfig;
 import com.capsule.content.api.CharacterQuery;
 import com.capsule.content.api.ContentTypes.CharacterInfo;
+import com.capsule.content.api.ContentTypes.MateInfo;
+import com.capsule.content.api.MateQuery;
 import com.capsule.dialogue.client.LlmGateway;
 import com.capsule.dialogue.client.LlmJson;
 import com.capsule.dialogue.config.DialogueProperties;
@@ -30,6 +30,7 @@ import com.capsule.dialogue.dto.LlmContext;
 import com.capsule.dialogue.dto.LlmPurpose;
 import com.capsule.dialogue.dto.PlaygroundRequest;
 import com.capsule.dialogue.dto.PlaygroundResult;
+import com.capsule.dialogue.dto.PolicyState;
 import com.capsule.dialogue.dto.RatingRequest;
 import com.capsule.dialogue.dto.ReactionLine;
 import com.capsule.dialogue.dto.UsageSummary;
@@ -47,14 +48,12 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.function.Function;
-import java.util.stream.Collectors;
 import java.util.stream.IntStream;
-import org.springframework.jdbc.core.JdbcTemplate;
+import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -64,10 +63,11 @@ import org.springframework.transaction.annotation.Transactional;
  * 실제 세션·사용자 데이터는 건드리지 않고, 결과는 실험실 테이블과 llm_usages(source=LAB)에만 남긴다.
  */
 @Service
+@RequiredArgsConstructor
 public class LabService {
 
-    private static final List<String> TRIGGERS =
-            List.of("GREETING", "AWAY", "RETURN", "DROWSY", "YAWN", "WAVE", "HEAD_TURN");
+    /** 반응 trigger (베타 이벤트 2026-11-23: 동작 DROWSY · YAWN · WAVE · HEAD_TURN은 없어짐) */
+    private static final List<String> TRIGGERS = List.of("GREETING", "AWAY", "RETURN", "IDLE");
 
     private static final ExecutorService THREADS = Executors.newVirtualThreadPerTaskExecutor();
 
@@ -91,51 +91,18 @@ public class LabService {
     private final LabSessionRepository sessions;
     private final LabTurnRepository turns;
     private final LlmUsageRepository usages;
-    private final Map<String, ChatPipeline> pipelines;
-    private final ChatReplier replier;
-    private final ChatScorer scorer;
+    private final SceneChatPipeline scene;
+    private final PolicyService policy;
     private final ReactionWriter reactionWriter;
     private final ClosingWriter closingWriter;
     private final MemoryKeeper memoryKeeper;
     private final LlmGateway gateway;
     private final CharacterQuery characters;
+    private final MateQuery mates;
     private final RuntimeSettings<LlmProperties> llmProps;
     private final RuntimeSettings<DialogueProperties> dialogueProps;
     private final JdbcClient jdbc;
     private final Clock clock;
-
-    public LabService(
-            LabSessionRepository sessions,
-            LabTurnRepository turns,
-            LlmUsageRepository usages,
-            List<ChatPipeline> pipelines,
-            ChatReplier replier,
-            ChatScorer scorer,
-            ReactionWriter reactionWriter,
-            ClosingWriter closingWriter,
-            MemoryKeeper memoryKeeper,
-            LlmGateway gateway,
-            CharacterQuery characters,
-            RuntimeSettings<LlmProperties> llmProps,
-            RuntimeSettings<DialogueProperties> dialogueProps,
-            JdbcTemplate jdbcTemplate,
-            Clock clock) {
-        this.sessions = sessions;
-        this.turns = turns;
-        this.usages = usages;
-        this.pipelines = pipelines.stream().collect(Collectors.toMap(ChatPipeline::name, Function.identity()));
-        this.replier = replier;
-        this.scorer = scorer;
-        this.reactionWriter = reactionWriter;
-        this.closingWriter = closingWriter;
-        this.memoryKeeper = memoryKeeper;
-        this.gateway = gateway;
-        this.characters = characters;
-        this.llmProps = llmProps;
-        this.dialogueProps = dialogueProps;
-        this.jdbc = JdbcClient.create(jdbcTemplate);
-        this.clock = clock;
-    }
 
     public LabMeta meta() {
         List<LabMeta.Route> routes = Arrays.stream(LlmPurpose.values())
@@ -152,16 +119,20 @@ public class LabService {
                         .sorted(Map.Entry.comparingByKey())
                         .map(e -> new LabMeta.Provider(e.getKey(), e.getValue()))
                         .toList(),
-                pipelines.keySet().stream().sorted().toList(),
-                dialogueProps.current().chatPipeline(),
                 routes,
                 Arrays.stream(PromptKey.values())
                         .map(k -> new LabMeta.Key(k.key(), k.format(), k.description()))
                         .toList(),
-                // 스터디룸이 없어져 활성 캐릭터 전부 (2026-11-23). 모델 없는 준비 중 메이트는 대화할 수 없어 뺀다
+                // 활성 캐릭터 전부. 모델 없는 준비 중 메이트는 대화할 수 없어 뺀다
                 characters.active().stream()
                         .filter(c -> c.model() != null)
-                        .map(c -> new LabMeta.Character(c.id(), c.name()))
+                        .map(c -> new LabMeta.Character(
+                                c.id(),
+                                c.name(),
+                                mates.find(c.id())
+                                        .map(MateInfo::stageNames)
+                                        .filter(Objects::nonNull)
+                                        .orElse(List.of())))
                         .toList(),
                 TRIGGERS,
                 llmProps.current().lab().token() != null
@@ -186,9 +157,7 @@ public class LabService {
     public LabSessionView create(LabSessionRequest r) {
         if (r.characterId() == null) throw new ApiException(DialogueErrorCode.CHARACTER_REQUIRED);
         character(r.characterId());
-        String pipeline = pipeline(
-                        r.pipeline() == null ? dialogueProps.current().chatPipeline() : r.pipeline())
-                .name();
+        String pipeline = pipeline(r.pipeline());
         String title = r.title() == null || r.title().isBlank() ? "실험 " + Instant.now(clock) : r.title();
         LabSession s = sessions.save(new LabSession(
                 title,
@@ -211,6 +180,7 @@ public class LabService {
     public LabSessionView reset(long id) {
         LabSession s = find(id);
         turns.deleteBySession(id);
+        policy.forget(-id);
         s.touch(Instant.now(clock));
         return view(s, List.of(), 0);
     }
@@ -218,6 +188,7 @@ public class LabService {
     @Transactional
     public void delete(long id) {
         sessions.delete(find(id)); // 턴은 FK ON DELETE CASCADE
+        policy.forget(-id);
     }
 
     /** 한 턴: 서비스와 같은 파이프라인을 실험 조건으로 부른다. 실패한 턴도 남긴다 (오류를 보려고) */
@@ -225,7 +196,8 @@ public class LabService {
         LabSession s = find(sessionId);
         LabConfig config = config(s.getConfig());
         List<ChatLine> history = new ArrayList<>();
-        for (LabTurn t : turns.findByLabSessionIdOrderById(sessionId)) {
+        List<LabTurn> past = turns.findByLabSessionIdOrderById(sessionId);
+        for (LabTurn t : past) {
             if (t.getReply() == null) continue;
             history.add(new ChatLine(ChatMessage.USER, t.getUserText()));
             // 서비스처럼 메이트 답의 표정 · 지문 칸도 다음 턴 프롬프트에 (chat_messages.aside와 같은 값)
@@ -236,27 +208,55 @@ public class LabService {
         LlmContext ctx = LlmContext.lab(LlmContext.LAB, config);
         long t0 = System.nanoTime();
         ChatOutcome out = null;
+        Integer delta = null;
+        ChatScore score = null;
         String error = null;
         try {
-            out = chatTurn(pipeline(s.getPipeline()), input(character(s.getCharacterId()), config, history, text), ctx);
+            // 대화 상태 (v10, ADR 0057): 실험 대화방도 서비스와 같은 정책. ponytail: 상태 키는 대화방 id의 음수 (connection_id와 안 겹침)
+            PolicyService.TurnPlan plan = policy.plan(
+                    -sessionId,
+                    s.getCharacterId(),
+                    config.relationLevelOrDefault(),
+                    history,
+                    text,
+                    config.episode(),
+                    ctx);
+            out = scene.reply(input(character(s.getCharacterId()), config, history, text, plan.policy()), ctx);
+            policy.commit(-sessionId, plan, out.reply());
+            // 호감도 (ADR 0058): 서비스처럼 이 턴 점수를 방의 지금 호감도에 더한 만큼. 하루 상한 등 계정 규칙은 없음
+            score = plan.score();
+            int now = affinity(config, past);
+            delta = Math.clamp(now + score.deltaFrom(now), 0, 100) - now;
         } catch (RuntimeException e) {
             error = e.toString();
         }
         int ms = (int) elapsedMs(t0);
         List<LlmUsage> used = usages.findByTraceIdOrderById(ctx.traceId());
+        Map<String, Object> trace = new LinkedHashMap<>(out == null ? Map.of() : out.trace());
+        if (score != null) trace.put("signal", score.signal().name()); // 화면의 '말 종류'
         LabTurn turn = turns.save(new LabTurn(
                 sessionId,
                 ctx.traceId(),
                 text,
                 out == null ? null : out.reply(),
                 out == null ? null : out.emotion(),
-                points(out, s.getCharacterId()),
+                delta,
                 error,
                 ms,
                 cost(used),
-                LlmJson.write(out == null ? Map.of() : out.trace()),
+                LlmJson.write(trace),
                 Instant.now(clock)));
         return view(turn, used);
+    }
+
+    /** 방의 지금 호감도: 시작 값 + 턴마다 바뀐 만큼, 0~100 */
+    static int affinity(LabConfig config, List<LabTurn> list) {
+        int sum = list.stream()
+                .map(LabTurn::getAffinity)
+                .filter(Objects::nonNull)
+                .mapToInt(Integer::intValue)
+                .sum();
+        return Math.clamp(config.affinityOrDefault() + sum, 0, 100);
     }
 
     @Transactional
@@ -276,22 +276,20 @@ public class LabService {
         Map<String, Long> pinned = config.pinnedOrEmpty();
         Function<LlmContext, Map<String, Object>> call = switch (r.kind()) {
             case "chat" -> {
-                ChatPipeline p =
-                        pipeline(r.pipeline() == null ? dialogueProps.current().chatPipeline() : r.pipeline());
+                pipeline(r.pipeline());
                 String message = required(r.message(), "message");
                 yield ctx -> {
-                    ChatOutcome o = chatTurn(p, input(c, config, history, message), ctx);
-                    return map(
-                            "reply",
-                            o.reply(),
-                            "emotion",
-                            o.emotion(),
-                            "signal",
-                            o.signal(),
-                            "affinity",
-                            points(o, c.id()),
-                            "trace",
-                            o.trace());
+                    // 한 번 실행은 상태 없이 시작 (v10: 정책은 서비스와 같게, 상태는 이 호출 안에서만)
+                    PolicyService.TurnPlan plan = policy.plan(
+                            new PolicyState(),
+                            c.id(),
+                            config.relationLevelOrDefault(),
+                            history,
+                            message,
+                            config.episode(),
+                            ctx);
+                    ChatOutcome o = scene.reply(input(c, config, history, message, plan.policy()), ctx);
+                    return map("reply", o.reply(), "emotion", o.emotion(), "trace", o.trace());
                 };
             }
             case "reaction" -> {
@@ -308,7 +306,14 @@ public class LabService {
                             // 서비스(19)처럼 최근 몇 줄만
                             PromptVars.tail(history, dialogueProps.current().reactionContextLines()),
                             pinned,
-                            ctx);
+                            ctx,
+                            policy.reactionPlan(
+                                            new PolicyState(),
+                                            c.id(),
+                                            config.relationLevelOrDefault(),
+                                            trigger,
+                                            config.episode())
+                                    .facts());
                     return map("content", l.content(), "narration", l.narration(), "emotion", l.emotion());
                 };
             }
@@ -327,16 +332,6 @@ public class LabService {
                                                 .filter(l -> !l.isBlank())
                                                 .toList(),
                                 history,
-                                pinned,
-                                ctx));
-            case "closing" ->
-                ctx -> map(
-                        "closingLine",
-                        closingWriter.closingLine(
-                                c,
-                                nickname,
-                                r.seconds() == null ? 3300 : r.seconds(),
-                                r.endType() == null ? "NORMAL" : r.endType(),
                                 pinned,
                                 ctx));
             // 기억 만들기 미리보기: 실험 조건의 '아는 사실' + 대화 기록 + 사용자 말 → 결정(무시 · 저장 · 고치기 · 지우기)과 쓸 한 줄. 저장하지 않음
@@ -364,12 +359,6 @@ public class LabService {
         return usages.findTop100ByOrderByIdDesc().stream().map(UsageView::from).toList();
     }
 
-    public List<UsageView> trace(UUID traceId) {
-        return usages.findByTraceIdOrderById(traceId).stream()
-                .map(UsageView::from)
-                .toList();
-    }
-
     public List<UsageSummary> usageSummary(int days) {
         return jdbc.sql(USAGE_SUMMARY)
                 .param("zone", ClockConfig.KST.getId())
@@ -382,19 +371,22 @@ public class LabService {
     // --- 공통 (EvalService도 씀) ---
 
     public static ChatInput input(CharacterInfo c, LabConfig config, List<ChatLine> history, String text) {
+        return input(c, config, history, text, null);
+    }
+
+    public static ChatInput input(
+            CharacterInfo c, LabConfig config, List<ChatLine> history, String text, ChatInput.Policy policy) {
         return new ChatInput(
                 c,
                 config.nicknameOrDefault(),
                 config.relationLevelOrDefault(),
                 config.summary(),
-                config.factsOrEmpty(),
-                config.memoriesOrEmpty(),
                 history,
                 text,
                 config.pinnedOrEmpty(),
                 config.factsOrEmpty().stream().map(ChatInput.Note::profile).toList(),
                 config.episode(),
-                0); // 실험실은 늘 이야기의 첫 대목
+                policy);
     }
 
     public static BigDecimal cost(List<LlmUsage> used) {
@@ -412,24 +404,11 @@ public class LabService {
         return json == null ? LabConfig.EMPTY : LlmJson.read(json, LabConfig.class);
     }
 
-    /** 서비스(20)와 같은 한 턴: 답장 + 신호 */
-    public ChatOutcome chatTurn(ChatPipeline pipeline, ChatInput in, LlmContext ctx) {
-        return replier.reply(pipeline, in, ctx);
-    }
-
-    /**
-     * 서비스였다면 이 턴의 호감도 점수 (세션 반복 규칙 · 하루 상한 전, 비율 감점은 50점 기준). 실험실은 호감도를 바꾸지 않는다
-     */
-    public Integer points(ChatOutcome o, long characterId) {
-        if (o == null || o.signal() == null) return null;
-        ChatScore s = scorer.score(characterId, o.signal(), List.of());
-        return s.lossPercent() > 0 ? Math.min(s.points(), -(START_POINTS * s.lossPercent() + 99) / 100) : s.points();
-    }
-
-    public ChatPipeline pipeline(String name) {
-        ChatPipeline p = pipelines.get(name);
-        if (p == null) throw new ApiException(DialogueErrorCode.UNKNOWN_PIPELINE);
-        return p;
+    /** 파이프라인 이름 (실험 대화방 · 평가 실행에 저장). 비우면 SCENE, 다른 이름은 모름 (SIMPLE은 2026-11-30에 지움, ADR 0051) */
+    public String pipeline(String name) {
+        if (name != null && !name.equals(SceneChatPipeline.SCENE))
+            throw new ApiException(DialogueErrorCode.UNKNOWN_PIPELINE);
+        return SceneChatPipeline.SCENE;
     }
 
     public CharacterInfo character(long id) {

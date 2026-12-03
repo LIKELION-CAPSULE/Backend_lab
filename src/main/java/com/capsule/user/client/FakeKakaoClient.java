@@ -13,7 +13,9 @@ import org.springframework.stereotype.Component;
  * 카카오 키(capsule.kakao.rest-api-key)가 있으면 실제 카카오(HttpKakaoClient)를 쓰고 이 빈은 뜨지 않는다
  */
 @Component
-@Profile({"local", "test"}) // 설정값을 잘못 켜도 운영에서는 뜨지 않게 (아무 코드로나 로그인됨)
+// 설정값을 잘못 켜도 운영에서는 뜨지 않게 (아무 코드로나 로그인됨). 베타 서버는 local 위에 dev-server를 얹어 돌아서(ADR 0056)
+// local만 보면 키가 빈 값으로 들어갔을 때 여기가 떴다 → dev-server면 빼서 카카오 빈이 없어 시작에 실패하게 (12/2 보안 점검)
+@Profile("(local | test) & !dev-server")
 @ConditionalOnExpression("${capsule.fake-integrations:false} and '${capsule.kakao.rest-api-key:}'.isBlank()")
 public class FakeKakaoClient implements KakaoClient {
 

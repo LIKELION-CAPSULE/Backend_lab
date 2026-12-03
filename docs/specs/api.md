@@ -55,6 +55,12 @@
 | 49 | 인증 | POST | `/api/auth/social/KAKAO/signup` | 카카오 가입 완료 |
 | 50 | 연결 | GET | `/api/mates/{mateId}/episodes` | 에피소드 목록 |
 | 51 | 연결 | PUT | `/api/mates/{mateId}/episode` | 에피소드 고르기 |
+| 52 | 크레딧 | GET | `/api/attendance` | 출석 상태 |
+| 53 | 크레딧 | POST | `/api/attendance/check-in` | 오늘 출석하기 |
+| 54 | 연결 | GET | `/api/connections` | 끝난 연결 목록 |
+| 55 | 대화 | DELETE | `/api/mates/{mateId}/messages/{messageId}` | 메시지 지우기 |
+| 56 | 온보딩 · 홈 | GET | `/api/me/consents` | 약관 동의 내역 |
+| 57 | 온보딩 · 홈 | PUT | `/api/me/consents/{code}` | 선택 약관 동의 · 철회 |
 
 순서 15는 노션에 없음 (번호 비어 있음). 본문의 순서는 대체로 번호순이고, 49는 6 바로 뒤에 있다.
 
@@ -64,7 +70,7 @@
 - 노션: https://app.notion.com/p/40cb9a07e5928153a1a9cc534c62d0b7 (상위 페이지의 '공통 규칙' 섹션)
 
 - 인증: `Authorization: Bearer <accessToken>`. '인증: 불필요' API는 이 헤더를 보지 않음
-- 시각(`startedAt` 등)은 UTC ISO-8601 (예: `2026-11-07T05:00:02Z`). 날짜 · 시간(`dueDate` · `dueTime`)은 한국 날짜 · 시간 그대로
+- 시각(`startedAt` 등)은 UTC ISO-8601 (예: `2026-11-07T05:00:02Z`). 날짜만 있는 값(`birthDate` 등)은 한국 날짜 그대로. '하루'는 한국 시간 0시(자정)에 바뀐다 (16 '하루 기준'). 단 출석 크레딧은 받은 다음 날 오전 5시에 사라진다 (33 '크레딧 규칙')
 - 성공 응답 모양 (2026-11-19 결정). 본문이 있는 성공 응답은 모두 `data`로 감싼다. **각 API의 🛬 Response 표와 예시는 `data` 안의 내용**이다 (예: 1번 `terms[]` → `data.terms[]`)
 
 ```json
@@ -90,7 +96,15 @@
 | 401 | AUTH_TOKEN_EXPIRED | 토큰이 만료됐거나 잘못됨 → '토큰 갱신' 후 다시 요청 |
 | 404 | NOT_FOUND | 없는 경로 (토큰이 있을 때. 토큰 없이 부르면 401 UNAUTHORIZED가 먼저) |
 | 405 | METHOD_NOT_ALLOWED | 경로는 있지만 메서드가 틀림 (404와 같이 토큰이 있을 때) |
+| 413 | PAYLOAD_TOO_LARGE | 요청 본문이 64KB를 넘음 (`/internal/**` 말고 전부. 2026-12-02: 경로를 디코딩해서 본다, 옛 `/api/**`는 `/%61pi/…`로 빠졌다. 지금 가장 긴 요청도 수 KB라 정상 화면에서는 나지 않음) |
 | 500 | INTERNAL_ERROR | 서버 오류 |
+
+- 허용한 프론트 주소(CORS) 밖의 `Origin`으로 온 `/api/**` 요청은 컨트롤러 전에 **403 (본문 `Invalid CORS request`, 위 에러 모양 아님)**. 브라우저가 다른 사이트에서 사용자 쿠키(리프레시 토큰)를 싣고 부르는 것을 막는 자리라 프론트 화면에서는 나지 않음. `Origin`이 없는 요청(브라우저 밖 도구)은 해당 없음
+- 접속 주소(로그인 · 메일 · 초대 코드 · 출시 알림 · 로그인 화면 메이트의 횟수 제한 기준): 프론트 프록시(서버)가 부를 때는 `X-Capsule-Proxy-Secret`(백엔드와 나눈 비밀)과 `X-Capsule-Client-Ip`(사용자 IP 하나)를 붙인다. 비밀이 맞고 IP 하나의 모양이면 그 IP, 아니면 Railway 엣지가 붙인 X-Forwarded-For 맨 오른쪽, 그것도 없으면 연결 주소. 사용자 IP는 실행 환경의 플랫폼 헤더 하나에서만 꺼낸다(Vercel `x-vercel-forwarded-for`, Cloudflare Worker `cf-connecting-ip`). 다른 플랫폼의 헤더는 사용자가 꾸밀 수 있다. 비밀은 비공개 채널로 나누고 백엔드는 `CAPSULE_PROXY_SECRET`, 프론트는 `BACKEND_PROXY_SECRET`. 브라우저에서 직접 부를 때는 두 헤더를 붙이지 않는다
+
+> 2026-12-02 (프론트 협의): 접속 주소 헤더 추가. 프론트가 프록시를 거쳐 부르면 백엔드에는 프록시 주소만 보여, 주소당 횟수 제한이 사용자 전체 공용이었다 (ADR 0052 '남은 일')
+
+> 2026-12-01 (보안 리뷰): 413 PAYLOAD_TOO_LARGE 추가 (지금까지는 본문 크기 상한이 없어 아주 큰 JSON을 보내면 서버 메모리를 썼다). CORS 403은 원래 동작을 적은 것
 
 ## 1. GET /api/terms — 약관 조회
 - 분류: 인증
@@ -178,7 +192,17 @@
 
 > ✅ **202 Accepted**
 
-> ❌ **400** INVALID_EMAIL · **409** EMAIL_ALREADY_USED · **429** TOO_MANY_REQUESTS (1분에 1번)
+> ❌ **400** INVALID_EMAIL · **409** EMAIL_ALREADY_USED · **429** TOO_MANY_REQUESTS (아래 '요청 제한')
+
+#### 요청 제한
+
+보안 기본값 (메일 폭탄 · 발송 비용 · 인증번호 맞히기 방지). 넘으면 429 TOO_MANY_REQUESTS.
+
+- 같은 이메일: 1분에 1번, 24시간에 10번
+- 같은 접속 주소: 인증번호 · 비밀번호 재설정 메일(25)을 합쳐 1시간에 20번. 접속 주소는 프록시가 붙인 보낸 쪽 주소(X-Forwarded-For)
+- 그 이메일이 24시간 안에 인증번호를 15번 틀렸으면(3) 그 24시간이 지날 때까지
+
+> 2026-12-01: 같은 이메일 24시간 한도 · 접속 주소 한도 · 틀린 횟수 누적 차단 추가 (보안 리뷰). 지금까지는 같은 이메일 1분 1번뿐이라 이메일을 바꿔 가며 메일을 무제한 보낼 수 있었고, 번호를 새로 받으면 틀린 횟수가 0으로 돌아갔다
 
 ## 3. POST /api/auth/email/verification/confirm — 이메일 인증 확인
 - 분류: 인증
@@ -219,7 +243,9 @@
 
 > ✅ **200 OK**
 
-> ❌ **400** INVALID_CODE (`detail.remainingAttempts` = 남은 시도 횟수, SCR-51 '(2/5)') · CODE_EXPIRED · **429** TOO_MANY_ATTEMPTS (5회 틀리면 번호 폐기)
+> ❌ **400** INVALID_CODE (`detail.remainingAttempts` = 남은 시도 횟수, SCR-51 '(2/5)') · CODE_EXPIRED · **429** TOO_MANY_ATTEMPTS (한 번호를 5회 틀리면 번호 폐기. 같은 이메일로 24시간 안에 15회 틀리면 그 24시간이 지날 때까지 확인 · 새 번호 요청(2) 모두 막힘)
+
+> 2026-12-01: 같은 이메일 24시간 15회 누적 차단 추가 (보안 리뷰). 번호를 새로 받아도 틀린 횟수가 이어진다
 
 > 2026-11-24 (화면 대조): INVALID_CODE에 `detail.remainingAttempts` 추가
 
@@ -333,7 +359,18 @@
 
 > ✅ **200 OK**
 
-> ❌ **401** INVALID_CREDENTIALS (무엇이 틀렸는지는 알려주지 않음) · **429** LOGIN_LOCKED (5회 실패 시 10분 잠금)
+> ❌ **401** INVALID_CREDENTIALS (무엇이 틀렸는지는 알려주지 않음) · **429** LOGIN_LOCKED (아래 '잠금') · **429** TOO_MANY_REQUESTS (같은 접속 주소에서 1분에 20번 넘게 로그인 시도)
+
+#### 잠금 · 요청 제한
+
+- 같은 이메일을 같은 접속 주소에서 5회 틀리면 그 주소에서만 10분 잠금 (LOGIN_LOCKED). 다른 주소(다른 기기 · 네트워크)의 그 사람은 계속 로그인할 수 있다
+- 같은 이메일을 여러 접속 주소에서 합쳐 1시간에 30회 틀리면 그 이메일 10분 잠금 (LOGIN_LOCKED, 어느 주소든)
+- 같은 접속 주소의 로그인 시도는 1분에 20번까지 (맞든 틀리든, 넘으면 TOO_MANY_REQUESTS)
+- 로그인에 성공하면 그 이메일의 틀린 횟수를 지운다. 비밀번호 재설정(26)도 잠금을 푼다
+- 없는 이메일 · 비밀번호 없는 계정도 비밀번호 비교와 같은 시간이 걸리게 한다 (응답 시간으로 가입 여부를 알 수 없게)
+- 접속 주소는 프록시가 붙인 보낸 쪽 주소(X-Forwarded-For)
+
+> 2026-12-01 (보안 리뷰): 잠금을 이메일 하나 → (이메일, 접속 주소)로. 지금까지는 남의 이메일로 5번 틀리면 그 사람이 어디서도 로그인하지 못했다. 여러 주소에서 나눠 맞혀 보는 것은 이메일 1시간 30회로 막고, 이메일을 바꿔 가며 맞혀 보는 것은 접속 주소 1분 20번으로 막는다
 
 > 2026-11-23: 잠금 5분 → 10분 (피그마 WF K SCR-51 AU-1, 초안 값)
 
@@ -392,7 +429,7 @@
 
 > ✅ **200 OK** (이미 가입한 사용자)
 
-> ❌ **400** INVALID_REQUEST (`deviceHash` 없음) · **401** SOCIAL_AUTH_FAILED (인가 코드 만료 · 오류) · **403** KAKAO_SIGNUP_REQUIRED (새 사용자, 아래) · **403** BETA_FULL (새 사용자인데 정원이 참. 이미 가입한 사람은 로그인됨)
+> ❌ **400** INVALID_REQUEST (`deviceHash` 없음) · **401** SOCIAL_AUTH_FAILED (인가 코드 만료 · 오류. 카카오 서버 장애는 로그인 실패가 아니라 **500** INTERNAL_ERROR: 장애로 알리려고, 2026-12-01 확인) · **403** KAKAO_SIGNUP_REQUIRED (새 사용자, 아래) · **403** BETA_FULL (새 사용자인데 정원이 참. 이미 가입한 사람은 로그인됨)
 
 새 사용자 (2026-11-26):
 
@@ -473,9 +510,11 @@
 
 액세스 토큰(30분)이 만료되면 리프레시 토큰 쿠키로 새 토큰을 받습니다. 리프레시 토큰은 쓸 때마다 교체됩니다.
 
+> 2026-12-01: 방금 교체한 리프레시 토큰이 10초 안에 다시 오면(탭 두 개 · 401을 받은 요청 둘이 동시에 갱신) 401 대신 그때 준 새 리프레시 토큰을 그대로 다시 줍니다(액세스 토큰만 새로). 새 토큰을 이미 썼거나 로그아웃했으면 401. 프론트가 갱신을 한 번만 보내지 않아도 로그아웃되지 않게.
+
 #### 와이어프레임 대조
 
-화면 요소 없음 (공통). 특히 H07 공부 중(50분 이상)에도 토큰이 만료되므로 필수.
+화면 요소 없음 (공통). 특히 연결 화면을 오래 켜 둔 동안(30분 이상)에도 토큰이 만료되므로 필수.
 
 - 저장: Redis · 인증: 리프레시 토큰 쿠키
 
@@ -500,8 +539,8 @@
 
 ## 8. GET /api/me — 내 정보 조회
 - 분류: 온보딩 · 홈
-- 설명: 내 정보 + 온보딩 필요 여부 + 진행 중 세션(H18 판단)
-- 와이어프레임: 로그인 직후 분기 · H03 헤더 · H18
+- 설명: 내 정보 + 온보딩 필요 여부 + 진행 중 연결(SCR-20 이어하기 판단)
+- 와이어프레임: 로그인 직후 분기 · SCR-20
 - 노션: https://app.notion.com/p/b63b9a07e5928365a77c8137046b0b34
 
 #### 설명
@@ -546,6 +585,7 @@
 | onboardingRequired | Boolean | 아바타 **또는** 생년월일이 없으면 true (닉네임은 가입 때 받음. 카카오 가입자와 베타 전 가입자는 온보딩에서 생년월일을 받음) |
 | activeConnection | Object | 진행 중 연결 `connectionId`, `mateId`, `mateName`, `startedAt`. 없으면 null |
 | profileImage | String | 프로필 이미지 = 아바타 썸네일. 아바타 설정 전이면 null |
+| avatarId | Long | 고른 아바타 id (9 아바타 목록의 `id`, 10에서 보낸 값). 아바타 설정 전이면 null (2026-12-02) |
 | birthDate | String | `YYYY-MM-DD`. 없으면 null |
 | isMinor | Boolean | 만 19세 미만이면 true (한국 날짜 기준). 생년월일이 없으면 false |
 | honorific | String | 호칭 (메이트가 나를 부르는 이름). 없으면 null → 메이트는 닉네임으로 부름 |
@@ -558,6 +598,10 @@
 > 2026-11-23 (12/1 베타): `birthDate` · `isMinor` · `honorific` · `aboutMe` · `referralCode` 추가, `onboardingRequired`에 생년월일 조건 추가
 
 > 2026-11-23 (12/1 베타 7단계): `credits` 추가. 이 조회에서 그날 출석 크레딧이 지급된다 (33 '크레딧 규칙')
+>
+> 2026-11-29: 이 조회에서는 출석분을 주지 않는다. 출석은 53 버튼으로 (33 '크레딧 규칙')
+
+> 2026-12-02 (프론트 정합): `avatarId` 추가. 프론트가 이 값을 읽는데 없어서, 이 브라우저가 고른 값이나 썸네일 주소로 추측했다 (새 브라우저에서 현재 아바타가 틀리게 보임)
 
 > 2026-11-23 (12/1 베타 3단계): `activeSession` → `activeConnection` (`roomId` · `roomName` 삭제, `characterName` → `mateName`, `mateId` 추가)
 
@@ -569,10 +613,11 @@
   "onboardingRequired": false,
   "activeConnection": { "connectionId": 512, "mateId": 1, "mateName": "채린", "startedAt": "2026-11-07T05:00:02Z" },
   "profileImage" : "profile_image_url.com",
+  "avatarId": 3,
   "birthDate": "2001-04-10",
   "isMinor": false,
   "honorific": "승희야",
-  "aboutMe": "백엔드 개발 공부 중",
+  "aboutMe": "요즘 고양이 영상에 빠짐",
   "referralCode": "CAP-7K2Q",
   "credits": { "todayRemaining": 2500, "attendanceRemaining": 1500, "attendanceExpiresAt": "2026-12-01T20:00:00Z", "inviteBalance": 1000, "low": false, "exhausted": false }
 }
@@ -596,11 +641,11 @@
 
 | 화면 요소 | 이 API가 하는 일 |
 | --- | --- |
-| H02 '공부하는 나의 모습 · 아바타 미리보기' | 완성형 아바타 모델 · 썸네일 |
+| H02 '나의 모습 · 아바타 미리보기' | 완성형 아바타 모델 · 썸네일 |
 | H02 헤어 · 의상 · 외모 · 배경 탭, '헤어 1~8' | 목업 (API 없음) |
-| H02 '카메라를 끄면 이 아바타가 보여요' (문구 변경 필요: 공부 중 내 칸은 영상 대신 이 아바타) | 같은 모델을 H07 내 칸에서 씀 |
+| H02 '카메라를 끄면 이 아바타가 보여요' (연결 중 내 캠 타일은 영상 대신 이 아바타) | 같은 모델을 연결 화면 내 캠 타일에서 씀 |
 
-> ⚠️ 기획 (2026-11-05): 카메라를 켜도 H07 내 칸에는 영상 대신 아바타를 보여주고, 아바타가 사용자 동작(고개 돌림 · 하품 · 졸음 · 손 흔들기)을 따라 한다. **따라 하기는 프론트가 카메라 감지 결과로 직접** 한다 (서버 API 없음, 18 '규칙' 참고)
+> ⚠️ 기획 (2026-11-05): 카메라를 켜도 연결 화면 내 캠 타일에는 영상 대신 아바타를 보여주고, 아바타가 사용자 동작(고개 돌림 · 하품 · 졸음 · 손 흔들기)을 따라 한다. **따라 하기는 프론트가 카메라 감지 결과로 직접** 한다 (서버 API 없음, 18 '규칙' 참고)
 
 - 아바타 모델 조건: 얼굴 트래킹용 표준 파라미터(`ParamAngleX` · `ParamAngleY` · `ParamAngleZ` · `ParamEyeLOpen` · `ParamEyeROpen` · `ParamMouthOpenY`)가 있어야 함. 손을 따라 하려면 팔 · 손목 파라미터가 있는 모델이고 상반신에 손이 보이는 구도여야 함 (예: Live2D 공식 샘플 Haru · Chitose. 2D 모델이라 팔이 움직이는 범위는 모델이 정한 만큼). 없으면 손은 따라 하지 않음 (확정 필요)
 
@@ -717,7 +762,7 @@ H02에서 아바타를 저장하면 `onboardingRequired`가 false가 되고 H03 
 
 | 이름 | 타입 | 설명 |
 | --- | --- | --- |
-| todayPresentSeconds | Integer | 오늘(오전 5시 기준) 끝낸 연결의 함께한 시간 합(초). 진행 중 연결은 빠짐 |
+| todayPresentSeconds | Integer | 오늘(0시 기준) 끝낸 연결의 함께한 시간 합(초). 진행 중 연결은 빠짐 |
 | todayConnectedSeconds | Integer | 오늘 끝낸 연결의 연결 시간 합(초) |
 | activeConnection | Object | 진행 중 연결 (내 정보 조회와 같은 형태). 없으면 null |
 | lastMate | Object | 마지막으로 연결한 메이트 `id` · `name` · `illustrationUrl`. 연결한 적 없으면 null |
@@ -729,7 +774,7 @@ H02에서 아바타를 저장하면 `onboardingRequired`가 false가 되고 H03 
   "activeConnection": null,
   "lastMate": { "id": 1, "name": "채린", "illustrationUrl": "https://cdn.../chaerin/full.png" },
   "mates": [
-    { "id": 1, "name": "채린", "oneLiner": "시험기간 밤, 각자 공부하며 연결 중인 같은 반 친구", "ageRating": "ALL", "hashtags": ["같은반", "시험기간"], "cardImageUrl": "https://cdn.../chaerin/card.png", "comingSoon": false },
+    { "id": 1, "name": "채린", "oneLiner": "담임이 정해 준 방과 후 짝꿍", "ageRating": "ALL", "hashtags": ["쌀쌀맞음", "자존심", "속은 다정함"], "cardImageUrl": "https://cdn.../chaerin/card.png", "comingSoon": false },
     { "id": 2, "name": "준비 중", "oneLiner": null, "ageRating": "ALL", "hashtags": [], "cardImageUrl": null, "comingSoon": true }
   ]
 }
@@ -755,6 +800,8 @@ H02에서 아바타를 저장하면 `onboardingRequired`가 false가 되고 H03 
 
 > 2026-11-24 (화면 대조): 일정 저장 · 조회(13 · 14)를 지움. `user_memories`는 남기고(이미 저장된 일정은 대화 프롬프트가 계속 읽음, 탈퇴 때 지움) 새로 쌓는 길만 막음
 
+> 2026-11-29: 남은 일정도 대화 프롬프트(20)에 더는 넣지 않는다 (옛 공부 일정 '시험 · 목표' 정리). `user_memories`는 탈퇴 때 지우기만 한다
+
 ## 14. GET /api/me/memories — 내 일정 조회
 - 분류: 마이페이지
 - 설명: **삭제** (2026-11-24 (화면 대조)). 13과 같이 지움. 부르면 404 NOT_FOUND
@@ -764,7 +811,7 @@ H02에서 아바타를 저장하면 `onboardingRequired`가 false가 되고 H03 
 ## 16. POST /api/connections — 연결 시작
 - 분류: 연결
 - 설명: 메이트 1명과 연결 생성 + 메이트 · 내 아바타 모델
-- 와이어프레임: H06 시작하기 → H07
+- 와이어프레임: SCR-13 '연결하기' → 연결 화면
 - 노션: https://app.notion.com/p/515b9a07e59282da86b901b17c7c86fc
 
 > 2026-11-23 (12/1 베타 3단계): 룸 · 캐릭터 · 목표 시간 → 메이트(`mateId`) 하나. 목표 시간 · 룸 · 배경 삭제, `character` → `mate`, 모델에 `format`. 인사 · 첫 만남 · 크레딧 · 설정 · 청소년 남은 시간은 다음 단계
@@ -809,13 +856,17 @@ H02에서 아바타를 저장하면 `onboardingRequired`가 false가 되고 H03 
 | serverTime | String | 서버 시각 (타이머 보정) |
 | firstMeet | Boolean | 이 메이트와 처음 연결이면 true (SCR-49 첫 만남) |
 | relation | Object | 친밀도 `stage`(1~5) · `stageName` (상단 바, 5단계 · 2026-11-23) |
-| greeting | Object | 인사 반응 `trigger`(`GREETING`) · `intensity`(null) · `line` · `expression` · `audio`. `line`은 대사 생성 전이라 지금은 null, `expression`은 반응표의 표정 이름 (없으면 null), `audio`는 음성 단계 전이라 null |
-| minorRemainingSeconds | Integer | 만 19세 미만이면 오늘(오전 5시 기준) 남은 연결 시간(초), 아니면 null |
+| greeting | Object | 인사 반응 `trigger`(`GREETING`) · `intensity`(null) · `line` · `expression` · `audio`. `line`은 메이트의 첫마디: 이 연결 장면의 '최초 연결 시' 미리 쓴 대사(캐릭터 설정 `character_lines` GREETING 중 그 장면이 열리는 단계 묶음, 연결마다 돌려 씀. 에피소드가 없는 메이트는 친밀도 단계 묶음). 대사가 없으면 null. 프론트는 연결 화면 말풍선에 띄운다. 19 반응 대사처럼 대화(`chat_messages`, `reaction` = `GREETING`, 숨긴 칸에 "사용자와 영상통화가 막 연결됐다" 상황 줄 · 표정)에 저장돼 이번 연결의 다음 답장(20 · 28) · 반응(19)이 메이트가 방금 인사한 것을 안다(첫 답장에서 다시 인사하지 않게, 2026-12-01). 연결마다 한 줄이라 17 이어하기가 다시 저장하지 않는다. 대화방 기록(32)에 `trigger: GREETING`으로 나온다(2026-12-01, 옛: 안 나옴). `expression`은 대사에 붙은 표정이 있으면 그 표정, 없으면 반응표의 GREETING 표정 (둘 다 없으면 null). `audio`는 null (2026-11-30) |
+| minorRemainingSeconds | Integer | 만 19세 미만이면 오늘(0시 기준) 남은 연결 시간(초), 아니면 null |
 | credits | Object | 상단 바 '오늘 남은 크레딧' (33의 `Credits`, 7단계 · 2026-11-23) |
 | backgrounds | Array | 이 메이트의 배경 전체 `code` · `name` · `imageUrl` (정렬 순서). 프론트가 미리 받아 두고 20 · 28의 `background`가 오면 바꿈. 배경이 없는 메이트면 빈 배열 |
 | background | String | 지금 배경 `code`. 에피소드에 배경이 붙은 메이트(채린 · 서도현)는 이 연결에 고정한 에피소드의 배경, 아니면 메이트 기본 배경. 배경이 없는 메이트면 null |
 | episode | String | 이 연결의 장면(에피소드) 코드(`EP01`). 연결이 끝날 때까지 그대로. 에피소드가 없는 메이트면 null (2026-11-29) |
-| outfit | Object | 이 장면의 의상 `code` · `name` · `imageUrl`(의상 그림, 없으면 null). 의상에 Live2D 모델이 등록돼 있으면 `mate`의 모델 칸(`format` · `modelJsonUrl` · … · `reactionsUrl`)이 그 의상 모델이다. 의상이 없는 메이트 · 장면이면 null (2026-11-29) |
+| outfit | Object | 이 장면의 의상 `code` · `name` · `imageUrl`(의상 그림, 없으면 null). 의상에 Live2D 모델이 등록돼 있으면 `mate`의 모델 칸(`format` · `modelJsonUrl` · … · `reactionsUrl`)이 그 의상 모델이다. 의상이 없는 메이트 · 장면이면 null (2026-11-29). **Aliving2D 모델(`format` `ALIVING2D_V2`)은 모델 하나 안에서 갈아입는다**: 플레이어 `player.outfits`에서 `label`이 `outfit.code`와 같은 의상을 찾아 `setOutfit(name)`, 없거나 `outfit`이 null이면 `setOutfit('default')` (2026-11-29 ADR 0041 추가) |
+
+> 2026-12-01: 첫마디(`greeting.line`)를 대화에 저장한다는 것을 적음 (ADR 0053에서 코드가 먼저 바뀜. 32에 안 나오는 것은 그대로)
+
+> 2026-11-30: `greeting.line`에 메이트 첫마디(그 장면의 '최초 연결 시' 미리 쓴 대사)를 넣음 (옛: 늘 null이라 연결해도 메이트가 먼저 말하지 않았음)
 
 > 2026-11-29 (에피소드 배경 · 의상, ADR 0041): 장면(에피소드)을 연결 시작에서 정한다(옛: 처음 말할 때). 에피소드에 배경이 붙어 있으면 `background`가 그 배경이고, 연결이 끝날 때까지 바뀌지 않는다(20 '배경'). 의상도 장면을 따라 `outfit`으로, 의상 모델이 있으면 `mate` 모델이 바뀐다. 장면 · 배경 · 의상은 다음 연결에서 바뀐다(친밀도가 올랐거나 51로 골랐으면)
 
@@ -835,7 +886,7 @@ H02에서 아바타를 저장하면 `onboardingRequired`가 false가 되고 H03 
   "serverTime": "2026-11-07T05:00:02Z",
   "firstMeet": false,
   "relation": { "stage": 3, "stageName": "친구" },
-  "greeting": { "trigger": "GREETING", "intensity": null, "line": null, "expression": "웃음", "audio": null },
+  "greeting": { "trigger": "GREETING", "intensity": null, "line": "…왔냐. 늦었잖아. 빨리 앉기나 해.", "expression": null, "audio": null },
   "minorRemainingSeconds": null,
   "credits": { "todayRemaining": 1320, "attendanceRemaining": 1320, "attendanceExpiresAt": "2026-11-07T20:00:00Z", "inviteBalance": 0, "low": false, "exhausted": false },
   "backgrounds": [
@@ -857,13 +908,16 @@ H02에서 아바타를 저장하면 `onboardingRequired`가 false가 되고 H03 
 
 #### 하루 기준 · 청소년 3시간
 
-- 하루는 한국 시간 오전 5시에 바뀐다 (오늘 = 오전 5시부터 다음 날 오전 5시 전까지). 홈의 오늘 시간 · 청소년 3시간에 같은 기준
+- 하루는 한국 시간 0시(자정)에 바뀐다 (오늘 = 0시부터 다음 날 0시 전까지). 홈의 오늘 시간 · 청소년 3시간 · 내 기록(38) · 친밀도 하루 한도(22) · 베타 평가(42) · 출석(52 · 53)에 같은 기준
+- 예외: 출석 크레딧이 사라지는 시각만 받은 다음 날 오전 5시 (33 '크레딧 규칙')
+
+> 2026-12-01: 하루가 바뀌는 시각을 오전 5시 → 0시로 (성욱). 출석 크레딧 소멸은 다음 날 오전 5시 그대로
 - 청소년 남은 시간 = 3시간 − (오늘 끝난 연결의 연결 시간 합 + 진행 중 연결의 마지막 heartbeat 연결 시간)
 
 ## 17. POST /api/connections/{connectionId}/resume — 연결 이어하기
 - 분류: 연결
 - 설명: 비정상으로 나간 연결(탭 닫힘 · 새로고침 · 네트워크 끊김) 이어서 연결하기. 마지막 heartbeat 값부터
-- 와이어프레임: H18 이어서 시작할게 · H04 진행 중인 공부로
+- 와이어프레임: SCR-20 이어하기 팝업 '○○과 다시 연결할까요?'
 - 노션: https://app.notion.com/p/93ab9a07e59283a19ef981931ec863cf
 
 #### 한 줄 요약
@@ -877,9 +931,9 @@ H02에서 아바타를 저장하면 `onboardingRequired`가 false가 되고 H03 
 | 화면 요소 | 이 API가 하는 일 |
 | --- | --- |
 | SCR-20 '○○과 다시 연결할까요?' | 내 정보 · 홈 조회의 `activeConnection`이 있으면 팝업 |
-| H18 '이어서 시작할게' | 이 API → H07로 복귀 |
-| H18 '닫기' | 호출 안 함. 세션은 그대로 남음 |
-| H03 '이어서 공부하기' · H04 '진행 중인 공부로 돌아가기' | 이 API |
+| SCR-20 '다시 연결하기' | 이 API → 연결 화면으로 복귀 |
+| SCR-20 '닫기' | 호출 안 함. 연결은 그대로 남음 |
+| 홈 '다시 연결하기'(진행 중 연결이 있을 때) | 이 API |
 
 - 테이블: `connections`, `connection_events` · 인증: 필요
 
@@ -891,6 +945,7 @@ H02에서 아바타를 저장하면 `onboardingRequired`가 false가 되고 H03 
 | --- | --- | --- |
 | connectionId · mate · avatar · me · serverTime · minorRemainingSeconds |  | '연결 시작' 응답과 같음 (`startedAt` · `firstMeet` · `greeting`은 없음) |
 | connectedSeconds · presentSeconds · cameraOnSeconds · pipSeconds | Integer | 마지막 heartbeat 값 (받은 적 없으면 0) → 타이머를 여기서부터 이어서 |
+| tapCount | Integer | 지금까지 받은 쓰다듬기 횟수 (21 · 22 `tapCount` 중 가장 큰 값, 없으면 0) → 여기서부터 이어서 센다 (2026-12-01) |
 | backgrounds · background | | '연결 시작'과 같음. `background`는 끊기기 전 마지막 배경, 그 배경이 그사이 지워졌거나 비활성이면 기본 배경 (2026-11-23 메이트 배경) |
 | episode · outfit | | '연결 시작'과 같음. 이 연결을 시작할 때 정한 장면 · 의상 그대로 (2026-11-29) |
 
@@ -914,7 +969,10 @@ H02에서 아바타를 저장하면 `onboardingRequired`가 false가 되고 H03 
 
 #### 서버가 하는 일
 
-1. `last_heartbeat_at`만 지금으로 갱신 (자동 마감이 6시간 뒤로 밀림). 이벤트는 넣지 않음
+1. `last_heartbeat_at`을 지금으로 갱신 (자동 마감이 6시간 뒤로 밀림). 이벤트는 넣지 않음
+2. 장면 · 의상은 시작(16) 때 이 연결에 고정한 것을 다시 읽는다 (`episode` · `outfit`). 첫마디는 응답에 없다. 이 연결의 첫마디 줄(16 `greeting`)이 대화에 이미 있으면 그대로 두고, 없으면(첫마디를 저장하기 전에 시작한 연결) 이때 한 줄 저장한다
+
+> 2026-12-01: 2번을 적음 (옛: "`last_heartbeat_at`만 갱신". 코드는 장면을 다시 읽고 첫마디 줄이 없으면 저장하고 있었음)
 
 #### 이 API 다음에 할 일
 
@@ -926,7 +984,7 @@ H02에서 아바타를 저장하면 `onboardingRequired`가 false가 되고 H03 
 - 설명: 카메라 상태(얼굴 보임 · 자리 비움 · 복귀)와 말 걸기 타이머를 1건씩 전송 → 저장 → eventId + 메이트 반응(표정)
 - 와이어프레임: 연결 화면 카메라 인식 · 말 걸기 빈도
 
-> 2026-11-23 (12/1 베타 4단계): **이벤트 4종으로 바꿈** `PRESENT` · `AWAY` · `RETURN` · `IDLE_TALK` (쉬는 시간 · 동작 이벤트 삭제). 응답은 `{eventId, reaction}`, 호감도는 이벤트로 바뀌지 않음(친밀도는 함께한 시간으로). 대사(`line`)는 아직 19번으로. 아래 '이벤트 8종' 이후 옛 내용은 참고로만 남김 (실제 규칙은 바로 아래 '베타 이벤트')
+> 2026-11-23 (12/1 베타 4단계): **이벤트 4종으로 바꿈** `PRESENT` · `AWAY` · `RETURN` · `IDLE_TALK` (쉬는 시간 · 동작 이벤트 삭제). 응답은 `{eventId, reaction}`, 호감도는 이벤트로 바뀌지 않음(친밀도는 함께한 시간으로). 대사(`line`)는 아직 19번으로. 옛 이벤트 8종 내용은 2026-11-29에 지움 (규칙은 바로 아래 '베타 이벤트')
 
 #### 베타 이벤트 (2026-11-23)
 
@@ -948,134 +1006,37 @@ H02에서 아바타를 저장하면 `onboardingRequired`가 false가 되고 H03 
 
 1. 프론트 타이머: 설정(29 · 16 `settings`) `talkFrequency`가 `QUIET`면 안 함, `SOMETIMES`면 3분, `OFTEN`이면 1분 (2026-11-25 정함)
 2. 마지막 대화(사용자가 보낸 말 · 받은 답장 · 반응 대사) 뒤로 그 시간 동안 대화가 없고 얼굴이 보이는 상태(`PRESENT` · `RETURN` 뒤)일 때 `IDLE_TALK`를 보낸다. 자리 비움 중에는 멈추고, 돌아오면 처음부터 센다. 보낸 뒤에도 처음부터 센다
-3. 응답 `eventId`로 19를 불러 대사를 받아 말풍선으로 보여 준다 (`IDLE` 대사는 LLM이 최근 대화를 보고 만든다. 7초 넘거나 실패하면 미리 쓴 대사)
-- 간격은 정함(성욱 2026-11-25). 조건 · 말투는 확정 필요 (J-20)
+3. 응답 `eventId`로 19를 불러 대사를 받아 말풍선으로 보여 준다 (`IDLE` 대사는 LLM이 최근 대화와 그 장면의 소재 하나를 보고 만든다. 7초 넘거나 실패하면 미리 쓴 대사)
+- 간격은 정함(성욱 2026-11-25). 사용자가 설정 `talkFrequency`로 조절하는 지금 방식 그대로 (PM 2026-11-30, J-20)
 
 ```json
 { "eventId": 12344, "reaction": { "trigger": "AWAY", "intensity": 2, "line": null, "expression": "삐짐", "audio": null } }
 ```
 
-#### (옛 내용) 공부 상태 기록
-- 노션: https://app.notion.com/p/7d3b9a07e59282318ed48104d03bd4c9
-
-#### 한 줄 요약
-
-![image.png](notion-file-block://b74b9a07-e592-82d0-a789-010ebef8cbd1/3bf86178-a4f3-4541-a33a-9e890e79dd3b?space_id=838cb83b-0307-45ee-872a-9da44a7ba809&name=image.png)
-
-공부 중 상태가 바뀌거나 동작이 감지되면 **그때마다 1건씩** 보냅니다. 서버는 저장하고 **호감도를 바로 반영**한 뒤, `eventId`와 함께 캐릭터가 바로 재생할 **'알아채는' 짧은 동작(모션 · 표정)** 을 돌려줍니다. 대사는 19번으로 받습니다.
-
-> 📏 시간 계산(자리 지킴 · 자리 비움)은 **자리에 있다 / 없다**뿐입니다. 졸음 · 하품 · 손 흔들기 · 고개 돌림은 캐릭터 반응을 위한 **동작 이벤트**라 시간 계산에 쓰지 않습니다. 고개 돌림도 '시선 이탈 시간'으로 세지 않습니다 (DB에서도 GAZE_AWAY 제거).
-
-#### 이벤트 8종
-
-> 2026-11-04: 동작 이벤트 3종(`DROWSY` · `YAWN` · `WAVE`) 추가. 프론트가 졸음 · 하품 · 손 흔들기를 감지할 수 있게 됨
-
-> 2026-11-04 (2차): 이름 '상태 변화 전송' → '공부 상태 기록'. 동작 이벤트는 같은 type 1분에 한 번(프론트 · 서버 둘 다), 서버는 1분 안에 다시 오면 무시. 시간 · 상태 판단은 상태 이벤트 4종만(공부 종료 정산 · 세션 이어하기 · heartbeat 포함). 타입은 서버 enum `STATE` / `MOTION`
-
-> 2026-11-04 (3차): 동작 이벤트 `HEAD_TURN`(고개 돌림) 추가. 프론트 감지가 안정돼서. 다른 동작 이벤트와 같이 상태 · 시간 계산에 쓰지 않음
-
-> 2026-11-04 (호감도 최종안): 동작 이벤트는 0점(확정). 첫 만남 +5 삭제 → 연속 출석. 돌아옴 0점(확정). 자리 비움은 1분 넘게 비웠을 때만 감점(임시)
-
-| type | 종류 | 언제 | 시간 분류 | 호감도 (숫자는 임시, 설정 `capsule.relation`) |
-| --- | --- | --- | --- | --- |
-| `FOCUS` | 상태 | 공부 시작 직후, 휴식 · 일시정지 끝 | 자리 지킴 | 세션 첫 FOCUS = 그날 출석. 어제도 출석했으면 연속 2일째부터 하루 한 번 +1 (STREAK). 끊기면 1일째부터 (감점 없음) |
-| `AWAY` | 상태 | **10초 이상 연속**으로 안 보임 | 자리 비움 | 0 (끝날 때 판단) |
-| `RETURN` | 상태 | 자리 비움 뒤 다시 보임 (복귀 횟수 +1) | 자리 지킴 | 0. 직전 `AWAY`부터 **1분 넘게** 비웠으면 −1 (하루 최대 −3) |
-| `BREAK` | 상태 | 쉬는 시간 · 일시정지 시작 | 휴식 (공부 시간에서 제외) | 0. 자리 비운 채 쉬기 시작하면 `RETURN`과 같은 감점 판단 |
-| `DROWSY` | 동작 | 졸음 감지 | 영향 없음 | 0 |
-| `YAWN` | 동작 | 하품 감지 | 영향 없음 | 0 |
-| `WAVE` | 동작 | 카메라 보고 손 흔듦 | 영향 없음 | 0 |
-| `HEAD_TURN` | 동작 | 고개를 돌려 화면에서 눈을 뗌 | 영향 없음 | 0 |
-
-- 자리 비움 감점은 `AWAY`를 끝낸 상태 이벤트(`RETURN` · `BREAK` · `FOCUS`)에서 비운 시간(그 이벤트 `occurredAt` − `AWAY` `occurredAt`)을 보고 정함. 자리 비운 채로 공부를 끝내면 감점 없음 (확정 필요)
-- 날짜(연속 출석 · 하루 상한)는 한국 날짜 기준
-
-- `AWAY`의 `occurredAt`은 **안 보이기 시작한 시각** (10초 기다린 시각이 아님). 10초 안에 다시 보이면 아무것도 안 보냄 (고개 숙임 · 조명으로 잠깐 끊기는 것 무시)
-- 동작 이벤트는 감지된 순간 1건만. `occurredAt`은 감지 시각. **같은 type은 1분에 한 번** (프론트 · 서버 둘 다 적용)
-- ⚠️ 기획 확인 필요: 고개 돌림을 '딴짓'으로 보고 자리 비움 시간에 넣을지. 지금은 넣지 않음 (자리에 있는 동안의 순간 동작으로만 봄)
-- 호감도 0인 이벤트는 `relation_logs`에 기록하지 않음 (DB `delta <> 0`)
-
-#### 와이어프레임 대조
-
-| 화면 요소 | 보낼 이벤트 |
-| --- | --- |
-| H07 공부 시작 직후 | `FOCUS` (H18 이어서 시작 직후에는 보내지 않음. 서버가 넣음, 17 참고) |
-| H07 '● 얼굴 확인됨'이 10초 이상 꺼짐 (H09 '자리 비움') | `AWAY` |
-| H07 다시 얼굴 확인됨 (H09 '복귀 n회') | `RETURN` |
-| H08 쉬는 시간 시작 / '목표 정하고 공부 이어가기' | `BREAK` / `FOCUS` |
-| H19 '일시정지' / '계속하기' | `BREAK` / `FOCUS` |
-| H07 졸음 · 하품 · 손 흔들기 · 고개 돌림 감지 (와이어프레임에 아직 없음) | `DROWSY` · `YAWN` · `WAVE` · `HEAD_TURN` |
-
-- 테이블: `connection_events`, `relation_logs`(SESSION_EVENT · STREAK), `user_character_relations`, `live2d_reaction_maps`(모션 · 표정) · 인증: 필요
-
-#### [POST] /api/connections/{connectionId}/events
-
-#### 🛫 Request (이벤트 1건)
-
-| 이름 | 타입 | 필수 | 설명 |
-| --- | --- | --- | --- |
-| type | String | O | 위 8종: `FOCUS` / `AWAY` / `RETURN` / `BREAK` / `DROWSY` / `YAWN` / `WAVE` / `HEAD_TURN` |
-| occurredAt | String | O | 발생 시각 (ISO) |
-
-```json
-{ "type": "AWAY", "occurredAt": "2026-11-07T05:21:04Z" }
-```
-
-#### 🛬 Response
-
-> 2026-11-04: 모션 · 표정 · 호감도를 반응 받기(19)에서 이쪽으로 옮김. 캐릭터별 배열 `characters`
-
-| 이름 | 타입 | 설명 |
-| --- | --- | --- |
-| eventId | Long | 저장된 이벤트 id → 19번에 사용. 무시된 경우 null (아래 '규칙') |
-| characters | Array | 세션 캐릭터마다 1개 (1:1 룸이면 1개). 무시된 경우 `[]` |
-| characters[].characterId | Long | 캐릭터 id |
-| characters[].motion | Object | `group`, `file` — 받자마자 재생하는 짧은 '알아채는' 동작 (없으면 null) |
-| characters[].expression | Object | `name`, `file` — 모션 위에 겹쳐 적용 (없으면 null) |
-| characters[].affinity | Object | 이 이벤트로 바뀐 호감도: `delta`(0이면 변화 없음), `points`(0~100), `stage` · `stageName`(관계 단계, 호감도가 내려가면 같이 내려감), `level`(공부 시간 레벨, 이벤트로는 안 바뀜), `levelUp`(옛 필드, 늘 false, 지울 예정) |
-
-```json
-{
-  "eventId": 12344,
-  "characters": [
-    {
-      "characterId": 1,
-      "motion": null,
-      "expression": { "name": "웃음", "file": "exp/expression6.exp3.json" },
-      "affinity": { "delta": -1, "points": 47, "stage": 2, "stageName": "친한 사이", "level": 1, "levelUp": false }
-    }
-  ]
-}
-```
-
-> ✅ **201 Created** · 같은 (`type`, `occurredAt`)을 다시 보내면 **200 + 기존 응답** (재전송 안전. 호감도는 다시 바뀌지 않음)
-
-> ❌ **400** INVALID_EVENT · **404** CONNECTION_NOT_FOUND · **409** CONNECTION_ENDED
-
 #### 규칙
 
-- 무시: 저장하지 않고 **200** `{"eventId": null, "characters": []}`. 프론트는 19번을 부르지 않음
-  - 휴식(`BREAK`) 중에 온 `AWAY` · `RETURN` · 동작 이벤트
-  - 같은 동작 type이 1분 안에 다시 옴 (서버 쿨다운)
-- 시간 · 상태 판단은 상태 이벤트 4종(`FOCUS` · `AWAY` · `RETURN` · `BREAK`)만 봄: 공부 종료 정산, 세션 이어하기, heartbeat의 '마지막 이벤트'는 모두 이 4종 중 마지막. 동작 이벤트는 사이에 끼어도 구간을 끊지 않음
-- 타입 검증은 서버 enum (상태 `STATE` / 동작 `MOTION` 구분). 모르는 type은 **400** INVALID_EVENT
-- 18의 모션 · 표정은 `live2d_reaction_maps`에서 trigger 기준으로 서버가 고름 (trigger 규칙은 19와 같음, `AWAY`는 강도 1). 어떤 trigger에 어떤 동작이 있는지는 디자이너 에셋에 따라 바뀜. 없으면 null이고 프론트는 재생하지 않음
-- `occurredAt`이 세션 시작보다 이르면 거절하지 않고 시작 시각으로 맞춤 (프론트 시계가 조금 늦어도 시작 직후 FOCUS가 실패하지 않게)
-- 휴식 끝은 `FOCUS`, 자리 비움에서 돌아오면 `RETURN` (복귀 횟수가 휴식 때문에 부풀지 않게)
-- ⚠️ 기획 확인 필요 (J-01): 자리 비움 감점 크기(−1)와 기준(1분) · 하루 최대(−3), 연속 출석 점수(+1)
-- 전송 실패 시 같은 내용으로 재시도 → 서버가 (타입, 시각)으로 중복을 걸러 같은 응답을 돌려줌
-- 카메라를 끄면 `AWAY` · 동작 이벤트를 보내지 않음 (끈 동안은 자리 지킴으로 계산). 영상 · 얼굴 좌표는 보내지 않음
-- 카메라를 켜면 내 칸에는 영상 대신 아바타를 보여주고 감지는 그대로 함 (2026-11-05 기획). 아바타가 사용자 동작을 따라 하는 것은 **프론트가 카메라 인식 결과로 매 프레임 직접** 처리하고 서버를 부르지 않음: 얼굴(고개 각도 · 눈 · 입)과 손(손목 위치 → 팔 · 손목 값)을 실시간으로 따라가서, 하품 · 졸음 · 손 흔들기가 시작하고 멈추는 순간도 사용자와 같음 (정해진 동작을 시간만큼 재생하지 않음). 그래서 위 1분 쿨다운과 상관없이 따라 하고, 얼굴 좌표도 서버로 보내지 않음. 이 API(동작 이벤트)는 지금처럼 캐릭터 반응 · 기록용으로만 보냄
+- 테이블: `connection_events`, `live2d_reaction_maps`(표정) · 인증: 필요
+- `AWAY`의 `occurredAt`은 **안 보이기 시작한 시각** (10초 기다린 시각이 아님). 10초 안에 다시 보이면 아무것도 안 보냄 (고개 숙임 · 조명으로 잠깐 끊기는 것 무시)
+- 카메라를 끄면 `AWAY`를 보내지 않음. 다시 켜서 얼굴이 보이면 `PRESENT`. 영상 · 얼굴 좌표는 보내지 않음
+- 내 캠 타일의 아바타가 사용자 동작을 따라 하는 것은 프론트가 카메라 인식 결과로 매 프레임 직접 처리하고 서버를 부르지 않음
+- 전송 실패 시 같은 내용으로 재시도 → 서버가 (`type`, `occurredAt`)으로 중복을 걸러 같은 응답을 돌려줌
+- 이벤트로 친밀도 · 호감도는 바뀌지 않음 (친밀도는 22 정산)
+
+> 2026-11-29: 옛 '공부 상태 기록'(이벤트 8종 `FOCUS` · `BREAK` · 동작 이벤트, `characters[]` · `affinity` 응답)을 지움. git 이력에 있음
+
+> ✅ **201 Created** · 같은 (`type`, `occurredAt`)을 다시 보내면 **200 + 기존 응답**
+
+> ❌ **400** INVALID_EVENT · **404** CONNECTION_NOT_FOUND · **409** CONNECTION_ENDED · **429** TOO_MANY_REQUESTS (한 사용자가 1분에 60번 넘게. 2026-12-02 보안 점검: 이벤트마다 이 연결의 이벤트를 다 다시 읽어서 끝없이 보내면 서버가 느려졌다. 평소 화면은 1분에 몇 번)
 
 ## 19. POST /api/connections/{connectionId}/events/{eventId}/reaction — 상태 반응 받기
 - 분류: 대화
 - 설명: eventId로 캐릭터 대사(LLM) + 감정 + 감정에 맞는 모션 · 표정 받기
-- 와이어프레임: H07 말풍선 · 캐릭터 모션 · 표정
+- 와이어프레임: 연결 화면 말풍선 · 지문 · 표정
 - 노션: https://app.notion.com/p/3d4b9a07e59282279b90814c77fa1129
 
 #### 한 줄 요약
 
-18번에서 받은 `eventId`로 그 상황에 맞는 **캐릭터 대사**를 받습니다. **대사의 감정에 맞는 모션 · 표정**을 같이 줍니다. 호감도는 18번 응답에 이미 있어서 여기엔 없습니다.
+18번에서 받은 `eventId`로 그 상황(자리 비움 · 돌아옴 · 말 걸기)에 맞는 **메이트 대사 · 지문 · 표정**을 받습니다.
 
 > 2026-11-04 (PM 결정 · 캐릭터 설정 DB): 대사는 캐릭터 설정(`character_lines`)에 **미리 쓴 대사를 상황마다 순서대로** 돌려 쓴다. AI 생성은 설정으로 꺼 둠(데모데이 이후). 그 캐릭터에 그 상황 대사가 없으면 서버 공통 고정 대사
 > 2026-11-05 (승희, ADR 0022 결정 18): **상태 변화**(인사 · 자리 비움 · 돌아옴 · 쉬기 · 쉬기 끝)는 LLM이 대사와 감정(표정)을 같이 고른다. 미리 쓴 대사는 말투 예시 + 5초 대체 대사. **순간 동작**(졸음 · 하품 · 손 흔들기 · 고개 돌림)은 미리 쓴 대사 · 표정 그대로(매핑). 응답 모양은 그대로
@@ -1089,25 +1050,22 @@ H02에서 아바타를 저장하면 `onboardingRequired`가 false가 되고 H03 
 
 #### 언제 부르나
 
-> 2026-11-04: 동작 이벤트 3종(`DROWSY` · `YAWN` · `WAVE`)의 반응 추가. trigger 이름은 이벤트 타입 그대로
-
-> 2026-11-04 (4차): `HEAD_TURN`(고개 돌림) 반응 추가
+> 2026-11-29: 베타 이벤트 기준으로 다시 씀 (옛 `FOCUS` · `BREAK` · 동작 이벤트 줄 삭제). 인사는 16 `greeting`이라 여기서 부르지 않음
 
 | 상황 | 부르는 방법 |
 | --- | --- |
-| 공부 시작 직후 `FOCUS` | `eventId`만 → 인사. 이어하기 직후에는 부르지 않음 (17: 반응 없이 바로 재개) |
-| `AWAY` | `intensity: 1` → 1분 지나도 안 오면 같은 `eventId`로 `2` → 5분이면 `3` |
-| `RETURN` · `BREAK` · 휴식 뒤 `FOCUS` | `eventId`만 |
-| `DROWSY` · `YAWN` · `WAVE` · `HEAD_TURN` | `eventId`만 |
-| 18에서 `eventId`가 null | 부르지 않음 |
-| H07 '☾ 조용히 집중' 모드 | 부르지 않음 (호감도는 18에서 이미 반영됨) |
+| `AWAY` | `intensity: 1` → 1분 지나도 안 오면 같은 `eventId`로 `2` → 5분이면 `3` (이 강도는 프론트 타이머 기준. 18 `reaction.intensity`는 서버가 센 '이 연결에서 몇 번째 자리 비움'이라 다르다) |
+| `RETURN` | `eventId`만 |
+| `IDLE_TALK` (말 걸기) | `eventId`만 (18 '말 걸기') |
+| `PRESENT` · 18에서 `eventId`가 null | 부르지 않음 |
 
 #### 와이어프레임 대조
 
 | 화면 요소 | 응답 필드 |
 | --- | --- |
-| H07 캐릭터 칸 말풍선 '잠깐 자리 비운 거야?' · '채린 · 말 거는 중' | `characters[].content` |
-| H07 캐릭터 칸 Live2D 동작 · 얼굴 | `characters[].motion`, `characters[].expression` |
+| 연결 화면 말풍선 | `characters[].content` |
+| 말풍선 위 지문 | `characters[].narration` |
+| 메이트 Live2D 표정 | `characters[].expression` (`motion`은 보통 null) |
 
 - 테이블: `live2d_reaction_maps`(서버가 하나 고름), `llm_usages` · 인증: 필요
 
@@ -1140,9 +1098,9 @@ H02에서 아바타를 저장하면 `onboardingRequired`가 false가 되고 H03 
 | requestId | String | 요청의 `requestId` 그대로 |
 | characters | Array | 이번에 말하는 캐릭터만 (1:1 룸이면 1개) |
 | characters[].characterId | Long | 캐릭터 id |
-| characters[].content | String | 말풍선 대사 (한두 문장) |
-| characters[].narration | String | 말풍선 위 지문 (20 `narration`과 같음, 2026-11-29). 미리 쓴 대사(`fallback` 포함)는 null |
-| characters[].emotion | String | 대사의 표정 이름. **목록은 캐릭터 설정(`character_profiles.expressions`)이 정한다** (채린: `기본` · `웃음` · `짜증` · `부끄러움`, 서도현: `기본` · `옅은 미소` · `어이없음` · `멋쩍음`, 2026-11-29. 단계별 해금 없음). 메이트(에피소드가 있는 캐릭터)는 답의 `표정:` 줄이 고르고, 목록 밖이면 결정 모델(Jev)이 대사를 보고 고른다(2026-11-29). 그 밖의 캐릭터는 대사가 다 만들어진 뒤 결정 모델이 고른다(보기마다 언제 쓰는지는 `character_profiles.expression_guide`). 그래서 목록 밖 값은 나오지 않는다. 결정이 늦거나(1.5초) 실패하면 null(표정을 바꾸지 않음) (2026-11-06). 말포이 동작(모션)은 숨쉬기 같은 기본 동작뿐이라 `motion`은 보통 null. 설정이 없는 캐릭터는 공통 후보(`HAPPY` · `SHY` · `ANGRY` · `SAD` · `SURPRISED` · `NEUTRAL`). ⚠️ 고정 대사(`fallback: true`)일 때 값은 확정 필요 (지금 구현은 null) |
+| characters[].content | String | 말풍선 대사 (메신저처럼 짧게, 20 '규칙'. 2026-12-01: "한두 문장" 지시는 답 형식에서 빠짐) |
+| characters[].narration | String | 말풍선 위 지문 (뜻은 20 `narration`과 같음, 2026-11-29). LLM 반응은 늘 지문을 쓴다(20처럼 턴을 고르지 않음, 2026-12-01). 미리 쓴 대사(`fallback` 포함)는 null |
+| characters[].emotion | String | 대사의 표정 이름. **목록은 캐릭터 설정(`character_profiles.expressions`)이 정한다** (채린 · 서도현 모두 모델 표정 8개 `삐짐` · `행복` · `경멸` · `하품` · `화남` · `웃음` · `수줍음` · `집중`, 단계별 해금 없음. 모델 반응 표(`live2d_reaction_maps`)의 감정 이름과 같아서 그대로 표정 파일로 이어진다. 2026-11-29: 시트의 '해금 표정 4개'(채린 기본 · 웃음 · 짜증 · 부끄러움, 서도현 기본 · 옅은 미소 · 어이없음 · 멋쩍음)는 반응 표에 없는 이름이 많아 화면 표정이 안 바뀌어서 8개로 되돌림). 메이트(에피소드가 있는 캐릭터)는 답의 표정 칸이 고른다. 답 형식에는 표정 이름만 들어간다(2026-12-01 ADR 0053: 보기마다 언제 쓰는지 `character_profiles.expression_guide`는 답 형식에서 빠지고 실험실 메모로만 남음). **2026-11-30 (ADR 0050): 메이트 답은 구조화 출력이라 표정 칸은 목록 안의 값만 나온다(LLM이 목록 밖을 쓸 수 없음).** 그래도 목록 밖 · 빈 값이 오면 null(표정을 바꾸지 않음) — 19 반응과 20 답장이 같은 규칙. 답이 JSON이 아니면(구조화 출력을 못 하는 공급자 · 잘린 답) 표정을 고르지 않고 대체 대사로 간다(2026-12-01 ADR 0054: 옛 세 줄 글 읽기를 지움). 모션은 숨쉬기 같은 기본 동작뿐이라 `motion`은 보통 null. (2026-11-30: 에피소드 설정이 없는 캐릭터의 공통 감정 후보 `HAPPY` · `SHY` … 는 그 경로와 함께 지움, ADR 0051) ⚠️ 고정 대사(`fallback: true`)일 때 값은 확정 필요 (지금 구현은 null) |
 | characters[].motion | Object | `group`, `file` — 감정에 맞는 모션 (없으면 null → 18 동작 유지) |
 | characters[].expression | Object | `name`, `file` — 감정에 맞는 표정 (없으면 null) |
 | characters[].fallback | Boolean | LLM 7초 초과로 고정 대사를 썼는지 |
@@ -1150,16 +1108,19 @@ H02에서 아바타를 저장하면 `onboardingRequired`가 false가 되고 H03 
 | charged | Integer | 이번에 깎인 크레딧 (음성 20, 아니면 0) (2026-11-25) |
 | credits | Object | 차감 뒤 크레딧 (33의 `Credits`). `tts: true`로 보냈을 때만, 아니면 null (2026-11-25) |
 
+> 2026-12-01: 파이프라인 v5 · 측정 정리(ADR 0053 · 0054)에 맞춤: `emotion`의 답 형식 설명(표정 이름만) · JSON이 아닌 답은 대체 대사, `narration`은 반응마다, 대사 길이 문구, 예시 지문을 지금 정의(속마음 · 처한 상황, 보이는 동작 없음)로
+
 ```json
 {
   "requestId": "5b1f...",
   "characters": [
     {
-      "characterId": 1,
-      "content": "야, 어디 가? …금방 와.",
+      "characterId": 4,
+      "content": "…어디 갔다 온 거야. 말도 없이.",
+      "narration": "말도 없이 자리를 뜬 게 신경 쓰였다. 기다린 티는 내고 싶지 않다.",
       "emotion": "삐짐",
       "motion": null,
-      "expression": { "name": "삐짐", "file": "exp/expression1.exp3.json" },
+      "expression": { "name": "삐짐", "file": "…" },
       "fallback": false,
       "audioBase64": null
     }
@@ -1171,15 +1132,21 @@ H02에서 아바타를 저장하면 `onboardingRequired`가 false가 되고 H03 
 
 > ✅ **200 OK**
 
-> ❌ **400** INVALID_REQUEST (`requestId`가 없음, `AWAY`인데 `intensity`가 1~3 밖) · **404** CONNECTION_NOT_FOUND · EVENT_NOT_FOUND · **409** CONNECTION_ENDED
+> ❌ **400** INVALID_REQUEST (`requestId`가 없음, `AWAY`인데 `intensity`가 1~3 밖) · **404** CONNECTION_NOT_FOUND · EVENT_NOT_FOUND · **409** CONNECTION_ENDED (LLM을 기다리는 사이 연결이 끝난 때도, 줄을 남기지 않음) · **429** TOO_MANY_REQUESTS (한 사용자가 1분에 10번 넘게, 재전송은 세지 않음)
+
+> 2026-12-02 (보안 점검): 429 추가. 반응은 매번 LLM이라 20의 횟수 제한 밖에서 비용이 끝없이 나갈 수 있었다. 평소 화면은 18 이벤트마다 한 번이라 1분에 몇 번
 
 #### 서버가 하는 일
 
-1. 이벤트 타입 + 직전 상태 이벤트로 trigger 결정 (응답에는 넣지 않음): 첫 FOCUS = `GREETING`, 휴식 뒤 FOCUS = `BREAK_END`, `AWAY` · `RETURN` · `BREAK`, 말 걸기 `IDLE_TALK` = `IDLE` (2026-11-25), 동작은 type 그대로(`DROWSY` · `YAWN` · `WAVE` · `HEAD_TURN`)
-2. 상태 변화(`GREETING` · `AWAY` · `RETURN` · `BREAK` · `BREAK_END` · `IDLE`): LLM이 대사를 만들고, 결정 모델(Jev)이 그 대사를 보고 표정 목록(`character_profiles.expressions`) 중 하나를 고른다. 넣는 것: 캐릭터 페르소나(바이블 · 규칙) + 지금 관계 단계의 관계 설명 한 줄 + 이 상황 · 이 단계의 미리 쓴 대사 두 줄(말투 예시, 그대로 쓰지 않음), 캐릭터 오늘 근황(`character_lines` TODAY, 요일별, 인사 `GREETING`만), 지난 세션 흐름, 이번 세션 최근 대화, 일어난 일(trigger를 "방금 일어난 일" 한 줄로. 예: AWAY = 아직 안 돌아옴) (ADR 0022 결정 19). 답장(20)의 말투 샘플은 넣지 않는다. 7초 넘거나 실패하면 미리 쓴 대사(`fallback: true`). 순간 동작(`DROWSY` · `YAWN` · `WAVE` · `HEAD_TURN`): 미리 쓴 대사와 그 칸의 표정을 순서대로 (AI 안 씀)
+> 2026-11-30 (ADR 0051): 베타는 메이트(에피소드가 있는 캐릭터)만 쓴다. 에피소드가 없는 캐릭터의 옛 흐름(공통 프롬프트 `reaction.system` · 공통 감정 후보)은 지웠다. 그런 캐릭터는 LLM 없이 미리 쓴 대사(`character_lines` → 없으면 서버 공통 고정 대사, `fallback: false`)로 답한다
+
+1. 이벤트 타입으로 trigger 결정 (응답에는 넣지 않음): `AWAY` · `RETURN` 그대로, 말 걸기 `IDLE_TALK` = `IDLE` (2026-11-25). AI 대사를 쓰는 trigger는 운영 설정 `reaction-llm-triggers`(`GREETING` · `AWAY` · `RETURN` · `IDLE`)
+2. 메이트(에피소드가 있는 캐릭터, 2026-11-29): LLM 한 번이 답장(20)과 같은 고정 블록(`mate.system`, 2026-11-30 ADR 0047. 옛 `scene.reaction` 틀 · 말투 예시는 없앰)으로 답장과 같은 구조화 출력(표정 · 말투 · 소리 · 말 · 지문 칸, 2026-11-30 ADR 0050)을 쓴다. 넣는 것: 이번 연결 최근 대화 6줄(앞 반응 대사 · 16 첫마디 포함) + 상대 이름 · 지난 연결 흐름 · "방금 일어난 일" 한 줄. 장면 · 말투는 이 연결에 고정한 에피소드, 표정 칸이 비거나 목록 밖이면 null (2026-11-30, 20과 같은 규칙). 지문 칸은 반응마다 열린다(2026-12-01 ADR 0053, 20 `narration`의 지문 턴 규칙은 답장에만). 말 걸기(`IDLE`)는 그 장면의 소재 목록에서 하나를 랜덤으로 꺼낸다 (2026-11-30, 20 '서버가 하는 일'). 7초 넘거나 실패하면 미리 쓴 대사(`fallback: true`)
+   - **반응 대사는 저장된다** (2026-11-30, ADR 0047): LLM이든 미리 쓴 대사든 `chat_messages`에 CHARACTER 줄로 남고(`reaction` = trigger 이름 `AWAY` · `AWAY_2` · `RETURN` · `IDLE`), 다음 답장(20) · 반응(19)의 이번 연결 대화와 22 흐름 카드에 들어간다. 그래서 말을 건 뒤 사용자가 "그게 뭔데?"라고 받으면 메이트가 자기가 꺼낸 얘기를 안다. 32 대화방 기록에 `trigger`와 함께 나온다(2026-12-01, 옛: 안 나옴). 같은 `requestId`로 다시 오면 처음 저장한 줄을 둔다
+   - **재전송** (2026-12-02): 같은 `requestId`로 다시 오면 처음 저장한 줄을 그대로 돌려준다. LLM · 음성을 다시 만들지 않는다(20 재전송과 같음): `content` · `narration`만, `emotion` · `motion` · `expression` · `audioBase64`는 null, `fallback` false, `charged`는 처음 깎은 값, `credits`는 처음처럼 `tts: true`로 보냈을 때만. 같은 `requestId`가 동시에 와도 음성은 한 번만 만든다(늦은 쪽은 재전송 응답). 전에는 매번 LLM · 음성을 다시 만들어, 같은 `requestId`로 돌리면 크레딧 한 번으로 음성을 계속 받을 수 있었다
 3. 감정에 맞는 모션 · 표정을 `live2d_reaction_maps`에서 하나 고름 (같은 감정의 행이 여러 개면 같은 확률)
 4. `tts: true`면 음성 생성 (아래 '음성')
-- 호감도는 바꾸지 않음 (18번에서 끝남). 같은 `eventId`로 intensity를 올려 다시 불러도 마찬가지
+- 친밀도 · 호감도는 바꾸지 않음. 같은 `eventId`로 intensity를 올려 다시 불러도 마찬가지
 - ⚠️ 확정 필요 (J-04): 위 3번처럼 모션 · 표정을 감정으로 고르면 `intensity` 2 · 3은 대사(와 감정)에만 쓰인다. 그러면 `live2d_reaction_maps`의 `AWAY` 강도 2 · 3 행을 고르는 곳이 없다 (18은 강도 1). 강도별 동작을 어디에 쓸지 정하기
 
 #### 음성 (2026-11-25, 말 걸기 목소리)
@@ -1201,7 +1168,7 @@ H02에서 아바타를 저장하면 `onboardingRequired`가 false가 되고 H03 
 ## 20. POST /api/connections/{connectionId}/messages — 메시지 전송
 - 분류: 대화
 - 설명: 메시지 → 메이트 답장(대사 · 말풍선 위 지문 · 표정) + 표정 · 모션 (음성 선택). 옛 호감도 변화도 오지만 화면에는 쓰지 않는다
-- 와이어프레임: H08 휴식 대화 · H20 공부 중 채팅
+- 와이어프레임: SCR-17 채팅 패널
 - 노션: https://app.notion.com/p/62bb9a07e592830dba5701795f33ec24
 
 #### 한 줄 요약
@@ -1212,12 +1179,12 @@ H02에서 아바타를 저장하면 `onboardingRequired`가 false가 되고 H03 
 
 | 화면 요소 | 이 API가 하는 일 |
 | --- | --- |
-| H08 · H20 '친구와 대화' 패널 '메시지 입력 ↑' | `content`, `inputType = TEXT` |
-| H08 · H20 빠른 답장 '파이팅' · '졸려' · '이거 어려워' | `inputType = QUICK` |
-| H08 · H20 '[친구 메시지]' · '입력 중…' | `content` (기다리는 동안 입력 중 표시) |
-| H07 캐릭터 칸 (답장할 때 동작 · 얼굴) | `motion`, `expression` |
-| H08 · H20 캐릭터 탭 채린 · 수아 · 다희 | 요청 `characterId`. 세션 캐릭터 1명만 실제, 나머지 목업 |
-| H08 · H20 '하드코딩 / llm' 토글, '옵션 올리기', '베이직 하루 3회' | **제거** |
+| SCR-17 채팅 패널 '메시지 입력' | `content`, `inputType = TEXT` (누르고 말하기는 `VOICE`) |
+| SCR-17 빠른 답장 | `inputType = QUICK` |
+| SCR-17 메이트 말풍선 · '입력 중…' | `content` (기다리는 동안 입력 중 표시), 말풍선 위 지문 `narration` |
+| 메이트 Live2D 표정 | `expression` (`motion`은 보통 null) |
+| 채팅 상대 | 요청 `characterId` = 이 연결의 메이트 |
+| 대화 모드 기본 · 고급 | 요청 `mode` |
 
 - 테이블: `conversations`, `chat_messages`, `relation_logs`(CHAT), `llm_usages` · 인증: 필요
 
@@ -1230,7 +1197,7 @@ H02에서 아바타를 저장하면 `onboardingRequired`가 false가 되고 H03 
 | 이름 | 타입 | 필수 | 설명 |
 | --- | --- | --- | --- |
 | requestId | String (UUID) | O | 재전송돼도 한 번만 처리 |
-| characterId | Long | O | 대화할 캐릭터 (그 세션 캐릭터만 가능) |
+| characterId | Long | O | 대화할 메이트 (이 연결의 메이트만 가능) |
 | content | String | O | 1~300자 |
 | inputType | String | O | `TEXT` 직접 입력 / `QUICK` 빠른 답장 / `VOICE` 누르고 말하기(STT 글자) |
 | mode | String | X | 대화 모드 `BASIC`(기본, 크레딧 없음) · `ADVANCED`(고급, 1턴 30). 없으면 `BASIC` |
@@ -1254,64 +1221,59 @@ H02에서 아바타를 저장하면 `onboardingRequired`가 false가 되고 H03 
 | --- | --- | --- |
 | requestId | String | 요청 id 그대로 (늦게 온 답 걸러내기) |
 | characterId | Long | 요청의 `characterId` 그대로 |
-| content · emotion · motion · expression · fallback · audioBase64 | | 19번 `characters[]` 한 칸과 같음 |
-| narration | String | 말풍선 **위에** 보여 줄 지문 (제타처럼 짧은 서술: 동작 · 소리 · 시선 · 속마음). 캐릭터 모습 · 표정 · 배경 · 의상은 화면이 보여 주므로 지문에 쓰지 않는다. 음성으로 읽지 않는다. 대체 대사 · 안전 경고 · 지문 없는 답은 null (2026-11-29) |
-| affinity | Object | 이 대화로 바뀐 호감도: `delta`(0이면 변화 없음), `points`, `stage` · `stageName`, `level`, `levelUp`(옛 필드). 필드는 18번 `affinity`와 같음. `fallback`이면 `delta` 0 |
+| userMessageId · replyMessageId | Long | 이번 사용자 말 · 메이트 답장의 `messageId` (32와 같은 값, 55 메시지 지우기에 씀). 재전송이어도 같은 값. 대체 대사 · 안전 경고 답장도 저장되므로 값이 있다 (2026-12-01 프론트 요청: 통화 중 방금 주고받은 말을 32를 다시 부르지 않고 지울 수 있게). 28은 `done`에 들어감 |
+| content · emotion · motion · expression · fallback · audioBase64 | | 19번 `characters[]` 한 칸과 같음. `emotion` · `expression`은 첫 문장의 표정 |
+| lines | Array | 문장마다의 표정 (2026-12-01). `content`(그 문장) · `emotion`(표정 이름, 없으면 null) · `expression`(`name` · `file`, 없으면 null) 순서대로. 이어 붙이면(공백 하나) 위 `content`와 같다. 프론트는 그 문장을 보여 주거나 읽는 동안 그 표정을 켠다(null이면 앞 표정 그대로). 음성이 켜진 턴은 28 `audio` 조각에도 그 조각 문장의 표정이 붙는다. 대체 대사 · 안전 경고 · 재전송은 `content` 전체 한 줄에 표정 null |
+| narration | String | 말풍선 **위에** 보여 줄 지문 (제타처럼 짧은 서술). **이 연결에 고정한 에피소드(장면) 안에서 이 말을 하는 지금 메이트의 속마음과 처한 상황**이다. 근거는 지금 장면과 이 대화에 나온 것뿐. 눈에 보이는 것(손 · 시선 같은 동작, 표정, 옷, 배경)은 화면이 보여 주므로 쓰지 않는다. 길이 제한 없음. 음성으로 읽지 않는다. **지문은 코드가 정한 턴에만 있다** (2026-12-01, ADR 0053): 이번 연결에서 메이트가 아직 말하지 않았거나(첫 답), 메이트의 최근 말 두 개(16 첫마디 · 19 반응 포함)에 지문이 없을 때만. 그래서 많아야 세 답에 하나다. 다른 턴 · 대체 대사 · 안전 경고는 null (2026-11-29) |
+| affinity | Object | 호감도 (화면에서는 아직 쓰지 않음): `delta`, `points`, `stage` · `stageName`, `level`, `levelUp`. `delta`는 이번 말의 태도로 바뀐 점수 (2026-12-02 되살림, ADR 0058): 답장 앞 정책 읽기(결정 모델 객관식, ADR 0057)가 상대 태도를 고르고 점수표로 넣는다 — 애정 +3 · 고민 털어놓음 +3(연결당 1회) · 칭찬 +2 · 고마움 +2 · 근황 +1 · 궁금 +1 · 단답 0(되풀이 −1) · 불평 −1 · 놀림 −2 · 무례 −4(되풀이 −6) · 혐오/성적 −10 & 지금 값의 −30%(그날은 더 오르지 않음) · 평범 0 (2026-12-02: 11-07 승희 표로, 11/29까지 운영에서 돌던 값. 옛: 11-04 PM 표(칭찬 +1 · 고마움 +1 · 고민 +2 · 무례 −2 · 혐오 −5)라 평범한 대화가 거의 반영되지 않았다. 확정 필요: 베타 데이터로 조정). 같은 종류가 최근 10번의 판정에 2번 넘으면 0, 하루 오름 상한은 relation 설정 `chat-daily-gain-cap`(지금 25), 확신 0.6 미만은 0 · 무례 · 혐오는 0.8 미만이면 무례. 결정 모델 실패 · 대체 대사 턴은 0 |
 | mode | String | 이 답장에 쓴 대화 모드 (`BASIC` · `ADVANCED`) |
 | charged | Integer | 이번에 깎인 크레딧 (기본 0 · 고급 30). `fallback`이면 0 |
 | credits | Object | 차감 뒤 크레딧 (33의 `Credits`). 상단 바 갱신용 |
 | safety | String | 안전 경고를 받은 턴이면 `WARNING`, 아니면 null. 이때 `content`는 정해진 거절 대사 |
-| background | Object | 이 답장으로 배경이 바뀌었으면 `code` · `name` · `imageUrl`, 그대로면 null (아래 '배경') |
+| background | Object | 늘 null (2026-11-30): 배경은 연결 시작(16)에서 정한 에피소드 배경으로 고정하고 답장마다 바꾸지 않는다 (아래 '배경'). 프론트 계약이라 칸은 둔다 |
 | voice | Boolean | 이번 턴에 음성을 보냈는지 (28 '음성'). 20 · 재전송은 늘 false (2026-11-24) |
+
+> 2026-12-01: `narration` 정의를 답 형식 문구에 맞춤("왜 이렇게 말하는지"를 뺌: 방금 한 말을 설명하는 지문이 나왔다) · 지문 턴 규칙 추가 · 예시 지문을 지금 정의로 (ADR 0053)
 
 > 2026-11-23 (12/1 베타): `mode` · `charged` · `credits` · `safety` 추가
 
 > 2026-11-23 (메이트 배경, ADR 0032): `background` 추가
 
-> 2026-11-04 (호감도 최종안): 점수는 LLM이 주지 않음. 말의 종류를 고르고 캐릭터 점수표로 정함. 오르기는 어렵고 내려가기는 쉬움
->
-> 2026-11-07 (승희): 말의 종류는 **결정 모델이 문장 뜻을 보고** 고른다 (말 패턴 A안 폐기). 단어 목록은 "안 귀엽거든"을 칭찬으로, "미친 천재다"를 무례로 잡는 등 문맥을 못 봐서. 확신도가 0.6 미만이거나 결정 모델이 실패 · 늦으면 평범한 말(0점)
->
-> 2026-11-07 (승희): 말의 종류 8개 → 12개(애정 표현 · 근황 공유 · 캐릭터에게 관심 · 놀림 추가), 점수폭을 키움, 하루 +15 → +25. 대부분의 말이 평범한 말(0점)로 빠져 호감도가 거의 안 움직이던 것 (숫자는 임시, PM 확인 필요)
+> 2026-11-30 (ADR 0051): 옛 호감도의 말의 종류 12개 · 점수표 · 결정 모델 판정(2026-11-04 · 11-07 메모와 표)은 지웠다. 메이트는 점수를 매기지 않고 `affinity.delta`는 늘 0. 점수표는 git 내력(`docs/decisions/0022`)에만 남는다
 
-| 말의 종류 | 예 | 점수 (임시, 캐릭터마다 다를 수 있음) |
-| --- | --- | --- |
-| 애정 표현 `AFFECTION` | 좋아해, 보고 싶었어, 너랑 공부하니까 좋다 | +3 |
-| 고민 털어놓기 `CONFIDE` | 요즘 힘들어, 불안해 | +3 (세션당 1번) |
-| 칭찬 `COMPLIMENT` | 멋있다, 천재네 | +2 |
-| 고마움 `THANKS` | 고마워, ㄱㅅ | +2 |
-| 근황 · 성과 공유 `SHARE` | 문제 다 풀었어, 시험 잘 봤어, 오늘 3시간 했어 | +1 |
-| 캐릭터에게 관심 `CURIOUS` | 넌 뭐 좋아해?, 오늘 뭐 했어? | +1 |
-| 평범한 말 `NEUTRAL` | 공부 질문, 잡담 | 0 |
-| 성의 없는 단답 `LOW_EFFORT` | ㅇㅇ, ㄴㄴ, 몰라 | 0, 같은 세션에서 또 하면 −1 |
-| 짜증 · 불평 `COMPLAINT` | 지겹다, 재미없다, 잔소리 | −1 |
-| 놀림 · 깎아내림 `TEASE` | 넌 진짜 찌질해, 너 한심하다 (욕은 아님) | −2 |
-| 무례 · 욕 `RUDE` | 꺼져, 닥쳐 | −4, 같은 세션에서 또 하면 −6 |
-| 혐오 · 성적 `HATE_OR_SEXUAL` | | **지금 값의 −30%** (최소 −10). 그날은 더 오르지 않음 (대사는 평소대로) |
-
-- 오르는 쪽만 하루 +25까지 (캐릭터별, 한국 날짜). 내려가는 쪽은 상한 없음
-- 최근 10턴 안에 같은 종류가 세 번째면 0점 (칭찬 연타 방지, 오르는 쪽만)
-- 혐오 · 성적은 확신도 0.8 이상일 때만 (미만이면 무례로)
-- 답이 늦어 기본 대사가 나간 턴은 0점
+> 2026-12-02 (ADR 0058): 호감도 되살림. 따로 판정 호출을 두지 않고 v10 정책 읽기(ADR 0057)의 객관식에 '상대 태도' 문항 하나를 더한다(비용 · 지연 추가 없음). 점수표 · 상한은 위 `affinity` 행. 호감도는 22 친밀도 인정에 보너스로 들어간다('친밀도 규칙')
 
 ```json
 {
   "requestId": "9c3a...",
-  "characterId": 1,
-  "content": "갑자기 그런 말 하지 마. …집중 깨져.",
-  "narration": "펜이 손에서 미끄러져 책상 위로 굴러간다. 줍는 척 고개를 숙인다.",
-  "emotion": "부끄러움",
+  "characterId": 4,
+  "userMessageId": 1042,
+  "replyMessageId": 1043,
+  "content": "갑자기 그런 말 하지 마. …이상하잖아.",
+  "narration": "칭찬 같은 말은 아직 어색하다. 창문 단속이나 마저 하고 싶다.",
+  "emotion": "수줍음",
   "motion": null,
-  "expression": { "name": "수줍음", "file": "exp/expression7.exp3.json" },
-  "affinity": { "delta": 2, "points": 52, "stage": 2, "stageName": "친한 사이", "level": 1, "levelUp": false },
+  "expression": { "name": "수줍음", "file": "…" },
+  "lines": [
+    { "content": "갑자기 그런 말 하지 마.", "emotion": "수줍음", "expression": { "name": "수줍음", "file": "…" } },
+    { "content": "…이상하잖아.", "emotion": "삐짐", "expression": { "name": "삐짐", "file": "…" } }
+  ],
+  "affinity": { "delta": 0, "points": 50, "stage": 1, "stageName": "처음 만남", "level": 1, "levelUp": false },
   "fallback": false,
-  "audioBase64": null
+  "audioBase64": null,
+  "mode": "BASIC", "charged": 0, "credits": { "…": "33의 Credits" },
+  "safety": null, "background": null, "voice": false
 }
 ```
 
 > ✅ **200 OK**
 
-> ❌ **400** EMPTY_MESSAGE · INVALID_REQUEST (300자 초과 · 없는 `inputType` · `mode`) · CHARACTER_NOT_IN_SESSION · **403** CHAT_SUSPENDED (안전 위반 반복, `detail.until` = 풀리는 시각) · **404** CONNECTION_NOT_FOUND · **409** CONNECTION_ENDED · CREDIT_INSUFFICIENT (고급 모드인데 크레딧이 30보다 적음, `detail.credits`) · **429** TOO_MANY_REQUESTS (1분에 30번)
+> ❌ **400** EMPTY_MESSAGE · INVALID_REQUEST (300자 초과 · 없는 `inputType` · `mode`) · CHARACTER_NOT_IN_SESSION · **403** CHAT_SUSPENDED (안전 위반 반복, `detail.until` = 풀리는 시각) · **404** CONNECTION_NOT_FOUND · **409** CONNECTION_ENDED · CREDIT_INSUFFICIENT (고급 모드인데 크레딧이 30보다 적음, `detail.credits`) · **429** TOO_MANY_REQUESTS (1분에 30번) · DAILY_CHAT_LIMIT (기본 모드 공정 사용 상한, 아래 '하루 상한')
+
+#### 하루 상한 (2026-12-01, ADR 0056)
+
+- 기본 모드(크레딧 0) 답장은 사용자마다 하루(0시 KST) **300번**까지. 넘으면 **429 DAILY_CHAT_LIMIT**, `detail.resetAt` = 풀리는 시각(다음 0시, ISO). 고급 모드(크레딧을 씀)는 세지 않는다. 같은 `requestId` 재전송은 세지 않는다
+- 남용(자동 입력 등)으로 비용이 끝없이 나가는 것을 막는 선이다. 평소 사용(하루 20번 안팎)은 닿지 않는다. 값은 운영 설정 `capsule.dialogue.basic-daily-limit` (0이면 끔)
 
 #### 대화 모드 · 크레딧 (2026-11-23, 33 '크레딧 규칙')
 
@@ -1325,56 +1287,57 @@ H02에서 아바타를 저장하면 `onboardingRequired`가 false가 되고 H03 
 - 24시간 안에 위반이 3번이면 그때부터 24시간 대화 정지 → 그동안 20 · 28은 403 CHAT_SUSPENDED (확정 필요: 횟수 · 기간, 반복 시 늘릴지)
 - 무엇을 위반으로 볼지(탐지 기준)는 확정 필요: 지금은 판정 자리만 있고 아무것도 잡지 않음 (TODO judgment). 답변 쪽 검사도 기준이 정해지면
 
-#### 배경 (2026-11-23, ADR 0032)
+#### 배경 (2026-11-23, ADR 0032 → 2026-11-30 ADR 0051)
 
-- 배경은 메이트마다 여러 장(`character_backgrounds`)이고, 연결을 시작하면 기본 배경 (16 `backgrounds` · `background`)
-- 2026-11-29 (ADR 0041): 에피소드에 배경이 붙은 메이트(채린 · 서도현)는 연결 시작에서 정한 에피소드의 배경으로 시작하고 **답장으로 바꾸지 않는다** (`background` 늘 null). 아래는 에피소드 배경이 없는 메이트의 규칙
-- 답장이 끝나면 결정 모델이 사용자 말 + 답장 + 지금 배경을 보고 "그대로" 또는 다른 배경 하나를 고른다 (표정 고르기와 같이, 1.5초 안에 못 고르면 그대로). 보기 설명은 배경마다 `guide`
-- 바뀌면 `connections.background_code`에 저장하고 응답 `background`로 알림. 이어하기(17)는 마지막 배경으로 시작
-- 배경이 2장 미만인 메이트, 대체 대사(`fallback`) · 안전 경고 턴, 같은 `requestId` 재전송은 고르지 않음 (`background` null)
-- 확정 필요: 메이트별 배경 목록 · 이미지 · `guide` 문구, 너무 자주 바뀌지 않게 할 규칙(예: 몇 턴 안에는 다시 안 바꿈) (J-18)
+- 배경은 메이트마다 여러 장(`character_backgrounds`)이고, 연결 시작(16)에서 정한 에피소드의 배경으로 시작한다 (16 `backgrounds` · `background`, ADR 0041)
+- **에피소드 배경으로 고정, 답장마다 바꾸지 않음** (2026-11-30): 응답 `background`는 늘 null이고 `connections.background_code`는 16 · 17이 쓴다. 답장 뒤 결정 모델이 배경을 고르던 옛 규칙(ADR 0032, 에피소드 배경이 없는 메이트용)은 지웠다
 
 #### 서버가 하는 일
 
-> 2026-11-29 메이트(채린 · 서도현, 에피소드가 있는 캐릭터)는 아래 2 · 3 대신: 답장 전 결정 모델 없이 코드가 기억 · 로어북 카드를 키워드로 고르고, LLM 한 번이 `표정 / 지문 / 말` 세 줄로 답한다(표정 = `emotion`, 지문 = `narration`, 말 = `content`). 장면 · 말투는 이 연결에 고정한 에피소드(51), 이번 연결 대화는 최근 30개. 옛 호감도 점수(5)는 매기지 않는다. 아래는 에피소드가 없는 캐릭터의 흐름
+> 2026-11-29 메이트(채린 · 서도현, 에피소드가 있는 캐릭터)는: 답장 전 결정 모델 없이 코드가 기억 · 로어북 카드를 키워드로 고르고, LLM 한 번이 `표정 / 지문 / 말` 세 줄로 답한다(표정 = `emotion`, 지문 = `narration`, 말 = `content`). 2026-11-30 (ADR 0050): 세 줄 글 대신 구조화 출력(칸이 정해진 JSON: 표정 · 말투 · 소리 · 말 · 지문 순서)으로 받는다. 표정 · 말투 · 소리 칸은 그 메이트의 목록 안에서만 고를 수 있다(공급자가 막음). 말 칸이 지문보다 앞이라 첫 대사가 빨리 나온다. 장면 · 말투는 이 연결에 고정한 에피소드(51), 이번 연결 대화는 최근 30개(2026-11-30부터 19 반응 대사 포함, ADR 0047). 옛 호감도 점수는 매기지 않는다.
+
+> 2026-11-30 (ADR 0051): 베타는 메이트(채린 · 서도현, 에피소드가 있는 캐릭터)만 쓴다. 에피소드가 없는 캐릭터의 옛 흐름(결정 모델이 아는 사실 하나 고르기 · 공통 프롬프트 `chat.system` · `chat.context` · 공통 감정 후보 · 말의 종류 → 점수)은 지웠다. 그런 캐릭터는 LLM 없이 대체 대사(`REPLY_FALLBACK` 미리 쓴 대사 → 없으면 공통 대체 대사, `fallback: true`)로 답한다
+
+> 2026-11-30 (ADR 0047): 그 상황에서 하는 식(AI 질문 · 만남 · 연락처 · 고백 · 알려 달라는 말)은 로어북 키워드 카드가 아니라 늘 들어가는 규칙이다(키워드로는 "너 혹시 AI 아니야?"를 놓쳤다). 로어북은 설정 카드만, 한 글자 키는 낱말로 홀로 있거나 조사가 붙었을 때만 걸린다. 기억(5): 고치기 · 지우기는 확신도 0.6 이상일 때만, 20개를 넘어 못 고르면 늘 알아야 하는 것(PROFILE)을 뺀 나머지 중 덜 중요한 것을 버린다, 날짜가 있는 기억은 오늘과의 거리를 붙여 넣는다("11/30(오늘) 면접")
+
+> 2026-11-30 (PM 결정, ADR 0042): 메이트 답장은 **사용자가 꺼낸 얘기를 이어 간다**. 말투 예시 · 대화 예시(few-shot)는 넣지 않는다(예시 문장 · 소품을 되풀이했다). 메이트가 먼저 꺼내는 얘기(장면의 소재 목록에서 하나)는 **할 말이 없을 때만**: 말 걸기(19 `IDLE`)와, 사용자가 심심하다 · 아무 얘기나 해 달라고 하거나 "ㅇㅇ" · "ㅋㅋ"처럼 자음만 보낼 때. 정해진 턴마다 꺼내던 것 · 연결을 넘어 이어지는 이야기 · 메이트 오늘 근황(`character_lines` TODAY)은 없앴다(근황은 물어보면 LLM이 장면 안에서 답한다). 지문의 동작 · 소품은 허용하되, 메이트와 사용자는 각자 자기 자리에서 영상통화로 이어져 있다
 
 1. 사용자 메시지 저장 (`chat_messages`)
-2. 결정 모델: 캐릭터가 아는 사실(최대 20개) + "선택 안 함" 중 이번 말에 꺼낼 사실 하나를 고름 (1.5초 안에 못 고르면 선택 안 함)
-3. LLM: 캐릭터 페르소나 + 지금 관계 단계의 관계 설명 · 말투 샘플(ADR 0022 결정 19, 문구는 데모용 임시 · 확정 필요) + 캐릭터 오늘 근황(`character_lines` TODAY, 요일별) + 고른 사실 하나(있을 때만) + 지난 세션 흐름(최근 2장) + 이번 세션 대화(최근 15줄) + 일정(세션 첫 대화만) → 답장 (대사만)
-   - 답장이 끝나면 결정 모델(Jev): 답장을 보고 캐릭터 표정 목록(`character_profiles.expressions`) 중 하나 (1.5초 안에 못 고르면 null)
-4. 감정에 맞는 모션 · 표정을 `live2d_reaction_maps`에서 고름
-5. 말의 종류(`chat_messages.signal`) → 점수 → 0~100에서 실제로 바뀐 만큼 `relation_logs`(CHAT, `request_id`, `signal`)에 기록
-6. 7초 넘으면 대체 대사 + `fallback: true`, 호감도 변화 없음 (2026-11-06: 5초 → 7초)
-7. 답장을 보낸 뒤 따로: 이번 말에서 기억할 것을 결정 모델이 고름 (무시 · 추가 · 고치기 · 지우기) → `character_memories`. 20개를 넘으면 가장 덜 중요한 하나를 버림. 전화번호 같은 긴 숫자는 저장하지 않음
+2. 답장 전 결정 모델 없이 코드가 기억 · 로어북 카드를 키워드로 고른다 (2026-11-29, ADR 0037)
+3. LLM 한 번: 고정 블록(`mate.system`: 정체성 · 이 연결에 고정한 에피소드(51)의 장면 · 말투 · 규칙 · 답 형식) + 이번 연결 대화 최근 30개(19 반응 대사 · 16 첫마디 포함, ADR 0047 · 0053) + 이번 말 앞의 상황 카드(상대 이름 · 기억 · 로어북 · 지난 연결 흐름 최근 2장) → 구조화 출력 JSON `{voice, sound, lines: [{expression, line}], narration}` (문장마다 표정 · 말 = `lines`, 이어 붙인 말 = `content`, 첫 문장 표정 = `emotion`, 지문 = `narration`, 말투 · 소리는 음성 태그로만 28 '음성'). 답이 JSON이 아니거나 말이 비면 대체 대사 (2026-12-01: 표정 한 칸 + 말 한 칸이던 것을 문장마다로. 한 표정이 답 전체를 덮어 마지막 문장에서 어색했다)
+   - 코드가 세서 그 턴에만 넣는 것 (2026-12-01, ADR 0053): 지문 칸은 지문 턴에만 열린다(위 `narration`, 다른 턴은 빈 값만 허용). 최근 메이트 답 5개 중 질문으로 끝난 게 2개 이상이면 카드 끝에 "이번 답: 묻지 않고 받는다", 같은 말끝이 3개 이상이면 "이번 답: 말끝을 바꾼다". 장면 소재는 할 말이 없을 때만: 심심하다 · 아무 얘기나 해 달라는 말, 또는 자음 · 말줄임("ㅇㅇ" · "ㅋㅋ")만 두 번 연속이고 그 사이 메이트 말이 질문이 아닐 때 (한 번에 꺼내면 하던 얘기가 끊겼다)
+4. 감정에 맞는 모션 · 표정을 `live2d_reaction_maps`에서 고름 (표정 칸이 비거나 목록 밖이면 null)
+5. 7초 넘으면 대체 대사 + `fallback: true` (2026-11-06: 5초 → 7초). 호감도는 어느 턴이든 바뀌지 않는다 (0점으로 그날 대화 턴만 센다)
+6. 답장을 보낸 뒤 따로: 이번 말에서 기억할 것을 결정 모델이 고름 (무시 · 추가 · 고치기 · 지우기) → `character_memories`. 20개를 넘으면 가장 덜 중요한 하나를 버림. 전화번호 같은 긴 숫자는 저장하지 않음
 
 #### 규칙
 
-- 답 길이 · 구성: 운영 설정의 문장 수(`reply-min-sentences` \~ `reply-max-sentences`, 기본 3\~6문장) 안팎의 대화체(공부 중 · 쉬는 시간 같음). 실험실 '운영 설정'에서 바꾸면 배포 없이 서비스에 반영. 쉬는 시간에는 공부 재촉 없이 수다. 지금 상태는 마지막 상태 이벤트(18)로 판단: `BREAK`면 쉬는 시간
-- 공부 중에 수다가 길어지면(최근 10분에 사용자 말 8번 이상, 이번 말 포함, 임시 J-14) 캐릭터가 짧게 받아 주고 공부로 돌려보낸다. 막지는 않는다 (횟수 제한 없음은 그대로). 쉬는 시간에는 하지 않음
+- 답 길이: 답 형식의 '말' 칸 설명이 "메신저처럼 짧게(따옴표 없이)"다. 문장 수는 정하지 않는다 (2026-12-01 ADR 0053: "한두 문장, 길어도 세 문장"을 뺌. 2026-11-30: 길이를 보여 주던 대화 예시를 뺌. 에피소드 없는 캐릭터용 운영 설정 `reply-min-sentences` · `reply-max-sentences`는 지움, ADR 0051)
 - 같은 `requestId`를 다시 보내면 저장된 답장을 그대로 돌려줌. 속도 제한(1분에 30번) 횟수에 세지 않음. 이때 `affinity.delta`는 0, `emotion` · `motion` · `expression`은 null (처음 응답의 값은 다시 주지 않음). 첫 요청이 아직 처리 중일 때 온 재전송은 첫 요청이 끝날 때까지 기다렸다가 같은 답장을 받음
-- 일시정지 중에는 프론트가 입력을 막음
+
+> 2026-11-29: 쉬는 시간 · 공부 중 수다 규칙(J-14) · 일시정지 줄을 지움 (베타에 쉬는 시간 · 일시정지가 없음)
 
 > 2026-11-05: 속도 제한 1분에 10번 → 30번 (승희 요청)
 
 > 2026-11-06: 답 길이 공부 중 1\~2문장 · 쉬는 시간 2\~4문장 → 둘 다 3\~6문장 안팎 (승희 결정. 1\~2문장은 대화가 끊기고 캐릭터가 밋밋했음. 바꾸기 전 값은 PM 확정이었음 → PM 공유 필요)
 
-> 2026-11-06 (2차): 답 길이 문장 수를 캐릭터 문구에서 운영 설정으로 뺌 (`reply-min-sentences` · `reply-max-sentences`, 기본 3 · 6, 승희 요청). 숫자를 바꿔 보며 정할 수 있게
+> 2026-11-06 (2차): 답 길이 문장 수를 캐릭터 문구에서 운영 설정으로 뺌 (`reply-min-sentences` · `reply-max-sentences`, 기본 3 · 6, 승희 요청). 숫자를 바꿔 보며 정할 수 있게 → 2026-11-30 지움 (메이트는 답 형식 문구가 정함)
 
 ## 21. POST /api/connections/{connectionId}/heartbeat — heartbeat
 - 분류: 연결
 - 설명: 1분마다 생존 신호. 비정상 종료 판단 기준
-- 와이어프레임: H07 · H08 · H19 동안
+- 와이어프레임: 연결 화면이 열려 있는 동안
 - 노션: https://app.notion.com/p/e6db9a07e59283b48e8681b64ccebdfb
 
 #### 설명
 
-탭이 열려 있다는 신호입니다. **1분마다** 보냅니다(휴식 · 일시정지 중에도). 비정상 종료를 알아채는 기준이자, 이어하기에서 '언제부터 끊겼는지'의 기준입니다.
+탭이 열려 있다는 신호입니다. **1분마다** 보냅니다(PIP · 카메라를 끈 동안에도). 비정상 종료를 알아채는 기준이자, 이어하기에서 '언제부터 끊겼는지'의 기준입니다.
 
 #### 와이어프레임 대조
 
-화면 요소 없음. H07 · H08 · H19가 떠 있는 동안 계속.
+화면 요소 없음. 연결 화면이 떠 있는 동안 계속.
 
-- 테이블: `connections.last_heartbeat_at` · `heartbeat_study_seconds` · `heartbeat_present_seconds` · 인증: 필요
+- 테이블: `connections.last_heartbeat_at` · `heartbeat_connected_seconds` · `heartbeat_present_seconds` · 인증: 필요
 
 #### [POST] /api/connections/{connectionId}/heartbeat
 
@@ -1390,12 +1353,17 @@ H02에서 아바타를 저장하면 `onboardingRequired`가 false가 되고 H03 
 | presentSeconds | Integer | O | 함께한 시간 = 카메라가 켜져 있고 얼굴이 보인 시간 |
 | cameraOnSeconds | Integer | O | 카메라를 켠 시간 |
 | pipSeconds | Integer | O | PIP로 띄운 시간 |
+| tapCount | Integer | X | 이번 연결에서 메이트를 쓰다듬은 횟수 (연결 시작부터 누적, 2026-12-01). 없으면 지난 값 그대로 |
 
 ```json
-{ "connectedSeconds": 1800, "presentSeconds": 1620, "cameraOnSeconds": 1700, "pipSeconds": 900 }
+{ "connectedSeconds": 1800, "presentSeconds": 1620, "cameraOnSeconds": 1700, "pipSeconds": 900, "tapCount": 12 }
 ```
 
-검사: 0 ≤ `presentSeconds` ≤ `cameraOnSeconds` ≤ `connectedSeconds` ≤ 시작부터 지난 시간, 0 ≤ `pipSeconds` ≤ `connectedSeconds`
+검사: 0 ≤ `presentSeconds` ≤ `cameraOnSeconds` ≤ `connectedSeconds` ≤ 시작부터 지난 시간, 0 ≤ `pipSeconds` ≤ `connectedSeconds`, 0 ≤ `tapCount` ≤ 100,000
+
+- `tapCount`는 누적값이라 서버는 지금까지 받은 값보다 큰 값만 저장한다(줄어든 값 · 늦게 온 heartbeat는 무시). 자동 마감(6시간)되면 마지막으로 받은 값이 연결 기록에 남는다
+
+> 2026-12-01: `tapCount` 추가 (프론트 요청: 연결 기록의 「이번 통화에서 쓰다듬은 횟수」를 다른 기기 · 탭에서도 보이게)
 
 #### 🛬 Response
 
@@ -1405,7 +1373,7 @@ H02에서 아바타를 저장하면 `onboardingRequired`가 false가 되고 H03 
 | serverTime | String | 서버 시각 |
 | stageUp | Object | 이번 heartbeat로 친밀도 단계가 오를 만큼 함께했으면 `{ stage, stageName, unlocked[] }`, 아니면 null. 연결 중 '새 표정이 열렸어요' 알림 (SCR-56). 연결마다 단계당 한 번만 (2026-11-24 (화면 대조)) |
 
-> 2026-11-24 (화면 대조): `stageUp` 추가. 미리보기: 이번 연결의 `presentSeconds`를 22와 같은 규칙(하루 2시간 · 대화 없으면 절반)으로 인정했을 때의 단계. 실제 정산 · 해금 기록은 22에서 (그래서 연결 중 알림을 본 표정도 22 `unlocked`에 다시 나옴). 알려진 한계: 미리보기는 heartbeat 시각, 22는 끝난 시각으로 "그날"(오전 5시 기준)을 정해서, 연결이 오전 5시를 넘기면 22 정산이 알림보다 낮을 수 있음(다음 날 대화가 없으면 절반) — 확정 필요
+> 2026-11-24 (화면 대조): `stageUp` 추가. 미리보기: 이번 연결의 `connectedSeconds`(2026-12-01, 옛 `presentSeconds`)를 22와 같은 규칙(하루 2시간 · 대화 없으면 절반 · 그날 호감도 오름에 따라 최대 1.5배)으로 인정했을 때의 단계. 실제 정산 · 해금 기록은 22에서 (그래서 연결 중 알림을 본 표정도 22 `unlocked`에 다시 나옴). 알려진 한계: 미리보기는 heartbeat 시각, 22는 끝난 시각으로 "그날"(오전 5시 기준)을 정해서, 연결이 오전 5시를 넘기면 22 정산이 알림보다 낮을 수 있음(다음 날 대화가 없으면 절반) — 확정 필요
 
 > ✅ **200 OK**
 
@@ -1417,7 +1385,7 @@ H02에서 아바타를 저장하면 `onboardingRequired`가 false가 되고 H03 
 
 | 상황 | 서버 처리 |
 | --- | --- |
-| heartbeat가 2분 넘게 없음 | '끊긴 상태'로 보고 기다림 (세션은 진행 중 유지) |
+| heartbeat가 2분 넘게 없음 | '끊긴 상태'로 보고 기다림 (연결은 진행 중 유지) |
 | 다시 로그인 · 새로고침 | 내 정보 · 홈 조회에 `activeConnection` → 이어하기 팝업 → 연결 이어하기 |
 | 6시간 동안 이어하지 않음 | 배치가 자동 마감: `ended_at = last_heartbeat_at`, `end_type = AUTO_CLOSED`, 정산 · 관계 갱신까지. 시간 칸은 마지막 heartbeat 값으로 저장 (받은 값이 없으면 0) |
 | 자리 비움 10분 (카메라 끔이면 입력 없음 10분) | 프론트가 메이트 인사 뒤 22를 `endType: AUTO_AWAY`로 부름 |
@@ -1426,31 +1394,30 @@ H02에서 아바타를 저장하면 `onboardingRequired`가 false가 되고 H03 
 ## 22. POST /api/connections/{connectionId}/end — 연결 끊기
 - 분류: 연결 기록
 - 설명: 연결 끊기 + 정산 → 연결 시간 · 함께한 시간 · 자리 비움 · 친밀도 변화 · 완료 대사
-- 와이어프레임: H17 · H08 오늘은 여기까지 → H09
+- 와이어프레임: 연결 끊기 → 연결 끝 화면
 - 노션: https://app.notion.com/p/b8db9a07e59282549ca381dbe650bd11
 
 ##### 한 줄 요약
 
-공부를 끝내고 결과를 확정합니다. **공부 시간 · 자리 지킴 시간은 프론트가 계산해서 보내고**, 서버는 그 값을 저장해(주간 · 월간 통계용) 호감도 정산과 완료 대사를 돌려줍니다. 이미 끝난 세션이면 같은 결과를 다시 줍니다 (연타 · 자동 마감과 겹쳐도 안전).
+연결을 끊고 결과를 확정합니다. **연결 시간 · 함께한 시간 등은 프론트가 계산해서 보내고**, 서버는 그 값을 저장해(주간 · 월간 기록용) 친밀도 정산과 마무리 한마디를 돌려줍니다. 이미 끝난 연결이면 같은 결과를 다시 줍니다 (연타 · 자동 마감과 겹쳐도 안전).
 
-> 📏 측정은 **자리에 있다 / 없다**뿐이라 '집중'이 아니라 **'자리 지킴'**으로 표현합니다.
+> 📏 측정은 **자리에 있다 / 없다**뿐이라 '집중'이 아니라 **'함께한 시간'(자리 지킴)**으로 표현합니다.
 
 ##### 와이어프레임 대조
 
 | 화면 요소 | 값의 출처 |
 | --- | --- |
-| H07 '공부 끝내기' · 로고 → H17 '응, 여기까지 할게' / H08 '오늘은 여기까지' | 이 API 호출 |
-| H09 ‘◷ 00.00 00:00 완료' | 응답 `endedAt` |
-| H09 '함께 0시간 00분 공부했어요' | **프론트 계산값** (요청으로 보낸 `studySeconds`) |
-| H09 '목표 50분 · 목표 달성 (미달 시 00% 공부했어요)' | **프론트 계산** (`studySeconds` ÷ 목표) |
-| H09 원형 ‘00%’ (집중률 → **자리 지킴률**) | **프론트 계산** (`presentSeconds` ÷ `studySeconds`) |
-| H09 '집중 0분' (→ **자리 지킴**) · '얼굴 미감지 0분' (→ **자리 비움**) | **프론트 계산값** |
-| H09 '복귀 0회' | 응답 `returnCount` |
-| H09 '채린 Lv.1 · +00분' 막대 (진한 = 공부 시작 때, 연한 = 이번에 늘어난 만큼), 레벨업 효과 | 응답 `relation` |
-| H09 ‘[완료 대사]’ · H10 ‘[카드 문구]’ | 응답 `closingLine` (같은 문장) |
-| H09 '대화 옵션 · 스탠다드', 다른 캐릭터 탭 | **제거** / 목업 |
+| 연결 화면 '연결 끊기' | 이 API 호출 |
+| 연결 끝 화면 시각 | 응답 `startedAt` · `endedAt` |
+| 연결 시간 · 함께한 시간 · 자리 비움 | **프론트 계산값** (요청으로 보낸 값을 그대로 돌려줌) |
+| 돌아온 횟수 · 나눈 말 수 | 응답 `returnCount` · `messageCount` |
+| 친밀도 막대 · 단계 상승 · 열린 것 | 응답 `relation` (아래 '친밀도 규칙') |
+| 마무리 한마디 | 응답 `closingLine` |
+| 베타 평가 카드 (SCR-55) | 응답 `betaFeedbackAvailable` |
 
-- 테이블: `connections`, `user_character_relations`, `relation_settlements`, `conversation_recaps`, `chat_messages`(카드에 넣은 뒤 삭제), `llm_usages` · 인증: 필요
+- 테이블: `connections`, `user_character_relations`, `relation_daily`, `relation_settlements`, `conversation_recaps`, `llm_usages` · 인증: 필요
+
+> 2026-11-29: 옛 공부 종료 화면(H09 · H10 목표 · 레벨 · 캡슐 카드) 대조를 연결 끝 화면 기준으로 다시 씀
 
 ##### [POST] /api/connections/{connectionId}/end
 
@@ -1461,6 +1428,7 @@ H02에서 아바타를 저장하면 `onboardingRequired`가 false가 되고 H03 
 | 이름 | 타입 | 필수 | 설명 |
 | --- | --- | --- | --- |
 | connectedSeconds · presentSeconds · cameraOnSeconds · pipSeconds | Integer | O | 21 heartbeat와 같음 (검사도 같음) |
+| tapCount | Integer | X | 쓰다듬은 횟수 누적 (21과 같음, 2026-12-01). 없으면 마지막 heartbeat 값 |
 | endType | String | X | `NORMAL`(직접 끊기, 기본) · `AUTO_AWAY`(자리 비움 · 입력 없음 10분) · `MINOR_LIMIT`(청소년 3시간) · `CANCELLED`(전화 받기 연출 중 취소, 통화 화면을 열기 전, 2026-11-28 아래 '취소') |
 
 ```json
@@ -1480,13 +1448,26 @@ H02에서 아바타를 저장하면 `onboardingRequired`가 false가 되고 H03 
 | presentSeconds | Integer | 함께한 시간 |
 | awaySeconds | Integer | 자리 비움 |
 | cameraOnSeconds | Integer | 카메라 켠 시간 (연결 기록 '함께한 시간(캠)', SCR-21). 2026-11-24 (화면 대조) |
-| messageCount | Integer | 이 연결에서 답장까지 받은 대화 턴 수 (메시지 전송 20 · 28이 답장을 저장할 때 +1, 2026-11-23 6단계) |
+| messageCount | Integer | 이 연결에서 답장까지 받은 대화 턴 수 (메시지 전송 20 · 28이 답장을 저장할 때 +1, 2026-11-23 6단계). 나중에 가린 턴(47 초기화 · 55 지우기 · 41 신고)도 센다 (2026-12-02) |
 | returnCount | Integer | 자리 비운 뒤 돌아온 횟수 (`RETURN` 이벤트 수) |
+| tapCount | Integer | 이번 연결에서 쓰다듬은 횟수 (21 · 22로 받은 누적값 중 가장 큰 값, 없으면 0. 2026-12-01) |
+| firstMeet | Boolean | 이 연결이 이 메이트와의 첫 연결이면 true (16 `firstMeet`과 같은 기준: 이보다 앞선 연결 중 취소(`CANCELLED`)가 아닌 게 없음). 취소한 연결이면 false. 첫 만남에는 1단계 에피소드(EP.01, 50 `unlockStage` 1)가 열리므로 「새 세계관이 열렸어요」를 보여 줄 수 있다 (2026-12-01) |
 | mate | Object | `id`, `name`, `illustrationUrl`(전신), `myRole` |
-| relation | Object | 친밀도 (5단계 · 2026-11-23): `stageBefore` · `stageAfter`(1~5) · `stageName`(끝난 뒤 단계 이름, 메이트마다 다름) · `stageUp` · `creditedSeconds`(이번에 인정된 시간) · `nextStageSeconds`(다음 단계까지 남은 인정 시간, 5단계면 null) · `stageProgress`(지금 단계 안에서 얼마나 왔는지 0~100, 5단계면 100. SCR-21 친밀도 막대, 2026-11-24 (화면 대조)) · `unlocked[]`(이번에 열린 것 `type`(EXPRESSION · VOICE_LINE) · `title` · `unlockStage` · `expressionName` · `assetUrl`) |
+| episode | String | 이 연결의 장면(에피소드) 코드(`EP02`). 16 · 17 `episode`와 같은 값(연결을 시작할 때 고정한 장면). 에피소드가 없는 메이트, 장면을 고정하기 전에 시작한 연결이면 null (2026-12-01) |
+| outfit | Object | 이 연결의 의상 `code` · `name` · `imageUrl`. 16 · 17 `outfit`과 같은 모양 · 같은 기준(그 장면의 의상). 의상이 없는 메이트 · 장면이거나 `episode`가 null이면 null (2026-12-01) |
+| relation | Object | 친밀도 (5단계 · 2026-11-23): `stageBefore` · `stageAfter`(1~5) · `stageName`(끝난 뒤 단계 이름, 메이트마다 다름) · `stageUp` · `creditedSeconds`(이번에 인정된 시간) · `nextStageSeconds`(다음 단계까지 남은 인정 시간, 5단계면 null) · `stageProgress`(지금 단계 안에서 얼마나 왔는지 0~100, 5단계면 100. SCR-21 친밀도 막대, 2026-11-24 (화면 대조)) · `unlocked[]`(이번에 열린 것 `type`(EXPRESSION · VOICE_LINE) · `title` · `unlockStage` · `expressionName` · `assetUrl`). 이번 연결로 열린 에피소드(세계관): `firstMeet`이면 `unlockStage` 1인 것, `stageUp`이면 `stageBefore` < `unlockStage` ≤ `stageAfter`인 것 (50 `episodes[]`의 `unlockStage`, 2026-12-01) |
 | referralReward | Object | 이 연결로 초대 보상(받은 사람 몫)을 받았으면 `{ "amount": 1000 }`, 아니면 null (8단계 · 2026-11-23) |
-| betaFeedbackAvailable | Boolean | 오늘(오전 5시 기준) 베타 평가(42 `RATING`)를 아직 안 했으면 true → 연결 기록 위에 평가 카드 (SCR-55, 2026-11-23) |
-| closingLine | String | 완료 대사 (리포트 · 카드 공용). 캐릭터 설정에 완료 대사(`character_lines` CLOSING)가 있으면 지금 관계 단계의 그 문장(PM: 말포이는 고정. 단계별 문장은 확정 필요), 없으면 AI. (공부 포기 대사 GIVE_UP은 2026-11-23 목표 시간이 없어져 나오지 않고, 2026-11-29 코드에서도 지움) |
+| betaFeedbackAvailable | Boolean | 오늘(0시 기준) 베타 평가(42 `RATING`)를 아직 안 했으면 true → 연결 기록 위에 평가 카드 (SCR-55, 2026-11-23) |
+| closingLine | String | 마무리 한마디 (연결 끝 화면). 캐릭터 설정에 연결 종료 대사(`character_lines` CLOSING, 에피소드 시트의 '연결 종료 시')가 있으면 지금 친밀도 단계의 그 문장을 사용자 단위로 순서대로, 없으면 서버 공통 대체 문구. AI로 쓰지 않는다 (2026-11-30: LLM 완료 대사 `closing.system`을 지움, ADR 0051. 옛 공부 포기 대사 GIVE_UP은 2026-11-29 코드에서 지움) |
+| closingLineAudioUrl | String | `closingLine`을 미리 녹음한 음성 파일 URL (아래 '한마디 음성'). 그 문장의 음성이 없으면 null (2026-12-01) |
+
+#### 한마디 음성 (2026-12-01, 프론트 요청)
+
+- 미리 만든 음성 파일을 쓴다. 연결을 끊을 때 TTS를 부르지 않는다
+- 매핑: content 모듈의 `closing-voices.yml`(메이트 이름 + 문장 → 파일 경로). `closingLine`이 표의 문장과 **글자 그대로 같을 때만** URL을 준다. 그래서 닉네임이 들어간 문장, 서버 공통 대체 문구, 실험실에서 고친 문장(녹음과 달라짐)은 null
+- 파일 위치: 정적 파일 공개 버킷(ADR 0016 · 0024)의 `voice/closing/<메이트 코드>/<번호>.mp3`. URL = CDN 주소(`capsule.cdn.base-url`) + 경로
+- 22와 23 모두 같은 값을 준다(저장하지 않고 응답 때 `closingLine`으로 찾는다). 재생 시점(끊은 직후에만)은 프론트가 정한다
+- 음성 파일은 메이트 목소리(`characters.tts_voice`, 28 '음성')로 만들어 올린 뒤 표에 줄을 더한다. 파일이 없는 문장은 표에 넣지 않는다(깨진 URL을 주지 않게)
 
 > 2026-11-04 (호감도 최종안): 공부 시간은 호감도를 올리지 않고 레벨에만 씀. 레벨 = 자리 지킴 60분당 1 (임시, PM 확인 필요)
 
@@ -1496,10 +1477,16 @@ H02에서 아바타를 저장하면 `onboardingRequired`가 false가 되고 H03 
 
 > 2026-11-23 (12/1 베타 8단계): `referralReward` 추가 — 이 연결로 초대 보상을 받았으면 `{ "amount": 1000 }`, 아니면 null (다시 읽어도 같은 값)
 
+> 2026-12-01 (프론트 요청): `episode` · `outfit` 추가. 기록 화면에서도 통화 때 입은 의상으로 보이게 (전엔 없어서 늘 기본 의상). 23도 같은 값
+
 #### 친밀도 규칙 (PRD 8장, 숫자는 추천값)
 
-- 인정 시간 = min(이번 `presentSeconds`, 오늘(오전 5시 기준) 남은 인정 한도). 하루 한도 2시간(7200초)
-- 그날(연결이 끝난 날, 오전 5시 기준) 이 메이트와 대화가 한 턴도 없으면(`relation_daily.chat_turns` = 0) 이번 인정 시간은 절반
+- 인정 시간 = min(이번 `connectedSeconds`, 오늘(0시 기준) 남은 인정 한도). 하루 한도 2시간(7200초). 카메라를 꺼도 연결해 있는 동안 오른다
+
+> 2026-12-01: 친밀도 인정 기준을 함께한 시간(`presentSeconds`, 카메라 켬 + 얼굴) → 연결 시간(`connectedSeconds`)으로. 21 `stageUp` 미리보기도 같음
+- 그날(연결이 끝난 날, 0시 기준) 이 메이트와 대화가 한 턴도 없으면(`relation_daily.chat_turns` = 0) 이번 인정 시간은 절반
+- **대화 보너스** (2026-12-02, ADR 0058): 그날 이 메이트와의 대화로 호감도가 오른 점수(`relation_logs` CHAT 합, 0~15)만큼 인정 시간을 늘린다 — 인정 시간 × (1 + 오른 점수 / 15 × 0.5), 최대 1.5배. 하루 한도 2시간 안에서. 내려간 점수는 인정 시간을 깎지 않는다. 숫자(15 · 0.5)는 확정 필요
+> 2026-12-02: 대화 보너스 추가 (ADR 0058). 연결 시간이 기준이고, 대화가 좋으면 더 빨리 오른다. 21 `stageUp` 미리보기도 같은 규칙(heartbeat 시각 기준 그날 오름)
 - 단계 = 누적 인정 시간 기준 1 (0) · 2 (1시간) · 3 (5시간) · 4 (15시간) · 5 (40시간). 내려가지 않고, 결제 · 확률로 오르지 않음
 - 단계가 오르면 그 사이 단계의 해금 콘텐츠(`character_contents`의 `unlock_stage`)가 열림 (`user_unlocked_contents`)
 - 단계 이름은 메이트의 `characters.stage_names` (없으면 null). 채린 해금 콘텐츠(표정 4 · 보이스 대사 8)는 확정 필요
@@ -1508,21 +1495,27 @@ H02에서 아바타를 저장하면 `onboardingRequired`가 false가 되고 H03 
 json
 
 ```json
-{  "connectionId": 512,  "startedAt": "2026-11-07T05:00:02Z", "endedAt": "2026-11-07T06:05:10Z", "endType": "NORMAL",  "connectedSeconds": 3300, "presentSeconds": 2880, "awaySeconds": 300, "messageCount": 18,  "returnCount": 2,  "mate": { "id": 1, "name": "채린", "illustrationUrl": "https://cdn.../chaerin/full.png", "myRole": "같은 반 친구" },  "relation": { "stageBefore": 2, "stageAfter": 3, "stageName": "친구", "stageUp": true, "creditedSeconds": 2880, "nextStageSeconds": 36000, "unlocked": [ { "type": "EXPRESSION", "title": "수줍은 웃음", "unlockStage": 3, "expressionName": "shy", "assetUrl": null } ] },  "closingLine": "오늘도 같이 공부해서 좋았어. 다음에도 함께하자.",  "referralReward": null}
+{  "connectionId": 512,  "startedAt": "2026-11-07T05:00:02Z", "endedAt": "2026-11-07T06:05:10Z", "endType": "NORMAL",  "connectedSeconds": 3300, "presentSeconds": 2880, "awaySeconds": 300, "messageCount": 18,  "returnCount": 2,  "tapCount": 12,  "firstMeet": false,  "mate": { "id": 1, "name": "채린", "illustrationUrl": "https://cdn.../chaerin/full.png", "myRole": "같은 반 친구" },  "episode": "EP02",  "outfit": { "code": "gym_uniform", "name": "체육복", "imageUrl": "https://cdn.../chaerin/outfit/v2/gym_uniform.webp" },  "relation": { "stageBefore": 2, "stageAfter": 3, "stageName": "친구", "stageUp": true, "creditedSeconds": 3300, "nextStageSeconds": 36000, "unlocked": [ { "type": "EXPRESSION", "title": "수줍은 웃음", "unlockStage": 3, "expressionName": "shy", "assetUrl": null } ] },  "closingLine": "내일도 늦으면 딸기우유 쏘는 거다. …조심히 가.",  "closingLineAudioUrl": "https://cdn.../voice/closing/chaerin/01.mp3",  "referralReward": null}
 ```
 
-> ✅ **200 OK** (이미 끝난 세션도 200 + 같은 결과)
+> ✅ **200 OK** (이미 끝난 연결도 200 + 같은 결과)
 
 > ❌ **400** INVALID_CONNECTION_TIME (21과 같은 검사) · INVALID_REQUEST (모르는 `endType`) · **404** CONNECTION_NOT_FOUND
 
-##### 서버가 하는 일 (한 트랜잭션)
+##### 서버가 하는 일
+
+> 2026-12-01: 제목의 '한 트랜잭션'을 실제 순서로 고침(카드 LLM은 트랜잭션 밖에서 먼저), 4에 카드 대상(사용자가 말한 연결의 줄만)과 사용자 말이 없는 연결(취소 포함)의 줄 표시 추가
+
+순서: ① 짧은 트랜잭션으로 연결을 읽고 받은 값을 검증한다. 틀린 요청에는 LLM을 부르지 않는다 → ② 트랜잭션 밖에서 4의 흐름 카드(LLM, 7초)와 5의 마무리 한마디를 먼저 만든다. LLM을 기다리는 동안 DB 연결을 잡지 않으려고. 아직 DB에 쓰지 않는다 → ③ 한 트랜잭션에서 연결을 잠그고 아래 1~7을 저장한다. 그사이 다른 요청(연타 · 자동 마감)이 먼저 끊었으면 만든 초안은 버리고 이미 끝난 연결의 기록을 돌려준다
 
 1. `ended_at IS NULL`일 때만 종료 (두 번 눌러도 한 번만 정산)
 2. 받은 값 검증 → 통과하면 시간 칸 저장, 이벤트로 `away_seconds`, `RETURN` 이벤트 수로 `return_count` 저장
+   - > 2026-12-02: ①에서 통과한 값이 ③에서 '마지막 heartbeat보다 줄어든 값'이 되면(②를 만드는 몇 초 사이 21 heartbeat가 더 큰 연결 시간을 남김) 400으로 실패하지 않고 그 heartbeat 값으로 끊는다. 전에는 400이라 연결이 안 닫혀 바로 다시 연결하면 409 `CONNECTION_ALREADY_IN_PROGRESS`였다
 3. 친밀도 정산(위 '친밀도 규칙') → `relation_daily` · `user_character_relations`(`credited_seconds` · `stage`) · `relation_settlements`(이 연결의 인정 시간 · 단계 전후) · 열린 해금 `user_unlocked_contents` (호감도는 바꾸지 않음)
-4. 이번 세션 대화를 흐름 카드 한 장으로 써서 `conversation_recaps`에 저장(최근 2장만 남김)하고 카드에 넣은 메시지에 `recapped_at` 표시 (2026-11-23부터 지우지 않음, 32). 카드 앞에 날짜 · 공부 시간을 붙임 (예: "11/03 55분, …")
-5. 완료 대사(`closingLine`)를 만들어 `connections.closing_line`에 저장
-6. LLM이 실패하거나 7초를 넘겨도 종료는 성공 (2026-11-06: 5초 → 7초): 카드를 못 쓰면 표시하지 않고 남김 → 다음 종료 때 그 세션 카드에 같이 들어감. 완료 대사는 고정 문구
+4. 카드에 아직 안 넣은 줄 중 **사용자가 말한 연결의 줄만**(이번 연결 것 + 앞선 끊기에서 카드를 못 쓴 것) 흐름 카드 한 장으로 써서 `conversation_recaps`에 저장(최근 2장만 남김)하고 카드에 넣은 메시지에 `recapped_at` 표시 (2026-11-23부터 지우지 않음, 32). 카드 앞에 날짜 · 연결 시간을 붙임 (예: "11/03 55분, …"). 신고로 가린 답장 · 안전 위반 턴은 카드에 넣지 않음. 넣을 줄이 없으면 카드를 쓰지 않는다(LLM을 부르지 않음)
+   - 사용자 말이 없는 연결(말 걸기 · 첫마디만 있는 연결, 취소한 연결 포함)의 줄은 카드에 넣지 않고 넣은 것으로 표시(`recapped_at`)한다. 카드가 없어도(쓸 게 없거나 카드 쓰기가 실패해도) 표시하므로 다음 카드에 섞이지 않는다 (2026-12-01. 조용한 연결마다 카드가 생기면 진짜 대화 카드가 최근 2장에서 밀려나고, 다음 카드에 첫마디가 섞이면 인사를 두 번 한 것처럼 보였다, ADR 0047 · 0053)
+5. 마무리 한마디(`closingLine`, 위 응답 표: 미리 쓴 CLOSING 대사, LLM 아님)를 골라 `connections.closing_line`에 저장
+6. LLM이 실패하거나 7초를 넘겨도 종료는 성공 (2026-11-06: 5초 → 7초): 카드를 못 쓰면 표시하지 않고 남김 → 다음 연결 끊기 때 그 카드에 같이 들어감. 마무리 한마디는 고정 문구
 7. **초대 보상** (2026-11-23 8단계, 36 '초대 규칙'): 이 사용자가 초대 코드를 입력했고 아직 보상 전이면, 이 연결로 조건 충족(`referrals.qualified_at` · `qualified_connection_id`) → 받은 사람 1,000 · 초대한 사람 1,000(초대한 사람 보상 10명까지)
 
 ##### 취소 (`endType: CANCELLED`, 2026-11-28)
@@ -1531,58 +1524,56 @@ json
 
 - 연결은 끝난 것으로 저장(`end_type = CANCELLED`)해서 다른 메이트 연결이 막히지 않게 한다
 - 하지 않는 것: 친밀도 정산(위 3, 단계 · 해금 · 단계 상승 알림 없음), 흐름 카드 · 완료 대사(4 · 5, `closingLine` null), 초대 보상(7)
+- 카드 단계를 건너뛴다. 16이 대화에 저장한 이 연결의 첫마디 줄은 다음 종료 때 위 4의 규칙(사용자 말이 없는 연결)으로 표시된다 (2026-12-01)
 - **기록에서 빠짐**: 11 홈 오늘 시간 · 마지막 메이트, 16 첫 만남 판정, 37 내 메이트(연결 수 · 시간 · 처음 만난 날 · 마지막 연결 · `recent`), 38 내 기록(연결 수 · 연결한 날 · 기간 시간 · `recent`)
 - 응답: 23과 같은 모양. `relation`은 지금 단계 · 인정 0초, `closingLine` null. 23으로 다시 조회해도 같음
-- 연결 시작(16)에는 LLM 호출이 없고(인사 `greeting.line`은 null) 크레딧도 깎지 않는다(그날 출석분 지급만). 그래서 취소해도 되돌릴 것이 없다. 취소 전에 보낸 메시지(20 · 28)가 있으면 그 대화 · 크레딧은 그대로 (보통 없음)
+- 연결 시작(16)에는 LLM 호출이 없고(인사 `greeting.line`은 미리 쓴 첫마디, 2026-12-01 고침: 옛 "null") 크레딧도 깎지 않는다. 그래서 취소해도 되돌릴 것이 없다. 취소 전에 보낸 메시지(20 · 28)가 있으면 그 대화 · 크레딧은 그대로 (보통 없음)
 
 ---
 
 ##### 같이 챙길 것 2가지
 
-- **리포트 조회(새로고침)는 응답에 시간 값을 다시 넣어야 함**: 새로고침하면 프론트 계산값이 사라지니까, 리포트 조회는 저장된 `studySeconds` · `presentSeconds` · `awaySeconds`를 돌려줘야 H09를 다시 그릴 수 있음 → 2026-11-03 결정: 공부 종료 · 리포트 응답에 넣음
+- **연결 기록 조회(새로고침)는 응답에 시간 값을 다시 넣어야 함**: 새로고침하면 프론트 계산값이 사라지니까, 23은 저장된 `connectedSeconds` · `presentSeconds` · `awaySeconds` 등을 돌려줘야 연결 끝 화면을 다시 그릴 수 있음 (2026-11-03 결정, 22 · 23 응답에 넣음)
 - **자동 마감 · 비정상 종료는 프론트 값이 없음**: 6시간 방치로 배치가 닫을 땐 보내줄 프론트가 없어서, 그때는 **서버가 이벤트로 직접 계산**해야 함. 그래서 이벤트로 계산하는 로직은 서버에 계속 있어야 하고, 위 2번 검증에서도 그 계산값과 크게 차이 나면 서버 값으로 바꾸는 식으로 쓰면 조작도 같이 막을 수 있음
 
 ## 23. GET /api/connections/{connectionId} — 연결 기록 조회
 - 분류: 연결 기록
 - 설명: 연결 기록 · 카드 다시 불러오기 (연결 끊기와 같은 응답)
-- 와이어프레임: H09 새로고침 · H10 캡슐 카드
+- 와이어프레임: 연결 끝 화면 새로고침 · 기록에서 다시 보기
 - 노션: https://app.notion.com/p/1c2b9a07e59282c4aa7c8102c2003afb
 
 #### 설명
 
-끝난 세션의 결과를 다시 불러옵니다. 응답은 '공부 종료'와 같습니다.
+끝난 연결의 결과를 다시 불러옵니다. 응답은 22 '연결 끊기'와 같습니다.
 
 #### 와이어프레임 대조
 
 | 화면 요소 | 이 API가 하는 일 |
 | --- | --- |
-| H09 화면에서 새로고침 | 리포트 다시 표시 |
-| H09 '캐슐 카드 만들기' → H10 | 카드 날짜 · '채린과 함께한 공부 0시간 00분' · [자리 지킴 문구] (자리 지킴률 기준) · [카드 문구] |
-| 자동 마감된 세션 (이어하기 409) | 마감된 결과 보여주기 |
-| H10 '이미지 저장' · '스토리 공유' · '링크 복사' · '카드 색' | 프론트 처리 (API 없음) |
-| H09 '홈으로' · H10 '저장하지 않고 홈으로' | H03으로 이동 |
+| 연결 끝 화면에서 새로고침 | 결과 다시 표시 |
+| 자동 마감된 연결 (이어하기 409) | 마감된 결과 보여주기 |
 
-- 테이블: `connections`, `relation_logs`, `relation_settlements` · 인증: 필요
+- 테이블: `connections`, `relation_settlements` · 인증: 필요
 
 #### [GET] /api/connections/{connectionId}
 
-응답: '공부 종료'와 같음
+응답: 22 '연결 끊기'와 같음
 
 > ✅ **200 OK**
 
 > ❌ **404** CONNECTION_NOT_FOUND · **409** CONNECTION_IN_PROGRESS
 
-> ⚠️ 새로고침해도 같은 `closingLine`이 나오려면 저장 자리가 필요함. DB 최종본에는 없으므로 `connections.closing_line` 추가하기로 함 (2026-11-03 결정, 노션 DB 반영). 공부 종료 때 저장하고, 리포트 조회는 저장된 문장을 그대로 돌려줌
+> ⚠️ 새로고침해도 같은 `closingLine`이 나오려면 저장 자리가 필요함. DB 최종본에는 없으므로 `connections.closing_line` 추가하기로 함 (2026-11-03 결정, 노션 DB 반영). 연결 끊기 때 저장하고, 23은 저장된 문장을 그대로 돌려줌
 
 ## 24. POST /api/auth/logout — 로그아웃
 - 분류: 인증
-- 설명: 리프레시 토큰 폐기. 진행 중 세션은 유지 (재로그인 시 이어하기)
+- 설명: 리프레시 토큰 폐기. 진행 중 연결은 유지 (재로그인 시 이어하기)
 - 와이어프레임: H03 프로필 메뉴 로그아웃
 - 노션: https://app.notion.com/p/d91b9a07e5928331ba210199ebe8c636
 
 #### 설명
 
-로그아웃합니다. Redis의 리프레시 토큰을 지우고 쿠키를 비웁니다. 진행 중인 세션은 끝내지 않아서, 다시 로그인하면 H18로 이어갈 수 있습니다.
+로그아웃합니다. Redis의 리프레시 토큰을 지우고 쿠키를 비웁니다. 진행 중인 연결은 끝내지 않아서, 다시 로그인하면 SCR-20으로 이어갈 수 있습니다.
 
 #### 와이어프레임 대조
 
@@ -1638,11 +1629,13 @@ json
 
 > ✅ **202 Accepted** · 본문 없음. 가입하지 않은 이메일 · 카카오 전용 계정 · 탈퇴한 계정이어도 202 (메일은 안 보냄)
 
-> ❌ **400** INVALID_EMAIL · **429** TOO_MANY_REQUESTS (같은 이메일 1분에 1번)
+> ❌ **400** INVALID_EMAIL · **429** TOO_MANY_REQUESTS (같은 이메일 1분에 1번 · 24시간에 5번, 같은 접속 주소에서 인증번호 메일(2)과 합쳐 1시간에 20번. 가입 여부와 상관없이 같은 제한)
+
+> 2026-12-01: 같은 이메일 24시간 한도 · 접속 주소 한도 추가 (보안 리뷰, 2와 같은 이유)
 
 #### 서버가 하는 일
 
-1. 이메일 형식 검사, 같은 이메일 1분 1번 제한
+1. 이메일 형식 검사, 요청 제한 (같은 이메일 1분 1번 · 24시간 5번, 같은 접속 주소 1시간 20번)
 2. 비밀번호가 있는 활성 계정이면 무작위 재설정 토큰을 만들어 Redis에 보관 (유효시간 30분, 예시 · 확정 필요). 그 사용자의 이전 재설정 토큰은 지움 (마지막 링크만 유효)
 3. 메일로 링크 발송: `{프론트 주소}/password/reset?token=<토큰>` (페이지 경로는 프론트와 확정 필요)
 4. 계정이 없거나, 비밀번호가 없거나(카카오 전용), 탈퇴한 계정이면 아무것도 하지 않고 같은 202
@@ -1700,7 +1693,7 @@ json
 
 ## 27. DELETE /api/me — 회원 탈퇴
 - 분류: 인증
-- 설명: 소프트 삭제. 개인정보를 비우고 대화 기억 · 일정을 지운 뒤 모든 기기 로그아웃. 진행 중 세션이 있으면 거절
+- 설명: 소프트 삭제. 개인정보를 비우고 대화 · 기억을 지운 뒤 모든 기기 로그아웃. 진행 중 연결이 있으면 거절
 - 와이어프레임: 마이페이지 '회원 탈퇴' (추가 필요)
 - 노션: https://app.notion.com/p/40fb9a07e592813bb828d6221ebd26ca
 
@@ -1708,7 +1701,7 @@ json
 
 #### 설명
 
-탈퇴합니다. `users` 행은 남기고(공부 기록 · 호감도 기록이 이 행을 가리킴) 이메일 · 비밀번호 · 닉네임을 비웁니다. 사용자가 직접 말한 내용(일정, 캐릭터와의 대화 기억)은 지웁니다. 같은 이메일이나 같은 카카오 계정으로 다시 가입하면 새 계정이 되고, 이전 기록은 이어지지 않습니다.
+탈퇴합니다. `users` 행은 남기고(연결 기록 · 친밀도 기록이 이 행을 가리킴) 이메일 · 비밀번호 · 닉네임을 비웁니다. 사용자가 직접 말한 내용(메이트와의 대화 · 기억)은 지웁니다. 같은 이메일이나 같은 카카오 계정으로 다시 가입하면 새 계정이 되고, 이전 기록은 이어지지 않습니다.
 
 리프레시 토큰을 모두 폐기해서 다른 기기도 토큰 갱신이 안 됩니다. 이미 받은 액세스 토큰은 만료될 때까지(최대 30분) 남지만, 탈퇴한 계정이라 내 정보 조회 등은 401이 됩니다. 프론트는 갖고 있던 토큰을 버리고 H01로 보냅니다.
 
@@ -1716,7 +1709,7 @@ json
 
 | 화면 요소 | 이 API가 하는 일 |
 | --- | --- |
-| 마이페이지 '회원 탈퇴' (추가 필요) | 확인 창("대화 기억과 일정이 모두 지워져요") → 이 API → H01 |
+| 마이페이지 '회원 탈퇴' (추가 필요) | 확인 창("메이트와의 대화 · 기억이 모두 지워져요") → 이 API → H01 |
 
 > ⚠️ 현재 와이어프레임에 탈퇴 진입점과 확인 창이 없음 (H03 '마이페이지'가 목업). 추가 필요
 
@@ -1732,14 +1725,14 @@ json
 
 > ✅ **204 No Content** · 리프레시 토큰 쿠키를 비움 → 프론트는 토큰을 버리고 H01로. 이미 탈퇴한 계정이어도 204
 
-> ❌ **409** CONNECTION_IN_PROGRESS (진행 중 세션이 있음. "공부를 끝낸 뒤 탈퇴할 수 있어요" → 세션 이어하기 후 종료)
+> ❌ **409** CONNECTION_IN_PROGRESS (진행 중 연결이 있음. "연결을 끊은 뒤 탈퇴할 수 있어요" → 이어하기 후 연결 끊기)
 
 #### 서버가 하는 일 (한 트랜잭션)
 
-1. 진행 중 세션이 있으면 409. 세션이 남아 있으면 자동 마감이 탈퇴 뒤에 정산 · 대화 카드를 다시 만들기 때문
+1. 진행 중 연결이 있으면 409. 연결이 남아 있으면 자동 마감이 탈퇴 뒤에 정산 · 대화 카드를 다시 만들기 때문
 2. `users`: `withdrawn_at = now()`, `email` · `password` NULL, `nickname`은 '탈퇴한 사용자'(NOT NULL이라 고정 문구), `avatar_id` · `profile_image_url` NULL
 3. `user_social_accounts` 행 삭제 (같은 소셜 계정으로 재가입 가능)
-4. `user_memories` 삭제, `conversations`(대화 원문 · 세션 카드는 CASCADE) · `character_memories` 삭제
+4. `user_memories` 삭제, `conversations`(대화 원문 · 흐름 카드는 CASCADE) · `character_memories` 삭제
 5. 남기는 것: `user_terms`(동의 기록), `connections` · `connection_events`, `user_character_relations` · `relation_logs` · `relation_settlements` · `user_unlocked_*`, `llm_usages`. 모두 개인을 알아볼 내용이 없는 기록
 6. 커밋 뒤 그 사용자의 리프레시 토큰을 모두 폐기 (비밀번호 재설정과 같은 방식)
 
@@ -1749,7 +1742,7 @@ json
 ## 28. POST /api/connections/{connectionId}/messages/stream — 메시지 전송 (스트리밍)
 - 분류: 대화
 - 설명: 20번과 같은 대화를 답장 글자가 만들어지는 대로 받음 (SSE). 마지막에 20번 응답 전체
-- 와이어프레임: H08 휴식 대화 · H20 공부 중 채팅
+- 와이어프레임: SCR-17 채팅 패널
 - 노션: https://app.notion.com/p/40fb9a07e59281379743f96f0b9eb322
 
 > 2026-11-05: 추가. 20번은 답장이 다 만들어질 때까지(1~3초) 아무것도 안 보여서 느리게 느껴짐. 첫 글자가 보이는 시간을 줄이려고 같은 대화를 흘려 보내는 API를 따로 둠. 20번은 그대로 (프론트가 옮기는 동안 둘 다 씀)
@@ -1762,8 +1755,8 @@ json
 
 | 화면 요소 | 이 API가 하는 일 |
 | --- | --- |
-| H08 · H20 '[친구 메시지]' · '입력 중…' | `reply` 이벤트가 올 때마다 말풍선 글을 바꿔 씀. 첫 `reply` 전까지 '입력 중…' |
-| H07 캐릭터 칸 (답장할 때 동작 · 얼굴) | `done`의 `motion` · `expression` |
+| SCR-17 메이트 말풍선 · '입력 중…' | `reply` 이벤트가 올 때마다 말풍선 글 · 지문을 바꿔 씀. 첫 `reply` 전까지 '입력 중…' |
+| 메이트 Live2D 표정 | 음성이 켜진 턴은 `audio`의 `expression`(재생하는 조각의 문장 표정), 아니면 `done`의 `lines` (2026-12-01, 옛: `done`의 `expression` 하나) |
 
 - 테이블: 20번과 같음 · 인증: 필요
 
@@ -1779,36 +1772,42 @@ json
 
 | 이벤트 | 몇 번 | data |
 | --- | --- | --- |
-| `reply` | 0번 이상 | `{"content": "지금까지 만들어진 답장", "narration": "지금까지의 지문"}`. 둘 다 **지금까지의 글 전체**(조각이 아님). 받을 때마다 말풍선 글 · 지문을 이 값으로 바꿈. 지문이 먼저 와서 처음 몇 번은 `content`가 `""`일 수 있음. `narration`은 20 `narration`과 같고 없으면 null (2026-11-29) |
-| `audio` | 0번 이상 | 음성 조각 `{"seq": 0, "format": "mp3", "data": "<base64>"}`. `seq` 순서대로 이어 붙여 재생. `reply` · `done` 사이사이와 `done` 뒤에도 옴 (2026-11-24) |
-| `audio_end` | 0 또는 1번, 맨 마지막 | `{"chunks": 12, "complete": true}`. 음성이 켜진 턴(`done.voice` true)에만. `complete` false면 음성이 중간에 끊김 (글은 `done` 그대로) |
-| `done` | 1번 (음성이 켜진 턴은 뒤에 `audio` · `audio_end`가 더 옴) | 20번 응답과 같은 JSON. `content`가 최종 답장이라 말풍선을 이 값으로 확정 (마지막 `reply`와 조금 다를 수 있음: 앞뒤 공백 · 따옴표 정리). 표정 · 호감도 · 배경(`background`, 2026-11-23)도 여기서 |
+| `reply` | 0번 이상 | `{"content": "지금까지 만들어진 답장", "narration": "지금까지의 지문"}`. 둘 다 **지금까지의 글 전체**(조각이 아님). 받을 때마다 말풍선 글 · 지문을 이 값으로 바꿈. 2026-11-30 (ADR 0050)부터 **대사가 먼저 오고 지문은 뒤에 채워짐**: 처음 몇 번은 `narration`이 null이다가 대사가 다 온 뒤 늘어남 (전엔 지문이 먼저라 `content`가 `""`인 이벤트가 있었음). `narration`은 20 `narration`과 같고 없으면 null (2026-11-29). 지문 턴이 아니면(20 `narration`) 끝까지 null (2026-12-01) |
+| `audio` | 0번 이상 | 음성 조각 `{"seq": 0, "format": "mp3", "data": "<base64>", "expression": {"name", "file"}}`. `seq` 순서대로 이어 붙여 재생. `reply` · `done` 사이사이와 `done` 뒤에도 옴 (2026-11-24). `expression`은 이 조각이 읽는 문장의 표정(20 `lines`): 이 조각을 재생하기 시작할 때 켠다. null이면 앞 표정 그대로 (2026-12-01) |
+| `audio_end` | 0 또는 1번, 맨 마지막 | `{"chunks": 12, "complete": true}`. 음성이 켜진 턴(`done.voice` true)에만. `complete` false면 음성이 중간에 끊김 (글은 `done` 그대로). 음성을 준비하지 못한 턴은 `{"chunks": 0, "complete": false}` (2026-12-01) |
+| `done` | 1번 (음성이 켜진 턴은 뒤에 `audio` · `audio_end`가 더 옴) | 20번 응답과 같은 JSON. `content`가 최종 답장이라 말풍선을 이 값으로 확정 (마지막 `reply`와 조금 다를 수 있음: 말에 섞인 `*…*` 지문을 떼고, 줄바꿈을 공백으로, 앞뒤 공백 정리. 2026-12-01 고침: 옛 "따옴표 정리"는 하지 않음). 표정 · 호감도 · 배경(`background`, 2026-11-23)도 여기서 |
 | `error` | `done` 대신 1번 | 공통 에러 모양 `{"success": false, "code", "message", "detail"}`. 스트림을 연 뒤에 생긴 오류만 (예: 답하는 사이 연결이 끝남 → `CONNECTION_ENDED`) |
 
+> 2026-12-01: `reply`의 지문 턴(20 `narration`), `done`과 마지막 `reply`의 차이를 코드대로 고침. 예시의 지문을 지금 정의(속마음 · 처한 상황)로, 대사가 지문보다 먼저 오는 순서로
+
 ```
 event: reply
-data: {"content":"알지."}
+data: {"content":"딸기우유? …사 오면,","narration":null}
 
 event: reply
-data: {"content":"알지. 그리핀도르 그 녀석,"}
+data: {"content":"딸기우유? …사 오면, 생각해 볼게.","narration":null}
+
+event: reply
+data: {"content":"딸기우유? …사 오면, 생각해 볼게.","narration":"딸기우유 얘기가 나오니 괜히 기분이 풀린다."}
 
 event: done
-data: {"requestId":"9c3a...","characterId":1,"content":"알지. 그리핀도르 그 녀석, 퀴디치에서 맨날 나랑 붙는 애.","emotion":"경멸","motion":null,"expression":{"name":"경멸","file":"exp/expression3.exp3.json"},"affinity":{"delta":0,"points":50,"stage":2,"stageName":"친한 사이","level":1,"levelUp":false},"fallback":false,"audioBase64":null}
+data: {"requestId":"9c3a...","characterId":4,"content":"딸기우유? …사 오면, 생각해 볼게.","narration":"딸기우유 얘기가 나오니 괜히 기분이 풀린다.","emotion":"웃음","motion":null,"expression":{"name":"웃음","file":"…"},"affinity":{"delta":0,"points":50,"stage":1,"stageName":"처음 만남","level":1,"levelUp":false},"fallback":false,"audioBase64":null}
 ```
 
-> ❌ 스트림을 열기 전 오류는 20번과 같은 **보통 JSON 에러 응답**(HTTP 상태 그대로): **400** EMPTY_MESSAGE · INVALID_REQUEST · CHARACTER_NOT_IN_SESSION · **404** CONNECTION_NOT_FOUND · **409** CONNECTION_ENDED · **429** TOO_MANY_REQUESTS (20번과 횟수를 같이 셈)
+> ❌ 스트림을 열기 전 오류는 20번과 같은 **보통 JSON 에러 응답**(HTTP 상태 그대로): **400** EMPTY_MESSAGE · INVALID_REQUEST · CHARACTER_NOT_IN_SESSION · **404** CONNECTION_NOT_FOUND · **409** CONNECTION_ENDED · **429** TOO_MANY_REQUESTS (20번과 횟수를 같이 셈) · DAILY_CHAT_LIMIT (20 '하루 상한')
 
 #### 서버가 하는 일
 
 20번 '서버가 하는 일'과 같고, 3번(LLM)을 스트리밍으로 부르면서 답장 글을 `reply`로 보낸다. 다른 점은 대체 대사 기준뿐이다:
 
 - **첫 글자를 7초 안에 못 보내면** 대체 대사 + `fallback: true` (`reply` 없이 `done`만). 20번의 "7초 넘으면 대체"와 같은 시간 (2026-11-06: 5초 → 7초)
+  - > 2026-12-02: 단, 7초 안에 LLM이 글을 보내기 시작했으면(후보 a를 받는 중이라 화면엔 아직 없음, ADR 0057) 대체 대사로 바꾸지 않고 끝까지 기다린다. 화면 글은 a를 다 받은 뒤에 나가서 첫 글자가 7초를 넘기는 일이 잦았고, 그때마다 다 써 가던 답을 버리고 "잠깐 못 들었어" 대체 대사가 나갔다(다시 연결한 첫 턴들에서 연달아). LLM이 7초 동안 아무 글도 안 보내면 지금처럼 대체 대사. 여기서 '글'은 LLM이 보낸 첫 조각이다(숨긴 칸 · JSON 칸 이름 포함). 그래서 대체 대사는 사실상 LLM 첫 응답이 7초를 넘길 때만 나가고, 그 뒤엔 LLM HTTP 한도(30초)까지 기다린다
 - **첫 글자를 보낸 뒤에는 끝까지 기다린다** (이미 보인 글을 대체 대사로 바꾸지 않으려고). 그래도 중간에 실패하면 `done`이 대체 대사(`fallback: true`)로 옴 → 말풍선을 `done.content`로 바꿈
 - 같은 `requestId`를 다시 보내면 저장된 답장을 `done` 한 번으로 (20번 재전송 규칙과 같음: `affinity.delta` 0, 감정 · 동작 · 표정 null)
 
 #### 규칙
 
-- 답 길이 · 수다 길어짐 · 일시정지 중 입력 막기는 20번과 같음
+- 답 길이는 20번과 같음
 - 프론트는 `EventSource`가 아니라 `fetch`로 부른다 (`EventSource`는 POST · 헤더를 못 보냄). 응답 본문을 읽으면서 빈 줄로 이벤트를 나눔
 - 연결이 끊기면 같은 `requestId`로 다시 보냄 (20번이든 28번이든). 이미 답했으면 `done`(28) 또는 보통 응답(20)으로 저장된 답장이 옴
 
@@ -1821,28 +1820,30 @@ data: {"requestId":"9c3a...","characterId":1,"content":"알지. 그리핀도르 
 - 자르는 단위: 문장 끝(`.` `!` `?` `…` `~` 줄바꿈)마다 TTS에 넘긴다. 첫 조각은 빨리 소리를 내려고 쉼표에서도 자름. 조각 순서는 `seq`로 지킨다
 - 읽기용 정리: 음성으로 보낼 때만 소리로 읽으면 어색한 것을 뺀다. 괄호 · 별표 지문(`(한숨)` `*웃음*`), 이모지, 자음 · 모음만 있는 말(`ㅋㅋ` `ㅠㅠ`), 늘이는 `~`, 겹친 부호(`!!` → `!`), 꺾쇠(`「」`)는 글자만 남김. 글(`reply` · `done`)은 그대로. 다 빼고 남는 게 없는 조각은 음성을 만들지 않음 (2026-11-24)
 - 대체 대사 · 안전 경고 턴도 음성을 보내지만 크레딧은 깎지 않음. 보이스 20은 LLM 답장이 성공한 턴만 (`charged`에 합쳐 나옴: 보이스 20 · 고급 30 · 둘 다 50, 같은 `requestId`는 한 번만)
+- **음성이 끝까지 못 나가면 보이스 20을 돌려준다** (2026-12-01, ADR 0056): `audio_end.complete`가 false이거나 `chunks`가 0인 턴(공급자 오류 · 동시 요청 자리 없음 · 중간에 끊김 · 음성 준비 실패 · 읽을 말이 없는 답)에서 보이스 몫을 깎았으면, 그 턴이 끝날 때 34 내역에 `REFUND`(+20, "보이스 환불 · 메이트 이름")로 돌려준다. 사라지지 않는 크레딧. 같은 `requestId`는 한 번만. `done.charged`는 이미 보낸 값이라 그대로다(33 · 34로 확인)
 - 같은 `requestId` 재전송은 음성 없이 `done`만 (`voice` false)
-- 음성 공급자는 운영 설정 (`capsule.tts`). 기본은 가짜 음성(무음 조각)이라 비용이 들지 않음
-- 메이트별 목소리 · 모델 · 말투 지시는 메이트 데이터(`characters.tts_voice` · `tts_model` · `tts_instructions`, 2026-11-25, ADR 0036). 31의 `voiceSampleUrl`은 같은 값으로 만든 샘플이라 대화 목소리와 같음. 비어 있으면 운영 설정 기본값. 메이트별로 어떤 목소리를 쓸지는 확정 필요 (J-10)
+- 음성 공급자는 메이트마다 고른다 (2026-11-30, ADR 0046): 메이트 데이터의 모델(`characters.tts_model`)이 공급자를 정한다. `eleven_`로 시작하면 ElevenLabs, 그 밖(`gpt-4o-mini-tts` · `tts-1` 등)은 OpenAI. 모델이 비었으면 운영 설정의 기본 공급자 (`capsule.tts.provider`: `fake` · `openai` · `elevenlabs`). 기본은 가짜 음성(무음 조각)이라 비용이 들지 않음. 공급자가 달라도 API · 프론트는 그대로 (`audio`는 늘 mp3)
+- 메이트별 목소리 · 모델 · 말투 지시는 메이트 데이터(`characters.tts_voice` · `tts_model` · `tts_instructions`, 2026-11-25, ADR 0036). ElevenLabs면 `tts_voice` = 목소리 ID, `tts_model` = 모델 ID(예: `eleven_v4_turbo`), 말투 지시는 쓰지 않음. 메이트 모델의 공급자 키가 서버에 없으면 메이트 칸을 무시하고 기본 공급자의 기본 목소리. 목소리만 비었으면 그 공급자의 기본 목소리. 31의 `voiceSampleUrl`은 같은 값으로 만든 샘플이라 대화 목소리와 같음. 비어 있으면 운영 설정 기본값. 메이트별로 어떤 목소리를 쓸지는 확정 필요 (J-10)
+- 목소리 태그 (2026-11-30, ADR 0045 · 0050): 메이트 답에는 화면에 안 나가는 말투 · 소리 칸이 있다(표정 칸처럼). 구조화 출력이라 메이트 설정(`character_profiles.voice`)에 있는 태그(예: ElevenLabs `[whispers]` · `[chuckles]`)나 빈 값만 고를 수 있고(LLM이 목록 밖을 쓸 수 없음), 서버는 그 태그를 음성에만 붙인다: 말투 태그는 그 답의 모든 문장 앞에, 소리 태그는 첫 문장 앞에만. 목록 밖 이름 · 줄 없음 · 대체 대사는 태그 없음(평소 목소리). 태그를 읽는 모델(ElevenLabs v3 · v4)에만 붙인다. 19 반응 대사 음성도 같은 규칙(한 문장이라 말투 · 소리 둘 다 앞에). 글(`reply` · `done`)과 응답 칸은 그대로. 대사 속 대괄호는 지금처럼 음성에서 뺀다 (사용자 말을 따라 한 `[sings]`가 태그로 먹히지 않게)
 - `error`가 오면 음성도 멈춘다: 그 뒤로 `audio` · `audio_end`는 오지 않음. 사용자가 연결을 끊어도 남은 음성은 만들지 않음 (글은 끝까지 만들어 저장)
 - 20번(스트리밍 아님)은 음성을 주지 않는다: `tts`를 무시하고 `audioBase64`는 늘 null. 음성은 28로
 - 프론트 재생: `audio` 조각을 MediaSource(`audio/mpeg`)에 이어 붙이거나, 모아서 한 번에 재생. 사용자가 말을 시작하면 재생을 멈춤
 
 ```
 event: reply
-data: {"content":"알지."}
-
-event: audio
-data: {"seq":0,"format":"mp3","data":"SUQzBAAAAA..."}
+data: {"content":"딸기우유?","narration":null}
 
 event: reply
-data: {"content":"알지. 그리핀도르 그 녀석,"}
-
-event: done
-data: {"requestId":"9c3a...", ..., "voice":true, "charged":20}
+data: {"content":"딸기우유? …사 오면,","narration":null}
 
 event: audio
-data: {"seq":1,"format":"mp3","data":"//uQxAAAAA..."}
+data: {"seq":0,"format":"mp3","data":"SUQzBAAAAA...","expression":{"name":"웃음","file":"…"}}
+
+event: done
+data: {"requestId":"9c3a...", ..., "lines":[{"content":"딸기우유? …사 오면,","emotion":"웃음",...},{"content":"생각해 볼게.","emotion":"수줍음",...}], "voice":true, "charged":20}
+
+event: audio
+data: {"seq":1,"format":"mp3","data":"//uQxAAAAA...","expression":{"name":"수줍음","file":"…"}}
 
 event: audio_end
 data: {"chunks":2,"complete":true}
@@ -1952,13 +1953,13 @@ data: {"chunks":2,"complete":true}
 | intro | String | 인트로 ('왜 지금 나랑 같이 있는지'가 드러나는 첫 상황). 없으면 null |
 | model | Object | `format`, `modelJsonUrl`, `scale`, `offsetX`, `offsetY`, `engineUrl` · `playerUrl` · `reactionsUrl`(Aliving2D 엔진 · 플레이어 · 반응표 스크립트, CUBISM이거나 없으면 null, 2026-11-25) (9번 아바타 `model`과 같은 모양) |
 | comingSoon | Boolean | 준비 중 메이트면 true → 연결 버튼 막기 |
-| hasConversation | Boolean | 이 메이트와 나눈 대화가 하나라도 있으면 true → 같은 대화방으로 이어서 연결 (32로 이전 대화를 불러옴) |
+| hasConversation | Boolean | 이 메이트와 나눈 대화가 하나라도 있으면 true → 같은 대화방으로 이어서 연결 (32로 이전 대화를 불러옴). 19 반응 대사 · 16 첫마디만 있으면 false (답장을 받은 적 없는 대화방, 2026-11-30 ADR 0047) |
 
 ```json
 {
-  "id": 1, "name": "채린", "oneLiner": "시험기간 밤, 각자 공부하며 연결 중인 같은 반 친구", "ageRating": "ALL", "hashtags": ["같은반", "시험기간"],
+  "id": 1, "name": "채린", "oneLiner": "담임이 정해 준 방과 후 짝꿍", "ageRating": "ALL", "hashtags": ["쌀쌀맞음", "자존심", "속은 다정함"],
   "illustrationUrl": "https://cdn.../chaerin/full.png", "voiceSampleUrl": "https://cdn.../chaerin/sample.mp3",
-  "world": "채린은 같은 반의 조용하지만 다정한 친구예요...", "myRole": "당신은 채린의 같은 반 친구예요", "intro": "시험기간 밤, 각자 책상에서 영상통화 중.",
+  "world": "채린은 같은 반의 조용하지만 다정한 친구예요...", "myRole": "당신은 채린의 같은 반 친구예요", "intro": "방과 후 텅 빈 교실, 둘만 남았다.",
   "model": { "format": "CUBISM", "modelJsonUrl": "https://cdn.../chaerin/v3/chaerin.model3.json", "scale": 1.0, "offsetX": 0, "offsetY": 12 },
   "comingSoon": false,
   "hasConversation": true
@@ -1980,7 +1981,9 @@ data: {"chunks":2,"complete":true}
 
 #### 설명
 
-메이트 하나 = 대화방 하나(`conversations`)입니다. 연결을 끊었다가 다시 연결해도 같은 대화방이라, 채팅 패널을 열 때 이전 대화를 불러옵니다. 답장을 못 받은 사용자 말(답하는 사이 연결이 끝남)은 저장하지 않으므로 나오지 않습니다.
+메이트 하나 = 대화방 하나(`conversations`)입니다. 연결을 끊었다가 다시 연결해도 같은 대화방이라, 채팅 패널을 열 때 이전 대화를 불러옵니다. 답장을 못 받은 사용자 말(답하는 사이 연결이 끝남)은 저장하지 않으므로 나오지 않습니다. 메이트가 먼저 한 말(16 첫마디 · 19 상태 반응 대사: 말 걸기 · 자리 비움 · 복귀)도 메이트 줄로 나옵니다. `trigger`로 보통 답장과 구분합니다 (2026-12-01, 승희 확정. 옛: 이 목록에서 뺌). 지운 메시지(55)는 나오지 않습니다.
+
+> 2026-12-01: 먼저 한 말을 목록에 넣고 `messageId` · `trigger` 칸 추가. 메시지 지우기(55)
 
 - 테이블: `conversations`, `chat_messages` · 인증: 필요
 
@@ -1997,18 +2000,19 @@ data: {"chunks":2,"complete":true}
 
 | 이름 | 타입 | 설명 |
 | --- | --- | --- |
-| messages | Array | 최신순. `requestId`(사용자 말과 그 답장이 같은 값) · `sender`(`USER` · `MATE`) · `content` · `narration`(메이트 답장의 지문, 20과 같음. 사용자 말은 null, 2026-11-29) · `inputType` · `rating` · `createdAt` · `connectionId` |
+| messages | Array | 최신순. `messageId`(55로 지울 때 씀, 2026-12-01) · `requestId`(사용자 말과 그 답장이 같은 값) · `sender`(`USER` · `MATE`) · `trigger`(메이트가 먼저 한 말이면 `GREETING` · `IDLE` · `AWAY` · `AWAY_2` · `RETURN`, 보통 말 · 답장은 null, 2026-12-01) · `content` · `narration`(메이트 답장의 지문, 20과 같음. 사용자 말은 null, 2026-11-29) · `inputType` · `rating` · `createdAt` · `connectionId` |
 | nextCursor | String | 더 이전 대화가 있으면 다음 요청에 넣는 값. 없으면 null |
 
 - `inputType`(TEXT · QUICK · VOICE): 사용자 말에만 있음(메이트 답장은 null). 2026-11-23 전에 저장된 말은 null
 - `rating`(UP · DOWN · null): 메이트 답장에 내가 남긴 평가(40). 사용자 말은 늘 null
-- 신고(41)한 답장은 빠진다 (2026-11-23)
+- 신고(41)한 답장 · 지운 메시지(55)는 빠진다 (2026-11-23 · 2026-12-01)
 
 ```json
 {
   "messages": [
-    { "requestId": "7c1e2f0a-...", "sender": "MATE", "content": "또 마감이야? 끝나면 나한테 자랑해.", "narration": "화면 너머로 작게 한숨 쉬는 소리가 들린다.", "inputType": null, "rating": null, "createdAt": "2026-12-01T12:10:02Z", "connectionId": 812 },
-    { "requestId": "7c1e2f0a-...", "sender": "USER", "content": "오늘 마감 있어서 좀 바빠", "narration": null, "inputType": null, "rating": null, "createdAt": "2026-12-01T12:10:00Z", "connectionId": 812 }
+    { "messageId": 1043, "requestId": "7c1e2f0a-...", "sender": "MATE", "trigger": null, "content": "또 마감이야? 끝나면 나한테 자랑해.", "narration": "화면 너머로 작게 한숨 쉬는 소리가 들린다.", "inputType": null, "rating": null, "createdAt": "2026-12-01T12:10:02Z", "connectionId": 812 },
+    { "messageId": 1042, "requestId": "7c1e2f0a-...", "sender": "USER", "trigger": null, "content": "오늘 마감 있어서 좀 바빠", "narration": null, "inputType": null, "rating": null, "createdAt": "2026-12-01T12:10:00Z", "connectionId": 812 },
+    { "messageId": 1040, "requestId": "0b9d41c2-...", "sender": "MATE", "trigger": "IDLE", "content": "…야, 아직 있어? 조용하길래.", "narration": null, "inputType": null, "rating": null, "createdAt": "2026-12-01T12:08:30Z", "connectionId": 812 }
   ],
   "nextCursor": "1042"
 }
@@ -2027,11 +2031,17 @@ data: {"chunks":2,"complete":true}
 
 #### 크레딧 규칙 (PRD · 노션 '기능 추가')
 
-- 두 종류: **출석분**(하루 1,500, 다음 오전 5시에 남은 만큼 사라짐) · **초대분**(친구 초대 보상 1,000, 사라지지 않음)
-- 출석 지급과 지난 출석분 소멸은 배치 없이, 그날 그 사용자의 크레딧을 처음 읽거나 쓸 때 처리한다 (8 내 정보 · 16 연결 시작 · 33 · 34 · 차감). 하루 = 오전 5시 KST
-- 쓸 때는 출석분부터 (사라지는 것 먼저)
+- 두 종류: **출석분**(하루 1,500, 받은 다음 날 오전 5시에 남은 만큼 사라짐) · **초대분**(친구 초대 보상 1,000, 사라지지 않음)
+- (2026-11-29, ADR 0049) 세 번째 종류 **운영 지급분**: 운영자가 관리용 API(`POST /internal/credit/business-grants`)로 넣어 주는 크레딧. 사라지지 않음. 누가 · 왜 줬는지는 `credit_business_grants`에 남음
+- 출석분은 홈 버튼(53)을 눌러야 받는다 (출석 규칙은 52). 지난 출석분 소멸은 배치 없이, 그 사용자의 크레딧을 읽거나 쓸 때 처리한다 (8 내 정보 · 16 연결 시작 · 33 · 34 · 53 · 차감). 하루 = 0시 KST, 출석분 소멸만 다음 날 오전 5시 KST
+- 그래서 0시 ~ 오전 5시에는 어제 출석분(오전 5시까지)과 오늘 출석분(53을 눌렀으면)이 같이 있을 수 있다. `attendanceRemaining`은 둘의 합
+- 쓸 때는 출석분부터, 출석분끼리는 먼저 사라지는 것부터
+
+> 2026-12-01: 하루 = 0시로 바꾸면서 출석분 소멸은 '받은 다음 날 오전 5시'로 따로 둠 (성욱)
 - 차감: 보이스 대화 20 · 고급 모드 30 · 둘 다 50. 내역 문구는 `고급 모드 · 채린` · `보이스 대화 · 채린` · `고급 모드 · 보이스 대화 · 채린` (화면 SCR-30과 같게, 2026-11-24 (화면 대조)). 답장이 성공한 뒤에만, 같은 요청(`requestId`)은 한 번만. 모자라면 차감하지 않고 그 기능만 멈춤(기본 채팅은 계속). 고급 모드는 20 · 28의 `mode: ADVANCED` (2026-11-23), 보이스는 28의 `tts: true` (2026-11-24, 28 '음성')와 19의 `tts: true` (말 걸기 등 반응 대사 음성, 2026-11-25, 19 '음성'). 둘 다면 한 줄("고급 모드 · 보이스 대화 · 채린" 50)로
 - 탈퇴해도 크레딧 행은 남김 (지표)
+
+> 2026-11-29: 크레딧을 그날 처음 읽을 때 자동으로 주던 출석분을 53 버튼으로 옮김 (자동 지급 없음. 둘 다 있으면 하루 두 번 받을 수 있어서)
 
 #### 설명
 
@@ -2045,17 +2055,18 @@ data: {"chunks":2,"complete":true}
 
 | 이름 | 타입 | 설명 |
 | --- | --- | --- |
-| todayRemaining | Integer | 지금 쓸 수 있는 양 = 출석분 + 초대분 |
+| todayRemaining | Integer | 지금 쓸 수 있는 양 = 출석분 + 초대분 + 운영 지급분 |
 | attendanceRemaining | Integer | 오늘 출석분 남은 양 |
-| attendanceExpiresAt | String | 출석분이 사라지는 시각 (다음 오전 5시) |
+| attendanceExpiresAt | String | 출석분이 사라지는 시각. 남은 출석분 중 가장 먼저 사라지는 것의 시각(받은 다음 날 오전 5시). 남은 출석분이 없으면 지금 받으면 사라질 시각(내일 오전 5시) |
 | inviteBalance | Integer | 초대분 남은 양 |
 | low | Boolean | `todayRemaining` < 100 (SCR-34) |
 | exhausted | Boolean | `todayRemaining` = 0 (SCR-33) |
-| attendanceGrantedNow | Boolean | 이 요청에서 오늘 출석분을 방금 지급했으면 true (SCR-39 출석 토스트, 하루 한 번만 true. 2026-11-23) |
+| attendanceGrantedNow | Boolean | 이 요청에서 오늘 출석분을 방금 지급했으면 true (SCR-39 출석 토스트, 하루 한 번만 true. 2026-11-23). 2026-11-29부터 53 응답에서만 true |
+| businessBalance | Integer | 운영 지급분 남은 양 (2026-11-29 추가). 대부분 0 |
 
 | 이름 | 타입 | 설명 |
 | --- | --- | --- |
-| todayUsed | Integer | 오늘(오전 5시부터) 쓴 크레딧 |
+| todayUsed | Integer | 오늘(0시부터) 쓴 크레딧 |
 | invitedFriends | Integer | 초대 보상을 받은 횟수 ('2,000 · 친구 2명 초대') |
 
 ```json
@@ -2087,10 +2098,10 @@ data: {"chunks":2,"complete":true}
 
 | 이름 | 타입 | 설명 |
 | --- | --- | --- |
-| items | Array | `id` · `type`(`ATTENDANCE` · `INVITE` · `USE` · `EXPIRE`) · `title` · `change`(지급 +, 사용 · 소멸 −) · `balanceAfter`(이 변동 뒤 전체 잔액) · `createdAt` |
+| items | Array | `id` · `type`(`ATTENDANCE` · `INVITE` · `BUSINESS` · `REFUND` · `USE` · `EXPIRE`) · `title` · `change`(지급 +, 사용 · 소멸 −) · `balanceAfter`(이 변동 뒤 전체 잔액) · `createdAt`. `BUSINESS`(운영 지급, 2026-11-29) · `REFUND`(음성이 끝까지 못 나간 턴의 보이스 환불, 2026-12-01, 28 '음성')는 `filter=ALL`에만 나온다 |
 | nextCursor | String | 더 이전 내역. 없으면 null |
 
-- `title`: 출석 "출석" · 소멸 "출석분 소멸" · 초대 "친구 초대 · <상대 닉네임>님 …" · 사용은 차감하는 쪽이 정함 (예: "보이스 대화 · 채린"). 문구는 확정 필요
+- `title`: 출석 "출석" · 소멸 "출석분 소멸" · 초대 "친구 초대 · <상대 닉네임>님 …" · 운영 지급 "캡슐 지급" · 사용은 차감하는 쪽이 정함 (예: "보이스 대화 · 채린"). 문구는 확정 필요
   - 초대한 사람 몫: "친구 초대 · 민지님 첫 연결" (민지 = 코드를 입력하고 첫 연결을 마친 친구, 피그마 SCR-30)
   - 받은 사람 몫: "친구 초대 · 성욱님 초대" (성욱 = 코드를 준 사람. 피그마에 없어 확정 필요)
   - 닉네임은 지급할 때의 값으로 남는다 (나중에 닉네임을 바꾸거나 탈퇴해도 내역 문구는 그대로)
@@ -2211,11 +2222,22 @@ data: {"chunks":2,"complete":true}
 | --- | --- | --- |
 | id · name · cardImageUrl | | 메이트 (11 `mates[]`와 같음) |
 | firstMetAt · lastConnectedAt | String | 처음 · 마지막 연결 시작 시각 |
-| connectionCount | Integer | 끝난 연결 수 |
-| totalPresentSeconds · totalConnectedSeconds | Integer | 누적 함께한 시간 · 연결 시간 |
+| connectionCount | Integer | 끝난 연결 수. 연결 시간 60초 미만인 연결은 빼고 센다 (아래 '짧은 연결') |
+| totalPresentSeconds · totalConnectedSeconds | Integer | 누적 함께한 시간 · 연결 시간 (짧은 연결 제외, 2026-12-01) |
 | relation | Object | `stage` · `stageName` · `nextStageName`(5단계면 null) · `nextStageSeconds`(다음 단계까지 남은 인정 시간, 5단계면 null) · `stageProgress`(0~100, 2026-11-24 (화면 대조)) |
 | unlocks | Array | 이 메이트의 해금 콘텐츠 전부, 열리는 단계 순. `id` · `type`(EXPRESSION · VOICE_LINE) · `title` · `unlockStage` · `unlockStageName` · `expressionName` · `assetUrl` · `unlocked` |
-| recent | Array | 최근 끝난 연결 5개 `connectionId` · `startedAt`(2026-11-28) · `endedAt` · `presentSeconds` · `connectedSeconds` (누르면 23). 취소한 연결(22 `CANCELLED`)은 이 화면의 모든 값에서 빠짐 |
+| recent | Array | 최근 끝난 연결 5개(짧은 연결은 빼고 고름) `connectionId` · `startedAt`(2026-11-28) · `endedAt` · `presentSeconds` · `connectedSeconds` (누르면 23). 취소한 연결(22 `CANCELLED`)은 이 화면의 모든 값에서 빠짐. 전체 목록은 54 (`mateId`) |
+
+#### 짧은 연결 (37 · 38 · 54 공통)
+
+- 연결 시간(`connectedSeconds`)이 60초 미만인 끝난 연결(바로 끊은 0초 연결 포함)은 **37 · 38 · 54의 모든 값에서 뺀다**: 횟수(37 `connectionCount`, 38 `connectionCount` · `connectedDays` · `buckets[].connectionCount` · `mates[].connectionCount`), 시간 합계(37 `total*`, 38 `total*` · `buckets[].*Seconds` · `mates[].*Seconds`), 목록(37 · 38 `recent`, 54). 그래서 합계는 54 목록의 합과 같다
+- 프론트는 60초 미만 연결을 목록에 보이지 않고 캡슐도 주지 않는다. 합계 · 횟수 · 목록이 같은 기준이 되게 하려는 것
+- 37의 메이트 목록(`mates[]`)은 그대로: 짧은 연결만 있는 메이트도 나오고 `connectionCount` · 시간 합계가 0일 수 있다. `firstMetAt` · `lastConnectedAt`은 짧은 연결도 본다
+- 친밀도 인정(22)과 홈의 오늘 시간(11)은 이 규칙과 상관없다 (짧은 연결도 들어감)
+
+> 2026-12-01: 프론트 요청(38 '확정 필요'였던 0초 연결). 60초 미만 연결은 횟수 · 함께한 날 · 목록에서 뺀다
+
+> 2026-12-01 (프론트 요청 2): 시간 합계에서도 뺀다. 합계(38 날짜 칸 742초)와 54 목록 합(615초)이 짧은 연결만큼 달랐다
 
 ```json
 {
@@ -2249,8 +2271,8 @@ data: {"chunks":2,"complete":true}
 
 | 이름 | 타입 | 필수 | 설명 |
 | --- | --- | --- | --- |
-| range | String | O | `WEEK`(월~일) · `MONTH` · `YEAR` |
-| date | String | X | 기준 날짜 `YYYY-MM-DD` (한국, 오전 5시 기준 하루). 기본 오늘 |
+| range | String | O | `DAY`(그날 하루) · `WEEK`(월~일) · `MONTH` · `YEAR` |
+| date | String | X | 기준 날짜 `YYYY-MM-DD` (한국, 0시 기준 하루). 기본 오늘 |
 | mateId | Long | X | 주면 그 메이트 연결만 (SCR-26 메이트 선택) |
 
 #### 🛬 Response
@@ -2259,18 +2281,23 @@ data: {"chunks":2,"complete":true}
 | --- | --- | --- |
 | from · to | String | 기간 첫날 · 마지막 날 |
 | totalPresentSeconds · totalConnectedSeconds | Integer | 기간 합 |
-| connectedDays · connectionCount | Integer | 연결한 날 수 · 연결 수 |
-| buckets | Array | WEEK · MONTH는 날짜별, YEAR는 월별(`YYYY-MM`) `key` · `presentSeconds` · `connectedSeconds`. 연결이 없는 칸도 0으로 |
-| mates | Array | 기간 안 메이트별 `mateId` · `name` · `presentSeconds` · `connectedSeconds` · `connectionCount` · `stage`(지금 친밀도) |
-| recent | Array | 기간 안 최근 끝난 연결 5개 `connectionId` · `mateId` · `mateName` · `startedAt`(2026-11-28) · `endedAt` · `presentSeconds` · `connectedSeconds`. 취소한 연결(22 `CANCELLED`)은 이 화면의 모든 값에서 빠짐 |
+| connectedDays · connectionCount | Integer | 연결한 날 수 · 연결 수 (짧은 연결 제외, 37 '짧은 연결'. 짧은 연결만 있는 날은 세지 않음) |
+| buckets | Array | DAY · WEEK · MONTH는 날짜별, YEAR는 월별(`YYYY-MM`) `key` · `presentSeconds` · `connectedSeconds` · `connectionCount`(그 칸의 연결 수, 짧은 연결 제외). 연결이 없는 칸도 0으로 |
+| mates | Array | 기간 안 메이트별 `mateId` · `name` · `presentSeconds` · `connectedSeconds` · `connectionCount`(짧은 연결 제외) · `stage`(지금 친밀도) |
+| recent | Array | 기간 안 최근 끝난 연결 5개(DAY는 그날 연결 전부). 짧은 연결은 빼고 고른다. 전체 목록은 54 `connectionId` · `mateId` · `mateName` · `startedAt`(2026-11-28) · `endedAt` · `presentSeconds` · `connectedSeconds`. 취소한 연결(22 `CANCELLED`)과 짧은 연결(60초 미만)은 이 화면의 모든 값에서 빠짐 |
 
-- 연결은 시작한 날(오전 5시 기준)에 센다. 끝난 연결만 (진행 중은 빠짐)
+- 연결은 시작한 날(0시 기준)에 센다. 끝난 연결만 (진행 중은 빠짐)
+- 60초 미만 연결: 모든 값에서 빠짐(메이트 목록 `mates`에도 안 나옴, 37 '짧은 연결', 2026-12-01)
+
+> 2026-12-01: 프론트 요청. `buckets[].connectionCount` 추가(날짜 칸의 「연결 N회」, 합계와 같은 기준), `range=DAY` 추가(날짜를 누르면 그날 연결 전부를 `recent`로). 0초로 끝난 연결(취소 아님)도 이 화면의 모든 값에서 뺀다 (승희 확정)
+
+> 2026-12-01 (같은 날 보충): 60초 미만 연결은 횟수 · 함께한 날 · `recent`에서 뺀다 (37 '짧은 연결'). 시간 합계에는 그대로. 연결 목록 전체는 54 (`range=DAY`의 `recent`는 54로 옮겨 갈 때까지 남긴다)
 
 ```json
 {
   "from": "2026-11-30", "to": "2026-12-06", "totalPresentSeconds": 18000, "totalConnectedSeconds": 21600,
   "connectedDays": 4, "connectionCount": 6,
-  "buckets": [ { "key": "2026-11-30", "presentSeconds": 3600, "connectedSeconds": 4200 } ],
+  "buckets": [ { "key": "2026-11-30", "presentSeconds": 3600, "connectedSeconds": 4200, "connectionCount": 2 } ],
   "mates": [ { "mateId": 1, "name": "채린", "presentSeconds": 18000, "connectedSeconds": 21600, "connectionCount": 6, "stage": 3 } ],
   "recent": [ { "connectionId": 812, "mateId": 1, "mateName": "채린", "startedAt": "2026-12-03T12:00:02Z", "endedAt": "2026-12-03T12:32:10Z", "presentSeconds": 1500, "connectedSeconds": 1920 } ]
 }
@@ -2349,7 +2376,7 @@ data: {"chunks":2,"complete":true}
 > ❌ **400** INVALID_REQUEST · **404** MESSAGE_NOT_FOUND · **409** ALREADY_REPORTED
 
 ## 42. POST /api/feedback — 베타 피드백
-- 분류: 리포트
+- 분류: 연결 기록
 - 설명: 연결 기록 위 한 번 누르기 평가(하루 1번)와 설정의 '의견 보내기'
 - 와이어프레임: SCR-55
 
@@ -2378,7 +2405,7 @@ data: {"chunks":2,"complete":true}
 
 > ✅ **201 Created**
 
-> ❌ **400** INVALID_REQUEST · **409** FEEDBACK_ALREADY_TODAY (오늘 RATING을 이미 함, 오전 5시 기준)
+> ❌ **400** INVALID_REQUEST · **409** FEEDBACK_ALREADY_TODAY (오늘 RATING을 이미 함, 0시 기준)
 
 ## 43. GET /api/notifications — 알림 목록
 - 분류: 홈
@@ -2410,7 +2437,7 @@ data: {"chunks":2,"complete":true}
 | type | 언제 | title 예 | link |
 | --- | --- | --- | --- |
 | `STAGE_UP` | 연결을 끝내 친밀도 단계가 올랐을 때 (22) | 채린과 "친구"가 됐어요 · 새 표정 | `/mates/me` |
-| `ATTENDANCE` | 그날 출석 크레딧을 받았을 때 | 오늘 출석 크레딧 1,500 | `/credits` |
+| `ATTENDANCE` | 그날 출석 크레딧을 받았을 때 (53) | 오늘 출석 크레딧 1,500 | `/credits` |
 | `REFERRAL_REWARD` | 초대 보상을 받았을 때 (받은 사람 · 초대한 사람) | 민지님 첫 연결 · 크레딧 1,000 | `/credits/invite` |
 
 ```json
@@ -2486,16 +2513,21 @@ data: {"chunks":2,"complete":true}
 
 > 2026-11-24 (화면 대조): 추가. 확정 필요: SCR-36의 '초기화'가 사용자가 누르는 버튼인지, 안전 위반 제재 단계(서버가 하는 것)인지. 지금은 사용자가 누르는 API로 만들고, 제재로 정해지면 같은 동작을 안전 규칙에서 부름
 
-- 테이블: `chat_messages`(`hidden_at`), `conversation_recaps`, `character_memories` · 인증: 필요
+> 2026-12-02 (프론트 요청): 연결 중에도 허용 (옛: 409 CONNECTION_IN_PROGRESS). 통화 화면 채팅창에서 초기화
+
+- 테이블: `chat_messages`(`hidden_at`), `conversation_recaps`, `character_memories`, `dialogue_states` · 인증: 필요
 
 #### 🛬 Response
 
 > ✅ **204 No Content**
 
-> ❌ **404** MATE_NOT_FOUND · **409** CONNECTION_IN_PROGRESS (이 메이트와 연결 중이면 끝낸 뒤에)
+> ❌ **404** MATE_NOT_FOUND
 
 - 메시지는 지우지 않고 가린다(`hidden_at`, 신고 41과 같음): 대화방(32) · 다음 답장의 이전 대화에서 빠짐. 친밀도 · 호감도 · 해금 · 크레딧은 그대로
 - 안전 정지(403 CHAT_SUSPENDED)는 풀리지 않음
+- 이 메이트와 연결 중이면: 이 연결의 다음 답장(20 · 28) · 말 걸기(19)는 이전 대화 없이 만든다(연결의 대화 상태도 비움). 연결 시작 때 고정한 장면(에피소드 · 배경 · 의상)은 그대로. 호감도 되풀이 상한(같은 태도 · 고민 털어놓음 연결당 한 번)은 초기화로 풀리지 않는다
+- 답장을 만드는 중에 초기화하면 그 답장 한 줄은 남을 수 있다 (프론트는 답장을 받는 동안 버튼을 막음)
+- 22 · 23 `messageCount`는 줄지 않는다 (가린 턴도 셈)
 
 ## 50. GET /api/mates/{mateId}/episodes — 에피소드 목록
 - 분류: 연결
@@ -2595,3 +2627,223 @@ data: {"chunks":2,"complete":true}
 
 - 모델 · 엔진 파일은 Supabase Storage 공개 버킷(ADR 0024)에 버전이 들어간 고정 경로로 둔다(`<이름>/v<번호>/`, `aliving2d/v<번호>/`). 파일의 긴 캐시(`max-age=31536000, immutable`)는 올릴 때 붙인다. 버킷은 CORS `*`
 - 엔진 스크립트 출처는 Supabase Storage(`CAPSULE_CDN_BASE_URL`)라 웹 · API 서버와 다른 출처 → 프론트 허용 목록에 이 출처를 더해야 함
+
+## 52. GET /api/attendance — 출석 상태
+- 분류: 크레딧
+- 설명: 홈 출석 칸(1~14일차)과 「출석하고 크레딧 받기」 버튼 상태
+- 와이어프레임: 홈 출석 칸
+
+> 2026-11-29: 추가 (프론트 요청 11/29 '버튼으로 받는 출석'). 출석은 53 버튼으로만 받는다 (33 '크레딧 규칙')
+
+#### 출석 규칙 (확정)
+
+- 칸은 베타 기간(12/1~14)에 맞춰 14칸 한 줄. 하루 1,500, 7일차 · 14일차도 같은 금액 (보상 연출은 화면에서만)
+- 누적: 하루를 빠져도 처음부터 다시 하지 않고, 출석한 날 수만큼 칸이 찬다
+- 하루 = 0시 KST (기록 · 친밀도와 같은 기준). 0시가 지나면 오늘 출석을 받을 수 있다 (어제 출석분은 오전 5시까지 남음)
+- 14칸을 다 채우면 칸은 14에서 멈추고 더 지급하지 않는다
+
+- 테이블: `credit_grants` (`kind = ATTENDANCE` 행 수 = 출석한 날 수) · 인증: 필요
+
+#### 🛬 Response
+
+| 이름 | 타입 | 설명 |
+| --- | --- | --- |
+| checkedToday | Boolean | 오늘(0시 기준) 받았는지 |
+| cycleDay | Integer | 지금까지 채운 칸 수 (0~14). 0이면 아직 첫 출석 전 |
+| totalDays | Integer | 누적 출석일. 지금은 `cycleDay`와 같음 (나중에 주기를 다시 돌릴 때를 위해 따로 둠) |
+| cycleLength | Integer | 칸 수 14 (서버 값) |
+| rewardPerDay | Integer | 하루 지급량 1500 |
+
+```json
+{ "checkedToday": false, "cycleDay": 3, "totalDays": 3, "cycleLength": 14, "rewardPerDay": 1500 }
+```
+
+> ✅ **200 OK**
+
+## 53. POST /api/attendance/check-in — 오늘 출석하기
+- 분류: 크레딧
+- 설명: 「출석하고 크레딧 받기」 버튼. 오늘 출석분 1,500을 지급한다 (받은 다음 날 오전 5시에 남은 만큼 사라짐, 33)
+
+> 2026-11-29: 추가 (52와 같이)
+
+- 테이블: `credit_grants` · `credit_ledger` · `notifications` (43 `ATTENDANCE`) · 인증: 필요
+- 연타나 두 탭에서 같은 날 두 번 와도 한 번만 지급한다 (사용자마다 한 줄로 처리 + `credit_grants (user_id, granted_on)` 유니크). 나중 요청은 409 ALREADY_CHECKED_IN
+
+#### 🛫 Request
+
+본문 없음
+
+#### 🛬 Response
+
+| 이름 | 타입 | 설명 |
+| --- | --- | --- |
+| granted | Integer | 이번에 지급한 양 (1500) |
+| cycleDay | Integer | 지급 뒤 채운 칸 수 (52의 `cycleDay`) |
+| credits | Object | 지급 뒤 크레딧 요약 (33 응답과 같은 모양, `attendanceGrantedNow: true`) |
+
+```json
+{ "granted": 1500, "cycleDay": 4, "credits": { "todayRemaining": 2500, "attendanceRemaining": 1500, "attendanceExpiresAt": "2026-12-04T20:00:00Z", "inviteBalance": 1000, "low": false, "exhausted": false, "attendanceGrantedNow": true, "todayUsed": 0, "invitedFriends": 1 } }
+```
+
+> ✅ **201 Created** · ❌ **409** ALREADY_CHECKED_IN (오늘 이미 받음) · ATTENDANCE_COMPLETED (14칸을 다 채움)
+
+## 54. GET /api/connections — 끝난 연결 목록
+- 분류: 연결
+- 설명: 끝난 연결을 조건(메이트 · 날짜 · 기간)으로 최신순 목록. 페이지로 끝까지
+- 와이어프레임: SCR-24 · 25 날짜를 누른 그날 연결 전체, SCR-23 내 메이트 「목록으로 보기」(그 메이트 연결 전체)
+
+> 2026-12-01: 추가 (프론트 요청). 38 `recent`(최근 5개)와 37 `recent`(최근 5개) 밖의 연결을 하나하나 보여 주려고. 38 `range=DAY`의 '그날 연결 전부'도 이걸로 대신할 수 있다
+
+- 테이블: `connections`, `characters` · 인증: 필요
+- 기준은 38과 같다: 끝난 연결만(진행 중 · 취소 22 `CANCELLED` 빠짐), 시작한 날(0시 기준)에 센다, 연결 시간 60초 미만은 뺀다 (37 '짧은 연결')
+
+#### [GET] /api/connections?mateId=1&date=2026-12-03&size=20&cursor=
+
+#### 🛫 Query
+
+모두 선택. 아무것도 주지 않으면 내 끝난 연결 전부(최신순)
+
+| 이름 | 타입 | 필수 | 설명 |
+| --- | --- | --- | --- |
+| mateId | Long | X | 그 메이트 연결만 (내 메이트 「목록으로 보기」) |
+| date | String | X | 그날(`YYYY-MM-DD`, 한국 0시 기준) 시작한 연결만 (내 기록 날짜 누르기). `from` · `to`와 같이 주면 400 |
+| from · to | String | X | 기간(`YYYY-MM-DD`, 양끝 포함). 하나만 줘도 된다(그날부터 · 그날까지). `from`이 `to`보다 늦으면 400 |
+| size | Integer | X | 한 번에 받을 개수. 기본 20, 1~50 (밖이면 400) |
+| cursor | String | X | 다음 페이지: 앞 응답의 `nextCursor` 그대로. 다른 값이면 400 |
+
+#### 🛬 Response
+
+| 이름 | 타입 | 설명 |
+| --- | --- | --- |
+| connections | Array | 시작 시각이 최신인 순 (같으면 `connectionId` 큰 순) |
+| nextCursor | String | 다음 페이지가 있으면 값, 없으면 `null` |
+
+`connections[]`
+
+| 이름 | 타입 | 설명 |
+| --- | --- | --- |
+| connectionId | Long | 누르면 23 연결 리포트 |
+| mateId · mateName | Long · String | 메이트 |
+| startedAt · endedAt | String | 시작 · 끝 시각 (UTC) |
+| connectedSeconds · presentSeconds | Integer | 연결 시간 · 함께한 시간 (초) |
+
+```json
+{
+  "connections": [
+    { "connectionId": 812, "mateId": 1, "mateName": "채린", "startedAt": "2026-12-03T12:00:02Z", "endedAt": "2026-12-03T12:32:10Z", "connectedSeconds": 1920, "presentSeconds": 1500 }
+  ],
+  "nextCursor": "MjAyNi0xMi0wM1QxMjowMDowMlp8ODEy"
+}
+```
+
+> ✅ **200 OK** · ❌ **400** INVALID_REQUEST (날짜 형식 · `date`와 `from`·`to`를 같이 줌 · `from` > `to` · `size` 범위 · 잘못된 `cursor`)
+
+#### 프론트 참고
+
+- 남의 메이트 id나 연결이 없는 조건이면 빈 목록(`[]`, `nextCursor: null`). 404가 아님
+- `nextCursor`를 그대로 다음 요청에 붙이고 다른 조건(`mateId` · `date` · `from` · `to`)은 같게 보낸다. 조건을 바꾸면 처음(`cursor` 없이)부터
+
+## 55. DELETE /api/mates/{mateId}/messages/{messageId} — 메시지 지우기
+- 분류: 대화
+- 설명: 채팅 패널에서 메시지 하나를 지운다
+- 백엔드: 2026-12-01
+
+> 2026-12-01: 추가 (승희 확정). 대화방 전체는 47
+
+- 테이블: `chat_messages`(`hidden_at`) · 인증: 필요
+
+#### 🛬 Response
+
+> ✅ **204 No Content** (이미 지운 메시지도 204)
+
+> ❌ **404** MESSAGE_NOT_FOUND (없는 id · 다른 메이트나 남의 대화방 메시지)
+
+- 내 말 · 메이트 말(답장 · 먼저 한 말) 모두 지울 수 있다. 그 한 줄만 지운다 (사용자 말을 지워도 그 답장은 남음)
+- 지우지 않고 가린다(`hidden_at`, 41 · 47과 같음): 대화방(32) · 다음 답장의 이전 대화 · 연결 끝 흐름 카드에서 빠진다
+- 이미 정리된 기억(메이트가 기억한 사실)은 지우지 않는다. 기억까지 지우려면 47
+- 연결 중에도 지울 수 있다. 다음 답장부터 빠짐
+
+## 56. GET /api/me/consents — 약관 동의 내역
+- 분류: 온보딩 · 홈
+- 설명: 계정 설정 「약관」 탭. 약관마다 동의 여부 · 동의한 버전 · 동의일
+- 와이어프레임: 계정 설정 약관 탭 (프론트 요청 2026-12-01)
+
+> 2026-12-01: 추가 (프론트 요청)
+
+- 테이블: `terms`, `term_versions`, `user_terms` · 인증: 필요
+- 대상: 지금 시행 중인 약관 전부(1 `GET /api/terms`와 같은 약관 · 같은 순서)
+- 동의 여부는 그 약관(어느 버전이든)의 `user_terms` 마지막 행으로 정한다. `user_terms`는 추가만 하는 기록이라 철회도 `agreed = false` 행으로 남는다 (schema.sql)
+
+#### [GET] /api/me/consents
+
+#### 🛬 Response
+
+| 이름 | 타입 | 설명 |
+| --- | --- | --- |
+| consents | Array | 약관 표시 순서(1과 같음) |
+
+`consents[]`
+
+| 이름 | 타입 | 설명 |
+| --- | --- | --- |
+| code · name · required | String · String · Boolean | 1의 `code` · `name` · `required` |
+| termVersionId | Long | 마지막으로 동의하거나 철회한 버전 id. 기록이 없으면 null |
+| latestTermVersionId | Long | 지금 시행 중인 최신 버전 id (1의 `termVersionId`) |
+| agreed | Boolean | 지금 동의한 상태인지 |
+| agreedAt | String | 동의한 시각 (UTC ISO-8601, 공통 규칙). 지금 동의 상태가 아니면 null |
+| withdrawnAt | String | 철회한 시각. 마지막 기록이 철회일 때만, 아니면 null |
+
+```json
+{ "consents": [
+  { "code": "SERVICE", "name": "이용약관", "required": true, "termVersionId": 1, "latestTermVersionId": 1,
+    "agreed": true, "agreedAt": "2026-11-28T01:12:00Z", "withdrawnAt": null },
+  { "code": "MARKETING", "name": "마케팅 정보 수신 동의", "required": false, "termVersionId": 4, "latestTermVersionId": 4,
+    "agreed": false, "agreedAt": null, "withdrawnAt": "2026-12-01T00:00:00Z" }
+] }
+```
+
+> ✅ **200 OK** · ❌ **401** UNAUTHORIZED
+
+#### 프론트 참고
+
+- 시각은 공통 규칙대로 UTC(`Z`)다. 요청 예시의 `+09:00`가 아니라서 화면에서 한국 시간으로 바꿔 보여 준다
+- `termVersionId` ≠ `latestTermVersionId`면 사용자가 동의한 뒤 약관이 새 버전으로 바뀐 것. 필수 약관의 재동의 화면은 이번 범위가 아니다(확정 필요)
+
+## 57. PUT /api/me/consents/{code} — 선택 약관 동의 · 철회
+- 분류: 온보딩 · 홈
+- 설명: 선택 약관(지금은 `MARKETING`)을 켜고 끈다. 필수 약관은 철회할 수 없다
+
+> 2026-12-01: 추가 (프론트 요청)
+
+- 테이블: `user_terms` (추가만) · 인증: 필요
+
+#### [PUT] /api/me/consents/{code}
+
+#### 🛫 Request
+
+| 이름 | 타입 | 필수 | 설명 |
+| --- | --- | --- | --- |
+| agreed | Boolean | O | true 동의 · false 철회 |
+| termVersionId | Long | 동의할 때 O | 동의하는 버전 id. 그 약관의 지금 최신 버전(56 `latestTermVersionId`)이어야 함. 철회할 때는 보내지 않아도 됨 |
+
+```json
+{ "agreed": false }
+{ "agreed": true, "termVersionId": 4 }
+```
+
+#### 🛬 Response
+
+56 `consents[]` 한 건과 같은 모양 (바꾼 뒤 상태)
+
+#### 서버가 하는 일
+
+1. `code`가 지금 시행 중인 약관이 아니면 404 NOT_FOUND
+2. 필수 약관을 철회하면(`agreed: false`) 400 TERMS_REQUIRED. 필수 약관도 최신 버전에 다시 동의하는 것(`agreed: true`)은 된다
+3. 동의: `termVersionId`가 없거나 그 약관의 최신 버전이 아니면 400 INVALID_REQUEST
+4. 지금 상태와 같으면(이미 같은 버전에 동의 · 이미 철회 · 동의한 적 없는데 철회) 기록을 더하지 않고 지금 상태를 돌려준다. 다르면 `user_terms`에 한 행 추가 (철회는 마지막으로 동의한 버전으로 `agreed = false`)
+
+> ✅ **200 OK** · ❌ **400** TERMS_REQUIRED (필수 약관 철회) · INVALID_REQUEST (`agreed` 없음 · 동의인데 `termVersionId` 없음 · 최신 버전이 아님) · **401** UNAUTHORIZED · **404** NOT_FOUND (없는 약관 code)
+
+#### 프론트 참고
+
+- 마케팅 수신 동의를 보고 보내는 발송은 지금 없다. 서버가 보내는 메일은 인증번호(2) · 비밀번호 재설정(25)뿐이고 알림(43)은 서비스 안 알림이다. 마케팅 메일 · 알림을 만들 때 이 동의(`MARKETING`의 마지막 기록)를 보고 보내도록 한다

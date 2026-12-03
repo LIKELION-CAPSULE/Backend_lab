@@ -91,14 +91,20 @@ class AuthApiTest extends UserApiTestSupport {
                 .andReturn();
         Cookie newRefresh = refreshCookie(refreshed);
         assertThat(newRefresh.getValue()).isNotEqualTo(oldRefresh.getValue());
-        mvc.perform(post("/api/auth/refresh").cookie(oldRefresh))
-                .andExpect(status().isUnauthorized())
-                .andExpect(jsonPath("$.code").value("REFRESH_TOKEN_INVALID"));
+        // 같은 옛 쿠키로 곧바로 한 번 더(탭 두 개 · 동시 401): 로그아웃시키지 않고 방금 준 새 토큰을 다시 준다 (명세 7, 10초)
+        MvcResult again = mvc.perform(post("/api/auth/refresh").cookie(oldRefresh))
+                .andExpect(status().isOk())
+                .andReturn();
+        assertThat(refreshCookie(again).getValue()).isEqualTo(newRefresh.getValue());
 
         mvc.perform(post("/api/auth/logout").cookie(newRefresh).header(HttpHeaders.AUTHORIZATION, bearer(refreshed)))
                 .andExpect(status().isNoContent())
                 .andExpect(header().string(HttpHeaders.SET_COOKIE, containsString("Max-Age=0")));
         mvc.perform(post("/api/auth/refresh").cookie(newRefresh))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("REFRESH_TOKEN_INVALID"));
+        // 로그아웃으로 새 토큰이 지워졌으면 옛 쿠키도 이어 주지 않는다
+        mvc.perform(post("/api/auth/refresh").cookie(oldRefresh))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value("REFRESH_TOKEN_INVALID"));
     }
