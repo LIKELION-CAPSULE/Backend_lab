@@ -61,7 +61,9 @@ public class ChatRoomController {
         return ApiResponse.ok(episodes.list(userId, mateId));
     }
 
-    @Operation(summary = "51. 에피소드 고르기", description = "장면이 다 열린 뒤 고른다. 다 열리기 전이면 409 EPISODE_LOCKED (명세: api.md 51)")
+    @Operation(
+            summary = "51. 에피소드 고르기",
+            description = "열린 장면 중 다음 연결에서 쓸 장면을 고른다. 잠긴 장면이면 409 EPISODE_LOCKED (명세: api.md 51)")
     @PutMapping("/api/mates/{mateId}/episode")
     public ApiResponse<EpisodesResponse> choose(
             @LoginUser long userId, @PathVariable long mateId, @Valid @RequestBody EpisodesResponse.ChooseRequest r) {

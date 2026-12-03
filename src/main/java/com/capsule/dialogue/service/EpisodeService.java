@@ -32,8 +32,9 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
 /**
- * 에피소드(장면) 해금 · 고르기 (api.md 50 · 51, ADR 0039). 해금은 친밀도 단계(E-1), 다 열린 뒤에는 사용자가 고른다.
- * 답장 · 상태 반응은 같은 규칙(CharacterContent.episodeFor)으로 장면을 정한다
+ * 에피소드(장면 = 세계관) 해금 · 고르기 (api.md 50 · 51, ADR 0039). 해금은 친밀도 단계(E-1), 열린 장면은 사용자가 언제든 고른다
+ * (2026-12-03 PM 기획. 옛: 다 열린 뒤에만). 답장 · 상태 반응은 같은 규칙(CharacterContent.episodeFor)으로 장면을 정한다.
+ * 어떤 장면으로 처음 연결하면 16이 그 장면의 도입 나레이션(episodes[].intro)을 준다
  */
 @Service
 @RequiredArgsConstructor
@@ -53,7 +54,7 @@ public class EpisodeService {
     private final FixedLines fixedLines;
     private final Clock clock;
 
-    /** 고른 장면 (다 열리기 전이면 무시된다: episodeFor가 거른다). 없으면 null */
+    /** 고른 장면 (잠겨 있으면 무시된다: episodeFor가 거른다). 없으면 null */
     public String chosen(long userId, long characterId) {
         return choices.find(userId, characterId).orElse(null);
     }
@@ -72,7 +73,7 @@ public class EpisodeService {
         Map<Integer, Instant> reached = relations.stageReachedAt(userId, mateId);
         return new EpisodesResponse(
                 c.episodeFor(stage, chosen(userId, mateId)),
-                c.allUnlocked(stage),
+                true, // 에피소드가 있으면 고를 수 있다 (2026-12-03. 옛: 다 열렸을 때만). 장면마다는 unlocked
                 stage,
                 c.episodes().stream()
                         .map(e -> new EpisodesResponse.Item(
@@ -116,13 +117,14 @@ public class EpisodeService {
 
     /**
      * 연결 시작(16) · 이어하기(17): 장면을 이 연결에 고정하고(이미 있으면 그 장면) 그 장면의 배경 · 의상 code (ADR 0041).
-     * 에피소드가 없으면 모두 null
+     * 에피소드가 없으면 모두 null. 이 사용자가 이 메이트의 이 장면으로 시작한 연결이 이번 하나뿐이면 도입 나레이션(16 intro)도 (2026-12-03)
      */
     public Opening open(long connectionId, long userId, long characterId) {
         int stage = relations.stage(userId, characterId);
         String code = forConnection(connectionId, userId, characterId, stage);
         Optional<CharacterContent.Episode> episode = contents.find(characterId).flatMap(c -> c.episodeOf(code));
-        Opening scene = episode.map(EpisodeService::scene).orElse(Opening.NONE);
+        Opening scene = episode.map(e -> firstTime(userId, characterId, e) ? scene(e).withIntro(e.intro()) : scene(e))
+                .orElse(Opening.NONE);
         // 첫마디 (16 greeting.line): 그 장면의 '최초 연결 시' 대사 = 장면이 열리는 단계 묶음 (다 열린 뒤 EP01을 골라도 EP01 인사).
         // 에피소드가 없으면 친밀도 단계 묶음. 사용자마다 돌려 쓴다 (마무리 대사와 같은 단위)
         // ponytail: 이어하기(17)도 open을 불러 순번이 하나 넘어간다. 17은 첫마디를 안 쓰므로 거슬리면 시작에서만 고른다
@@ -154,6 +156,14 @@ public class EpisodeService {
     }
 
     /**
+     * 이 장면으로 처음 연결하는지: forConnection이 이번 연결 행을 넣은 뒤라 1이면 처음. 17 이어하기도 open을 부르지만 같은 연결이라 여전히 1 —
+     * 17은 intro를 응답에 넣지 않으니 상관없다. 문구가 없는 장면은 보지 않는다 (count 한 번 아낌)
+     */
+    private boolean firstTime(long userId, long characterId, CharacterContent.Episode e) {
+        return e.intro() != null && !e.intro().isBlank() && choices.connectionsWith(userId, characterId, e.code()) == 1;
+    }
+
+    /**
      * 첫마디를 대화에 남긴다 (19 반응 대사와 같은 꼴: 숨긴 칸에 상황 줄 + 표정 줄. 32 기록에는 안 나감, ADR 0047 · 0053): 안 남기면
      * 첫 사용자 말에 메이트가 다시 인사했다 (독립 심사 2026-12-01). requestId는 연결마다 고정이라 이어하기(17)가 open을 다시 불러도
      * 한 행. 16 · 17은 트랜잭션 안이라 UNIQUE 예외를 여기서 잡아도 트랜잭션이 깨진다 → 먼저 찾아보고 없을 때만 저장한다
@@ -179,13 +189,14 @@ public class EpisodeService {
         return users.find(userId).map(UserProfile::nickname).orElse("");
     }
 
-    /** 51. 다음 연결부터 그 장면 (지금 연결은 처음 정한 장면 그대로) */
+    /** 51. 열린 장면이면 고른다 (2026-12-03. 옛: 다 열린 뒤에만). 다음 연결부터 그 장면 (지금 연결은 처음 정한 장면 그대로) */
     public EpisodesResponse choose(long userId, long mateId, String code) {
         mate(mateId);
-        CharacterContent c = contents.find(mateId)
-                .filter(x -> x.episodes().stream().anyMatch(e -> e.code().equals(code)))
+        CharacterContent.Episode episode = contents.find(mateId)
+                .flatMap(c -> c.episodeOf(code))
                 .orElseThrow(() -> new ApiException(DialogueErrorCode.EPISODE_NOT_FOUND));
-        if (!c.allUnlocked(relations.stage(userId, mateId))) throw new ApiException(DialogueErrorCode.EPISODE_LOCKED);
+        if (episode.unlockAt() > relations.stage(userId, mateId))
+            throw new ApiException(DialogueErrorCode.EPISODE_LOCKED);
         choices.save(userId, mateId, code, Instant.now(clock));
         return list(userId, mateId);
     }

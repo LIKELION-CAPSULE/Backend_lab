@@ -49,6 +49,7 @@ import com.capsule.session.dto.HeartbeatRequest;
 import com.capsule.session.dto.HeartbeatResponse;
 import com.capsule.session.dto.HomeResponse;
 import com.capsule.session.dto.IntimacyView;
+import com.capsule.session.dto.IntroView;
 import com.capsule.session.dto.Me;
 import com.capsule.session.dto.OutfitView;
 import com.capsule.session.dto.ReactionView;
@@ -221,7 +222,8 @@ public class SessionService {
                 backgroundViews(character.id()),
                 currentBackground(character.id(), opening.background()),
                 opening.episode(),
-                outfit.map(OutfitView::of).orElse(null));
+                outfit.map(OutfitView::of).orElse(null),
+                IntroView.of(opening.intro())); // 이 장면으로 처음이면 도입 나레이션 (dialogue가 판단, 2026-12-03)
     }
 
     // ---- 배경 (2026-11-23, ADR 0032)
