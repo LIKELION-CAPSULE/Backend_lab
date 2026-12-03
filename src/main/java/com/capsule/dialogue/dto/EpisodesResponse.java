@@ -7,7 +7,7 @@ import java.util.List;
  * 50 · 51 에피소드 목록 (ADR 0039). 친밀도 단계로 열리고, 열린 장면은 언제든 고를 수 있다 (2026-12-03)
  *
  * @param current 다음 연결에서 쓸 장면 코드 (에피소드가 없는 메이트면 null)
- * @param selectable 고를 수 있는지 (열린 장면이 있으면 true. 장면마다는 episodes[].unlocked)
+ * @param selectable 고를 수 있는지 (에피소드가 있는 메이트면 true. 장면마다는 episodes[].unlocked)
  * @param stage 지금 친밀도 단계
  */
 public record EpisodesResponse(String current, boolean selectable, int stage, List<Item> episodes) {

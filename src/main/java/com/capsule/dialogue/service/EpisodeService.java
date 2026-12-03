@@ -73,7 +73,7 @@ public class EpisodeService {
         Map<Integer, Instant> reached = relations.stageReachedAt(userId, mateId);
         return new EpisodesResponse(
                 c.episodeFor(stage, chosen(userId, mateId)),
-                !c.unlocked(stage).isEmpty(), // 열린 장면이 있으면 고를 수 있다 (2026-12-03. 옛: 다 열렸을 때만)
+                true, // 에피소드가 있으면 고를 수 있다 (2026-12-03. 옛: 다 열렸을 때만). 장면마다는 unlocked
                 stage,
                 c.episodes().stream()
                         .map(e -> new EpisodesResponse.Item(
