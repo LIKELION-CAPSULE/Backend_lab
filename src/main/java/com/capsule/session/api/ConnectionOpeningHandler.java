@@ -24,18 +24,37 @@ public interface ConnectionOpeningHandler {
      * @param outfit 장면의 의상 code (content). 없으면 null = 메이트 기본 모델
      * @param greeting 메이트 첫마디 (16 greeting.line, 2026-11-30). 그 장면의 '최초 연결 시' 미리 쓴 대사, 없으면 null
      * @param greetingEmotion 첫마디에 붙은 표정 이름 (반응표 trigger). 없으면 null = 반응표의 GREETING 표정
+     * @param intro 장면 도입 나레이션 (16 intro.text, 2026-12-03). 이 사용자가 이 메이트의 이 장면으로 처음 연결할 때만, 그 밖에는 null.
+     *     17 이어하기는 쓰지 않는다 (session이 ResumeResponse에 넣지 않음)
      */
-    record Opening(String episode, String background, String outfit, String greeting, String greetingEmotion) {
+    record Opening(
+            String episode, String background, String outfit, String greeting, String greetingEmotion, String intro) {
         public static final Opening NONE = new Opening(null, null, null);
 
         /** 첫마디 없이 (2026-11-30 확장 전 모양) */
         public Opening(String episode, String background, String outfit) {
-            this(episode, background, outfit, null, null);
+            this(episode, background, outfit, null, null, null);
+        }
+
+        /** 도입 나레이션 없이 (2026-12-03 확장 전 모양) */
+        public Opening(String episode, String background, String outfit, String greeting, String greetingEmotion) {
+            this(episode, background, outfit, greeting, greetingEmotion, null);
         }
 
         /** 첫마디를 붙인 사본 */
         public Opening withGreeting(String line, String emotion) {
-            return new Opening(episode, background, outfit, line, emotion);
+            return new Opening(episode, background, outfit, line, emotion, intro);
+        }
+
+        /** 도입 나레이션을 붙인 사본 (비면 null) */
+        public Opening withIntro(String text) {
+            return new Opening(
+                    episode,
+                    background,
+                    outfit,
+                    greeting,
+                    greetingEmotion,
+                    text == null || text.isBlank() ? null : text);
         }
     }
 }

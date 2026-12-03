@@ -1,6 +1,7 @@
 package com.capsule.dialogue;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.endsWith;
 import static org.hamcrest.Matchers.in;
@@ -524,9 +525,12 @@ class DialogueTest {
         assertThat(openingHandler.fixed(sessionId, CHARACTER_ID)).isEqualTo(ConnectionOpeningHandler.Opening.NONE);
 
         // 첫마디(16 greeting.line)는 그 장면의 '최초 연결 시' 대사를 사용자마다 돌려 쓴다 (표정을 비운 대사는 null)
-        assertThat(openingHandler.open(sessionId, userId, CHARACTER_ID))
+        ConnectionOpeningHandler.Opening first = openingHandler.open(sessionId, userId, CHARACTER_ID);
+        assertThat(first.withIntro(null))
                 .isEqualTo(new ConnectionOpeningHandler.Opening(
                         "EP01", "classroom_sunset", "school_uniform", "왔냐. 늦었잖아. 빨리 앉기나 해.", null));
+        // 이 장면으로 처음 연결 → 도입 나레이션 (16 intro, 2026-12-03). 문단은 빈 줄, 끝 줄바꿈 없음. 프롬프트에는 안 들어간다
+        assertThat(first.intro()).startsWith("종례가 끝난 지 한 시간째.").contains("\n\n").doesNotEndWith("\n");
         assertThat(jdbc.queryForObject(
                         "SELECT episode_code FROM mate_connection_episodes WHERE connection_id = ?",
                         String.class,
@@ -596,6 +600,42 @@ class DialogueTest {
                 .isEqualTo(new EpisodesResponse.Look("classroom_sunset", "노을 교실", "https://cdn.test/bg/ep01.webp"));
         assertThat(list.episodes().get(1).background()).isNull(); // night_classroom 미등록
         assertThat(list.episodes().getFirst().outfit()).isNull(); // 의상 미등록
+        // 51 고르기: 열린 장면이면 언제든 (2026-12-03 PM 기획. 옛: 다 열린 뒤에만). 1단계: EP01만 열려 있다
+        when(relationQuery.stage(userId, CHARACTER_ID)).thenReturn(1);
+        assertThat(episodeService.list(userId, CHARACTER_ID).selectable()).isTrue();
+        assertThat(episodeService.choose(userId, CHARACTER_ID, "EP01").current())
+                .isEqualTo("EP01");
+        assertThatThrownBy(() -> episodeService.choose(userId, CHARACTER_ID, "EP02"))
+                .isInstanceOf(com.capsule.common.error.ApiException.class)
+                .extracting(e -> ((com.capsule.common.error.ApiException) e).code())
+                .isEqualTo("EPISODE_LOCKED");
+        // 3단계: 고른 EP01이 열려 있으니 다음 연결은 EP01 (고르지 않았으면 마지막으로 열린 EP03), EP04는 아직 잠김
+        when(relationQuery.stage(userId, CHARACTER_ID)).thenReturn(3);
+        assertThat(episodeService.list(userId, CHARACTER_ID).current()).isEqualTo("EP01");
+        assertThat(episodeService.choose(userId, CHARACTER_ID, "EP03").current())
+                .isEqualTo("EP03");
+        assertThatThrownBy(() -> episodeService.choose(userId, CHARACTER_ID, "EP04"))
+                .isInstanceOf(com.capsule.common.error.ApiException.class)
+                .extracting(e -> ((com.capsule.common.error.ApiException) e).code())
+                .isEqualTo("EPISODE_LOCKED");
+        assertThatThrownBy(() -> episodeService.choose(userId, CHARACTER_ID, "EP99"))
+                .isInstanceOf(com.capsule.common.error.ApiException.class)
+                .extracting(e -> ((com.capsule.common.error.ApiException) e).code())
+                .isEqualTo("EPISODE_NOT_FOUND");
+        // 16 intro 도입 나레이션: 이 사용자가 이 장면으로 처음 연결할 때만. 같은 연결을 다시 열어도(17) 그대로, 두 번째 연결부터 null (서버 기준)
+        when(relationQuery.stage(userId, CHARACTER_ID)).thenReturn(1); // 고른 EP03은 잠겨 있어 EP01
+        assertThat(openingHandler.open(sessionId, userId, CHARACTER_ID).intro()).startsWith("종례가 끝난 지 한 시간째.");
+        String endedConnection = "INSERT INTO connections (user_id, character_id, ended_at, end_type)"
+                + " VALUES (?, 1, now(), 'NORMAL') RETURNING id"; // 사용자당 진행 중 연결은 하나라 끝난 행으로
+        long second = jdbc.queryForObject(endedConnection, Long.class, userId);
+        assertThat(openingHandler.open(second, userId, CHARACTER_ID).intro()).isNull();
+        // 나중에 다른 장면을 처음 고르면 그 장면의 나레이션 (다 열린 뒤 옛 장면을 처음 골라도 같다)
+        when(relationQuery.stage(userId, CHARACTER_ID)).thenReturn(3);
+        long third = jdbc.queryForObject(endedConnection, Long.class, userId);
+        assertThat(openingHandler.open(third, userId, CHARACTER_ID))
+                .satisfies(o -> assertThat(o.episode()).isEqualTo("EP03"))
+                .satisfies(o -> assertThat(o.intro()).startsWith("토요일 오후 두 시."));
+        when(relationQuery.stage(userId, CHARACTER_ID)).thenReturn(1);
         // 에피소드 설정이 없는 캐릭터면 모두 null (메이트 기본 배경 · 모델)
         noProfile();
         assertThat(openingHandler.open(sessionId, userId, CHARACTER_ID))

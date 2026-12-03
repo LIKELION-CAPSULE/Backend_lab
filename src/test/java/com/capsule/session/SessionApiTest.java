@@ -604,7 +604,13 @@ class SessionApiTest {
         // 대화 쪽이 정한 장면의 배경이 있으면 기본 배경이 아니라 그 배경으로 시작하고 연결에 저장 (ADR 0041).
         // 장면의 의상에 모델이 있으면 메이트 모델이 그 의상 모델
         given(openingHandler.open(anyLong(), anyLong(), eq(1L)))
-                .willReturn(new Opening("EP02", "night_classroom", "gym_uniform", "…왔어? 다들 갔어.", "삐짐"));
+                .willReturn(new Opening(
+                        "EP02",
+                        "night_classroom",
+                        "gym_uniform",
+                        "…왔어? 다들 갔어.",
+                        "삐짐",
+                        "밤 아홉 시.\n\n서른 개 남짓한 자리가 텅 비어 있다."));
         given(reactionQuery.pick(1L, "삐짐", null)).willReturn(POUT);
         given(outfitQuery.find(1L, "gym_uniform"))
                 .willReturn(Optional.of(new OutfitInfo(
@@ -625,6 +631,8 @@ class SessionApiTest {
                 // 첫마디와 그 대사의 표정 (반응표 감정 이름 → 표정 파일, 2026-11-30)
                 .andExpect(jsonPath("$.data.greeting.line").value("…왔어? 다들 갔어."))
                 .andExpect(jsonPath("$.data.greeting.expression").value("삐짐"))
+                // 이 장면으로 처음 연결이면 도입 나레이션 (dialogue가 판단, 2026-12-03). 문단은 빈 줄 그대로
+                .andExpect(jsonPath("$.data.intro.text").value("밤 아홉 시.\n\n서른 개 남짓한 자리가 텅 비어 있다."))
                 .andReturn()
                 .getResponse()
                 .getContentAsString();
@@ -633,6 +641,7 @@ class SessionApiTest {
                 .isEqualTo("night_classroom");
         mvc.perform(post("/api/connections/{id}/resume", id).with(login(userId)))
                 .andExpect(jsonPath("$.data.background").value("night_classroom"))
+                .andExpect(jsonPath("$.data.intro").doesNotExist()) // 17 이어하기에는 나레이션이 없다
                 .andExpect(jsonPath("$.data.episode").value("EP02"))
                 .andExpect(jsonPath("$.data.outfit.code").value("gym_uniform"))
                 .andExpect(jsonPath("$.data.mate.modelJsonUrl").value("https://cdn.test/chaerin/ep02/model.json"));
@@ -649,6 +658,7 @@ class SessionApiTest {
                 .andExpect(jsonPath("$.data.outfit.name").value("체육복"));
         startRequest(userId, 1)
                 .andExpect(jsonPath("$.data.outfit").value(org.hamcrest.Matchers.nullValue()))
+                .andExpect(jsonPath("$.data.intro").value(org.hamcrest.Matchers.nullValue())) // 처음이 아니거나 문구가 없으면 null
                 .andExpect(jsonPath("$.data.mate.modelJsonUrl")
                         .value(CHAERIN.model().modelJsonUrl()));
     }

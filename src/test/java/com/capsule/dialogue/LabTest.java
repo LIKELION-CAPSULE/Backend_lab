@@ -223,7 +223,8 @@ class LabTest {
     }
 
     @Test
-    void testerAccountPicksTheNextEpisodeOnlyWhenAllUnlocked() throws Exception {
+    void testerAccountPicksAnyUnlockedEpisode() throws Exception {
+        // 50 · 51과 같은 규칙: 열린 장면이면 언제든 고른다, 잠긴 장면만 409 (2026-12-03. 옛: 다 열린 뒤에만)
         long userId = jdbc.queryForObject(
                 "INSERT INTO users (nickname, email, password) VALUES ('장면', ?, 'x') RETURNING id",
                 Long.class,
@@ -231,20 +232,20 @@ class LabTest {
         String q = "?userId=" + userId + "&mateId=1";
         mvc.perform(get(API + "/episodes" + q))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.selectable").value(false))
+                .andExpect(jsonPath("$.selectable").value(true))
                 .andExpect(jsonPath("$.current").value("EP01"));
         mvc.perform(put(API + "/episodes" + q + "&code=EP03"))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("EPISODE_LOCKED"));
 
-        call(put("/internal/llm-lab/api/relations?userId=" + userId + "&characterId=1"), Map.of("intimacyStage", 5))
+        call(put("/internal/llm-lab/api/relations?userId=" + userId + "&characterId=1"), Map.of("intimacyStage", 3))
                 .andExpect(status().isOk());
         mvc.perform(put(API + "/episodes" + q + "&code=EP02"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.current").value("EP02"));
+                .andExpect(jsonPath("$.current").value("EP02")); // 3단계에서 EP02를 고름 (옛 규칙이면 409)
         mvc.perform(get(API + "/episodes" + q))
                 .andExpect(jsonPath("$.selectable").value(true))
-                .andExpect(jsonPath("$.stage").value(5))
+                .andExpect(jsonPath("$.stage").value(3))
                 .andExpect(jsonPath("$.current").value("EP02"));
     }
 

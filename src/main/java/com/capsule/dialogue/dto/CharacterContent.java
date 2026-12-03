@@ -117,6 +117,7 @@ public record CharacterContent(
      * @param place 화면에 보이는 장소 이름 (50, 프롬프트에는 안 들어감)
      * @param summary 화면에 보이는 한 줄 소개 (50)
      * @param sampleLine 화면에 보이는 대사 예시 한 줄 (50)
+     * @param intro 장면 도입 나레이션 (16 intro.text): 이 장면으로 처음 연결할 때 첫마디 전에 화면이 보여 주는 글. 문단은 빈 줄로. 프롬프트에는 안 들어간다 (2026-12-03)
      */
     public record Episode(
             String code,
@@ -130,7 +131,8 @@ public record CharacterContent(
             String outfit,
             String place,
             String summary,
-            String sampleLine) {
+            String sampleLine,
+            String intro) {
         public Episode {
             lore = lore == null ? List.of() : List.copyOf(lore);
             topics = topics == null
@@ -139,7 +141,7 @@ public record CharacterContent(
         }
 
         public Episode(String code, String title, String prompt) {
-            this(code, title, prompt, null, null, null, null, null, null, null, null, null);
+            this(code, title, prompt, null, null, null, null, null, null, null, null, null, null);
         }
 
         public int unlockAt() {
@@ -157,22 +159,15 @@ public record CharacterContent(
         return episodes.stream().filter(e -> e.unlockAt() <= stage).toList();
     }
 
-    /** 에피소드가 다 열렸는지. 그 뒤로는 사용자가 장면을 고른다 (E-1, 2026-11-28) */
-    public boolean allUnlocked(int stage) {
-        return !episodes.isEmpty() && unlocked(stage).size() == episodes.size();
-    }
-
     /**
-     * 이번 연결의 장면 코드: 다 열렸고 고른 게 있으면 그것, 아니면 열린 것 중 마지막(가장 최근에 열린 장면).
+     * 이번 연결의 장면 코드: 고른 장면이 열려 있으면 그것(2026-12-03. 옛: 다 열린 뒤에만), 아니면 열린 것 중 마지막(가장 최근에 열린 장면).
      * 친밀도는 연결이 끝날 때만 오르니 한 연결 안에서는 바뀌지 않는다 (E-4). 에피소드가 없으면 null
      */
     public String episodeFor(int stage, String chosen) {
         List<Episode> open = unlocked(stage);
         if (open.isEmpty())
             return episodes.isEmpty() ? null : episodes.getFirst().code();
-        if (chosen != null
-                && allUnlocked(stage)
-                && open.stream().anyMatch(e -> e.code().equals(chosen))) return chosen;
+        if (chosen != null && open.stream().anyMatch(e -> e.code().equals(chosen))) return chosen;
         return open.getLast().code();
     }
 

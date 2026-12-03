@@ -46,6 +46,20 @@ public class EpisodeChoiceRepository {
                 .single();
     }
 
+    /**
+     * 이 사용자가 이 메이트의 이 장면으로 시작한 연결 수 (16 intro: 이번 연결을 넣은 뒤 1이면 처음, 2026-12-03). 장면 고정 전(11/29 전)에
+     * 시작한 연결은 행이 없어 세지 않는다
+     */
+    public int connectionsWith(long userId, long characterId, String episodeCode) {
+        return jdbc.sql("""
+                        SELECT count(*) FROM mate_connection_episodes
+                        WHERE user_id = ? AND character_id = ? AND episode_code = ?
+                        """)
+                .params(userId, characterId, episodeCode)
+                .query(Integer.class)
+                .single();
+    }
+
     /** 이 연결에 고정한 에피소드 (읽기만). 장면을 정하기 전에 시작한 연결이면 empty */
     public Optional<String> ofConnection(long connectionId) {
         return jdbc.sql("SELECT episode_code FROM mate_connection_episodes WHERE connection_id = ?")

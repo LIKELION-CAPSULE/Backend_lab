@@ -181,14 +181,15 @@ class MateSceneTest {
     }
 
     @Test
-    void episodesOpenByIntimacyAndAreFreeOnceAllOpen() {
+    void episodesOpenByIntimacyAndAnyOpenOneCanBeChosen() {
         assertThat(CHAERIN.episodes())
                 .extracting(CharacterContent.Episode::code)
                 .containsExactly("EP01", "EP02", "EP03", "EP04", "EP05");
         assertThat(CHAERIN.episodeFor(1, null)).isEqualTo("EP01");
         assertThat(CHAERIN.episodeFor(3, null)).isEqualTo("EP03"); // 열린 것 중 마지막
-        assertThat(CHAERIN.episodeFor(3, "EP01")).isEqualTo("EP03"); // 다 열리기 전엔 고른 게 안 먹는다
-        assertThat(CHAERIN.episodeFor(5, "EP02")).isEqualTo("EP02"); // 다 열리면 자유롭게
+        assertThat(CHAERIN.episodeFor(3, "EP01")).isEqualTo("EP01"); // 열린 장면이면 고른 게 먹는다 (2026-12-03. 옛: 다 열린 뒤에만)
+        assertThat(CHAERIN.episodeFor(3, "EP05")).isEqualTo("EP03"); // 고른 장면이 잠겨 있으면 열린 것 중 마지막
+        assertThat(CHAERIN.episodeFor(5, "EP02")).isEqualTo("EP02");
         assertThat(CHAERIN.episodeFor(5, "없음")).isEqualTo("EP05");
     }
 
