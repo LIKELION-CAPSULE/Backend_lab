@@ -863,6 +863,9 @@ H02에서 아바타를 저장하면 `onboardingRequired`가 false가 되고 H03 
 | background | String | 지금 배경 `code`. 에피소드에 배경이 붙은 메이트(채린 · 서도현)는 이 연결에 고정한 에피소드의 배경, 아니면 메이트 기본 배경. 배경이 없는 메이트면 null |
 | episode | String | 이 연결의 장면(에피소드) 코드(`EP01`). 연결이 끝날 때까지 그대로. 에피소드가 없는 메이트면 null (2026-11-29) |
 | outfit | Object | 이 장면의 의상 `code` · `name` · `imageUrl`(의상 그림, 없으면 null). 의상에 Live2D 모델이 등록돼 있으면 `mate`의 모델 칸(`format` · `modelJsonUrl` · … · `reactionsUrl`)이 그 의상 모델이다. 의상이 없는 메이트 · 장면이면 null (2026-11-29). **Aliving2D 모델(`format` `ALIVING2D_V2`)은 모델 하나 안에서 갈아입는다**: 플레이어 `player.outfits`에서 `label`이 `outfit.code`와 같은 의상을 찾아 `setOutfit(name)`, 없거나 `outfit`이 null이면 `setOutfit('default')` (2026-11-29 ADR 0041 추가) |
+| intro | Object | 이 장면(세계관)의 **도입 나레이션** `text`. 이 사용자가 이 메이트의 이 장면으로 **처음 연결할 때만** 있고, 그 밖에는 null. 처음 = 이 장면으로 시작한 연결(`mate_connection_episodes`)이 이번 연결뿐일 때(서버 기준이라 기기를 바꿔도 같다. 시작했다가 바로 취소한 연결도 한 번 본 것으로 셈). 다 열린 뒤 옛 장면을 나중에 처음 골라도 그 장면은 처음이라 나온다. 프론트는 첫마디(`greeting.line`) 전에 검은 화면에 문단(`\n\n`)마다 타이핑으로 보여 준다. 음성 없음. 문구는 캐릭터 설정 `profile.yml` `episodes[].intro`(PM 문서 「세계관 도입부 나레이션」, 아직 PM 확인 전 초안). 에피소드가 없는 메이트 · 문구가 없는 장면이면 null. 47 대화 초기화를 해도 다시 나오지 않는다(장면 연결 기록은 남음). `firstMeet`과 기준이 다르다(`firstMeet`은 취소한 연결을 안 셈. 확정 필요: PM). 20 · 28 · 32의 `narration`(답장마다 붙는 지문)과는 별개 (2026-12-03) |
+
+> 2026-12-03: `intro` 추가 (프론트 요청 '세계관 도입 나레이션', PM 기획 추가분). 17 이어하기에는 없다(이미 시작한 연결)
 
 > 2026-12-01: 첫마디(`greeting.line`)를 대화에 저장한다는 것을 적음 (ADR 0053에서 코드가 먼저 바뀜. 32에 안 나오는 것은 그대로)
 
@@ -893,7 +896,10 @@ H02에서 아바타를 저장하면 `onboardingRequired`가 false가 되고 H03 
     { "code": "classroom_day", "name": "낮 교실", "imageUrl": "https://cdn.../chaerin/v1/bg/classroom_day.png" },
     { "code": "cafe", "name": "카페", "imageUrl": "https://cdn.../chaerin/v1/bg/cafe.png" }
   ],
-  "background": "classroom_day"
+  "background": "classroom_day",
+  "episode": "EP01",
+  "outfit": { "code": "school_uniform", "name": "기본 교복", "imageUrl": "https://cdn.../chaerin/outfit/v1/ep01.webp" },
+  "intro": { "text": "종례가 끝난 지 한 시간째. 의자가 전부 책상 위로 올라간 교실에, 노을만 비스듬히 들어와 앉아 있다.\n\n창가 맨 끝에서 강채린이 잠금쇠와 씨름하고 있다. …" }
 }
 ```
 
@@ -947,7 +953,7 @@ H02에서 아바타를 저장하면 `onboardingRequired`가 false가 되고 H03 
 | connectedSeconds · presentSeconds · cameraOnSeconds · pipSeconds | Integer | 마지막 heartbeat 값 (받은 적 없으면 0) → 타이머를 여기서부터 이어서 |
 | tapCount | Integer | 지금까지 받은 쓰다듬기 횟수 (21 · 22 `tapCount` 중 가장 큰 값, 없으면 0) → 여기서부터 이어서 센다 (2026-12-01) |
 | backgrounds · background | | '연결 시작'과 같음. `background`는 끊기기 전 마지막 배경, 그 배경이 그사이 지워졌거나 비활성이면 기본 배경 (2026-11-23 메이트 배경) |
-| episode · outfit | | '연결 시작'과 같음. 이 연결을 시작할 때 정한 장면 · 의상 그대로 (2026-11-29) |
+| episode · outfit | | '연결 시작'과 같음. 이 연결을 시작할 때 정한 장면 · 의상 그대로 (2026-11-29). 16의 `intro`(도입 나레이션)는 없다: 이미 시작한 연결이라 (2026-12-03) |
 
 > 2026-11-23 (12/1 베타 3단계): `sessionId` → `connectionId`, `targetMinutes` · `room` 삭제, `character` → `mate`
 
@@ -2531,9 +2537,11 @@ data: {"chunks":2,"complete":true}
 
 ## 50. GET /api/mates/{mateId}/episodes — 에피소드 목록
 - 분류: 연결
-- 설명: 이 메이트의 장면(에피소드) 목록 · 열렸는지 · 다음 연결에서 쓸 장면. 장면은 친밀도 단계로 열리고, 다 열리면 고를 수 있다(51)
+- 설명: 이 메이트의 장면(에피소드 = 세계관) 목록 · 열렸는지 · 다음 연결에서 쓸 장면. 장면은 친밀도 단계로 열리고, 열린 장면은 언제든 고를 수 있다(51)
 - 백엔드: 2026-11-28 (ADR 0039)
 
+> 2026-12-03: 열린 장면이면 언제든 고를 수 있다 (PM 기획 추가분 '세계관 선택': 3단계까지 열었으면 EP01~03 중에서 고른다. 옛: 다 열린 뒤에만). `selectable`은 에피소드가 있는 메이트면 true. 통화 중에 새 장면이 열려도 통화 중에는 알리지 않고 끝난 뒤 기록 화면에서 알린다(프론트, `unlockedAt`으로)
+>
 > 2026-11-28: 추가. 결정(E-1): 해금은 친밀도 단계, 다 열린 뒤에는 자유롭게 이동. 확정 필요(E-3 · E-5): 고르는 화면 · 새 장면이 열렸을 때 알리는 방법은 프론트 · 기획
 
 - 테이블: `character_profiles.episodes` · `mate_episode_choices` · 인증: 필요
@@ -2542,8 +2550,8 @@ data: {"chunks":2,"complete":true}
 
 | 이름 | 타입 | 설명 |
 | --- | --- | --- |
-| current | String | 다음 연결에서 쓸 장면 코드. 다 열렸고 고른 게 있으면 그것, 아니면 열린 것 중 마지막. 에피소드가 없는 메이트면 null. 지금 연결 중인 장면과 다를 수 있다(장면은 연결마다 처음 정한 값으로 끝까지 간다, 2026-11-29) |
-| selectable | Boolean | 고를 수 있는지 (에피소드가 다 열렸을 때만 true) |
+| current | String | 다음 연결에서 쓸 장면 코드. 고른 게 있고 그 장면이 열려 있으면 그것, 아니면 열린 것 중 마지막(가장 최근에 열린 장면). 에피소드가 없는 메이트면 null. 지금 연결 중인 장면과 다를 수 있다(장면은 연결마다 처음 정한 값으로 끝까지 간다, 2026-11-29) |
+| selectable | Boolean | 고를 수 있는지. 에피소드가 있는 메이트면 true (2026-12-03. 옛: 다 열렸을 때만). 장면마다 고를 수 있는지는 `episodes[].unlocked` |
 | stage | Integer | 지금 친밀도 단계 1~5 (37과 같은 값) |
 | episodes | Array | 파일 순서. 없으면 `[]` |
 | episodes[].code · title | String | 장면 코드(`EP01`) · 이름 |
@@ -2561,7 +2569,7 @@ data: {"chunks":2,"complete":true}
 > 2026-11-29: `place` · `summary` · `sampleLine` · `unlockedAt` 추가 (프론트 요청 '세계관'). 세계관 = 이 에피소드라 37 `unlocks[]`에 `WORLD`를 따로 두지 않고 여기서 읽는다. 문구는 대화 설정(`profile.yml`)에 있고 프롬프트에는 안 들어간다. 의상 이름은 `outfit.name`
 
 ```json
-{ "current": "EP03", "selectable": false, "stage": 3,
+{ "current": "EP03", "selectable": true, "stage": 3,
   "episodes": [ { "code": "EP01", "title": "노을 진 방과 후 교실", "unlockStage": 1, "unlocked": true,
                   "background": { "code": "classroom_sunset", "name": "노을 진 교실", "imageUrl": "https://…/chaerin/bg/v1/ep01.webp" },
                   "outfit": { "code": "school_uniform", "name": "기본 교복", "imageUrl": "https://…/chaerin/outfit/v1/ep01.webp" },
@@ -2575,9 +2583,11 @@ data: {"chunks":2,"complete":true}
 
 ## 51. PUT /api/mates/{mateId}/episode — 에피소드 고르기
 - 분류: 연결
-- 설명: 장면이 다 열린 뒤 다음에 쓸 장면을 고른다. **다음 연결부터** 그 장면 (지금 연결은 처음 정한 장면 그대로)
+- 설명: 열린 장면 중 다음에 쓸 장면을 고른다. **다음 연결부터** 그 장면 (지금 연결은 처음 정한 장면 그대로. 통화 중에 단계가 올라도 그 통화의 장면은 바뀌지 않는다)
 - 백엔드: 2026-11-28 (ADR 0039)
 
+> 2026-12-03: 열린(`unlockStage` ≤ 지금 단계) 장면이면 언제든 고른다 (PM 기획 추가분. 옛: 다 열린 뒤에만). 잠긴 장면을 고르면 409 EPISODE_LOCKED 그대로
+>
 > 2026-11-28: 추가 (E-1 '다 해금된 이후에는 자유롭게 이동')
 >
 > 2026-11-29: 장면은 연결 단위로 고정. 연결을 시작할 때(16, ADR 0041. 옛: 처음 말할 때) 정하고 끝날 때까지 그대로라, 친밀도가 오르거나 여기서 새로 골라도 다음 접속부터 바뀐다 (`mate_connection_episodes`)
@@ -2594,7 +2604,7 @@ data: {"chunks":2,"complete":true}
 
 50과 같은 모양 (`current`가 고른 장면)
 
-> ✅ **200 OK** · ❌ **404** MATE_NOT_FOUND · EPISODE_NOT_FOUND (없는 코드) · **409** EPISODE_LOCKED (아직 다 열리지 않음)
+> ✅ **200 OK** · ❌ **404** MATE_NOT_FOUND · EPISODE_NOT_FOUND (없는 코드) · **409** EPISODE_LOCKED (아직 잠긴 장면)
 
 ## 48. GET /api/login-mates — 로그인 화면 메이트
 - 분류: 온보딩
