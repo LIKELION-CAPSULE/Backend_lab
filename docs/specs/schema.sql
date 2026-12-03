@@ -756,7 +756,7 @@ CREATE TABLE chat_messages (
     UNIQUE (conversation_id, request_id, sender)          -- 재전송돼도 질문·답변 각각 한 번만
 );
 
--- 에피소드 고르기 (2026-11-28, api.md 51, ADR 0039). 에피소드가 다 열린 뒤 고른 장면. 없으면 열린 것 중 마지막
+-- 에피소드 고르기 (2026-11-28, api.md 51, ADR 0039). 열린 장면 중 사용자가 고른 장면 (2026-12-03. 옛: 다 열린 뒤에만). 없거나 고른 장면이 잠겨 있으면 열린 것 중 마지막
 CREATE TABLE mate_episode_choices (
     user_id      bigint      NOT NULL,
     character_id bigint      NOT NULL,
@@ -764,7 +764,8 @@ CREATE TABLE mate_episode_choices (
     updated_at   timestamptz NOT NULL,
     PRIMARY KEY (user_id, character_id)
 );
--- 연결마다 쓰는 장면 (2026-11-29): 연결을 시작할 때 정하고(ADR 0041. 옛: 처음 말할 때, 지금도 행이 없으면 인사 · 첫 답장이 만든다) 끝날 때까지 그대로. 장면은 다음 접속에서 바뀐다
+-- 연결마다 쓰는 장면 (2026-11-29): 연결을 시작할 때 정하고(ADR 0041. 옛: 처음 말할 때, 지금도 행이 없으면 인사 · 첫 답장이 만든다) 끝날 때까지 그대로. 장면은 다음 접속에서 바뀐다.
+-- 이 사용자 · 메이트 · 장면의 행이 이번 연결 하나뿐이면 그 장면으로 처음 연결한 것 → 16 `intro` 도입 나레이션 (2026-12-03)
 CREATE TABLE mate_connection_episodes (
     connection_id bigint      PRIMARY KEY,                -- connections.id (session 모듈, FK 없음)
     user_id       bigint      NOT NULL,                   -- 탈퇴 때 지우려고
@@ -846,7 +847,7 @@ CREATE TABLE character_profiles (
     break_style          text        NOT NULL,           -- 안 씀(2026-11-30). 옛 칸 (위와 같음)
     samples              jsonb       NOT NULL DEFAULT '[]',  -- 메이트 대화 예시 [{"user", "mate"}] (2026-12-01부터 다시 씀, ADR 0055. 옛 뜻: 관계 단계별 말투 샘플, ADR 0042)
     lore                 jsonb       NOT NULL DEFAULT '[]',  -- 로어북 [{"title", "keys": [...], "text"}]. 방금 주고받은 말에 keys 중 하나가 있으면 그 카드만 답장 프롬프트에 (옛 구조 2장 · 메이트 구조 3장). 설정도, 그 상황에서만 필요한 규칙도 같은 모양 (ADR 0040)
-    episodes             jsonb       NOT NULL DEFAULT '[]',  -- 에피소드(장면) [{"code", "title", "prompt", "unlockStage", "tone", "lore", "topics": ["할 말 없을 때 꺼내는 소재", ...], "background", "outfit", "place", "summary", "sampleLine"}]. 있으면 답장이 메이트 구조로 돈다 (ADR 0037 · 0039 · 0040 · 0042)
+    episodes             jsonb       NOT NULL DEFAULT '[]',  -- 에피소드(장면) [{"code", "title", "prompt", "unlockStage", "tone", "lore", "topics": ["할 말 없을 때 꺼내는 소재", ...], "background", "outfit", "place", "summary", "sampleLine", "intro"(도입 나레이션, 16. 프롬프트에는 안 들어감)}]. 있으면 답장이 메이트 구조로 돈다 (ADR 0037 · 0039 · 0040 · 0042)
     mate                 jsonb       NOT NULL DEFAULT '{}',  -- 옛 칸 (장면 밖 말할거리 · 이어지는 이야기. 2026-11-30부터 읽는 코드 없음, ADR 0042)
     content_version      integer     NOT NULL DEFAULT 0,     -- 불러온 profile.yml의 version (내력 표시용. 2026-11-30부터 다시 불러올지는 content_hash로 판단, ADR 0047)
     content_hash         text,                               -- 불러온 profile.yml 본문 sha256. 파일과 다르면 앱 시작 때 다시 불러온다. NULL = 해시 도입 전 · 실험실에서 저장함 (2026-11-30)
