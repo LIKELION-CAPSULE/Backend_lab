@@ -46,7 +46,8 @@ public final class MateScene {
         vars.put("bible", c.bible());
         vars.put("rules", c.rules());
         vars.put("speaker", c.speaker());
-        vars.put("relation", PromptVars.orNone(c.tone(), "보통"));
+        // 장면 말투(tone)가 있는 장면만 칸째로 (12/4: 채린 EP01은 tone을 뺐다. 없을 때 '보통'을 넣던 건 쓸모없는 지시였다)
+        vars.put("relation", c.tone() == null ? "" : "\n# 이 장면에서 이 사람을 대하는 법\n" + c.tone() + "\n");
         vars.put("episode", c.episode().prompt().strip());
         // 대화 예시(ADR 0055)는 v10에서 뺐다 (ADR 0057): 모델이 예시의 틀과 소품을 그대로 베꼈다 (mate-lab 실측 2026-12-01)
         vars.put("format", format(c));

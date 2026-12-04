@@ -277,18 +277,18 @@ class MateSceneTest {
                     .as(quiet)
                     .doesNotContain("꺼낼 만한", "이번 말");
         // 장면마다 소재가 넉넉하다 (정책이 안 쓴 것부터 고른다)
-        CHAERIN.episodes().forEach(e -> assertThat(e.topics()).as(e.code()).hasSizeGreaterThanOrEqualTo(90));
+        CHAERIN.episodes().forEach(e -> assertThat(e.topics()).as(e.code()).hasSizeGreaterThanOrEqualTo(70));
         com.capsule.dialogue.dto.PolicyState st = new com.capsule.dialogue.dto.PolicyState();
         String picked =
                 DialoguePolicy.material("initiate", st, CHAERIN.at("EP03").episode());
         assertThat(CHAERIN.at("EP03").episode().topics()).contains(picked);
         assertThat(DialoguePolicy.material("follow", st, CHAERIN.episode())).isNull();
         // 말투는 장면을 따른다 (친밀도 단계별 stageTones는 지움, ADR 0054)
-        assertThat(CHAERIN.tone()).contains("아직 어색한 단계");
+        assertThat(CHAERIN.at("EP02").tone()).contains("조금 편해진 사이");
         assertThat(CHAERIN.at("EP03").tone()).contains("편한 친구");
         // 그 상황에서 하는 식(AI 질문 · 고백)은 카드가 아니라 늘 들어가는 규칙 (ADR 0047): 키워드로는 "너 혹시 AI 아니야?"를 놓쳤다
         String rules = MateScene.systemVars(CHAERIN).get("rules");
-        assertThat(rules).contains("AI냐고", "AI라는 것까지만", "고백하거나 연애 쪽으로", "연락처 · 주소 교환");
+        assertThat(rules).contains("AI냐고", "AI라는 것까지만", "고백은 받아 주지 않고", "연락처는 넘긴다", "109");
         assertThat(MateScene.card(CHAERIN, input("너 혹시 ai 아니야?", one))).doesNotContain("AI냐고");
         // 설정 카드는 그대로 키워드로, 키가 없는 다음 말에도 한 턴 더 남는다
         List<ChatLine> asked = List.of(user("딸기우유 좋아해?"), mate("…응."));

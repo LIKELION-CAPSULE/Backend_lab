@@ -14,9 +14,11 @@ class SceneChatPipelineTest {
 
     @Test
     void fixedBlockCarriesThisScenesTone() {
-        // 말투는 지금 에피소드의 tone이 정한다 (다 열린 뒤 EP01을 고르면 EP01 말투)
-        assertThat(MateScene.systemVars(CHAERIN).get("relation")).contains("아직 어색한 단계");
-        assertThat(MateScene.systemVars(CHAERIN.at("EP05")).get("relation")).contains("가장 편한 친구");
+        // 말투는 지금 에피소드의 tone이 정한다. tone이 없는 장면(채린 EP01, v28)은 '대하는 법' 칸째로 빠진다
+        assertThat(MateScene.systemVars(CHAERIN).get("relation")).isEmpty();
+        assertThat(MateScene.systemVars(CHAERIN.at("EP05")).get("relation"))
+                .contains("# 이 장면에서 이 사람을 대하는 법\n")
+                .contains("가장 편한 친구");
         // 상태 변화 예시는 답장 블록에 없다 (상태 반응 카드에 그 상황 것만)
         assertThat(MateScene.systemVars(CHAERIN)).doesNotContainKey("events");
     }
