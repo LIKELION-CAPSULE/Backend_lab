@@ -73,7 +73,7 @@ lore:
       쓴 커피를 싫어한다.
 
 # 에피소드 (unlockStage = 열리는 친밀도). prompt: 장면, 매 턴 들어가니 소품 · 버릇은 적지 않는다. tone: 이 장면에서 상대를 대하는 법. lore: 이 장면에서만 걸리는 카드
-#   topics는 topics.yml
+#   topics는 topics.yml, background · outfit · place · summary · sampleLine · intro는 screen.yml (에피소드 code로 맞춤)
 episodes:
   - code: EP01
     title: 노을 진 방과 후 교실

@@ -193,12 +193,29 @@ public class CharacterContentSeeder implements ApplicationRunner {
         Map<String, Object> screen = yaml(code, "screen.yml");
         Map<String, Object> lines = yaml(code, "lines.yml");
         Map<String, Object> quality = new LinkedHashMap<>(yaml(code, "quality.yml"));
-        List<Object> episodes = (List<Object>) root.getOrDefault("episodes", List.of());
+        List<Object> episodes = root.get("episodes") instanceof List<?> l ? (List<Object>) l : List.of();
+        List<Object> codes = new ArrayList<>();
         for (Object o : episodes) {
             Map<String, Object> ep = (Map<String, Object>) o;
             Object epCode = ep.get("code");
+            codes.add(epCode);
             if (topics.containsKey(epCode)) ep.put("topics", topics.get(epCode));
-            if (screen.get(epCode) instanceof Map<?, ?> s) ep.putAll((Map<String, Object>) s);
+            if (screen.get(epCode) instanceof Map<?, ?> s) {
+                // screen.yml이 profile.yml의 칸(prompt · tone …)을 소리 없이 덮지 않게
+                for (Map.Entry<?, ?> e : s.entrySet())
+                    if (ep.putIfAbsent((String) e.getKey(), e.getValue()) != null)
+                        throw new IllegalStateException("characters/" + code + "/screen.yml " + epCode + "."
+                                + e.getKey() + "은 profile.yml에도 있음");
+            }
+        }
+        // 에피소드 code 오타(EP0l 등)는 그 장면의 소재 · 화면 문구가 조용히 빠지므로 막는다
+        for (String file : List.of("topics.yml", "screen.yml")) {
+            Map<String, Object> m = file.equals("topics.yml") ? topics : screen;
+            List<String> orphan =
+                    m.keySet().stream().filter(k -> !codes.contains(k)).toList();
+            if (!orphan.isEmpty())
+                throw new IllegalStateException(
+                        "characters/" + code + "/" + file + "의 에피소드 code가 profile.yml에 없음: " + orphan);
         }
         if (!lines.isEmpty()) root.put("lines", lines);
         if (!quality.isEmpty()) {
