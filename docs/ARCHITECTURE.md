@@ -279,7 +279,7 @@ flowchart LR
 옛 프롬프트 `chat.system` · `chat.context`(설정 없는 캐릭터의 답장), `reaction.system`(설정 없는 캐릭터의 반응), `closing.system`(LLM 완료 대사)은 2026-11-30에 지웠다 (ADR 0051). DB `prompt_versions`에 남은 그 키의 행은 읽지 않는다.
 
 `characters/<code>/profile.yml`(채린 · 서도현)의 키: `version`, `characterName`, `speaker`, `safety`, `expressions`, `expressionGuide`(표정마다 언제 쓰는지), `bible`, `episodes`(에피소드마다 `code` · `title` · `unlockStage` · `prompt` · `tone` · `lore` · `topics`(할 말 없을 때 꺼내는 소재, ADR 0042) · `background` · `outfit`(장면의 배경 · 의상 code, ADR 0041) · `place` · `summary` · `sampleLine`(50 화면 문구)), `quality`(품질 테스트 대본. `turns`의 `@IDLE` · `@AWAY` · `@RETURN`은 19 반응 턴), `rules`(늘 켜 두는 것 + 그 상황에서 하는 식: AI 질문 · 만남 · 고백 · 알려 달라는 말), `examples`(대화 예시 메이트당 한 벌 6쌍: 상대 얘기를 받는 법만, 장면 소품 없음. 고정 블록 `# 말하는 예`, DB `character_profiles.samples`, ADR 0055), `lore`(설정 카드만), `lines`(단계마다 첫마디 · 마무리 3줄, 말 걸기 · 자리 비움 · 복귀 · 대체 대사). 장면마다 · 턴마다 섞는 예시와 말버릇(`habits`) 칸은 없다(ADR 0042 · 0047). 칸 설명은 `characters/chaerin/profile.yml` 머리 주석.
-문구를 git에서 고치면 앱 시작 때 파일 본문 해시(`content_hash`)가 달라 다시 들어간다(`version`은 내력 메모, ADR 0047). 실험실 저장은 해시를 비우고 `lab_edited_at`을 찍는다: 실험실이 켜진 서버에서만 파일로 안 덮는다. 말투는 에피소드의 `tone`뿐이다(친밀도 단계별 `stageTones`는 지움, ADR 0054). `scores` 칸은 두 메이트 파일 모두 없고 점수를 매기는 코드도 없다(ADR 0051).
+문구를 git에서 고치면 앱 시작 때 파일 본문 해시(`content_hash`)가 달라 다시 들어간다(`version`은 번호만 올리고 내력은 같은 폴더 `CHANGELOG.md`, ADR 0047). 실험실 저장은 해시를 비우고 `lab_edited_at`을 찍는다: 실험실이 켜진 서버에서만 파일로 안 덮는다. 말투는 에피소드의 `tone`뿐이다(친밀도 단계별 `stageTones`는 지움, ADR 0054). `scores` 칸은 두 메이트 파일 모두 없고 점수를 매기는 코드도 없다(ADR 0051).
 
 ---
 
@@ -591,7 +591,7 @@ sequenceDiagram
 | 메이트 화면 칸 · 모델 · 이미지 · 목소리 | 관리용 API `/internal/content/**` (ADR 0033 · 0036). 세계관 · 내 역할 · 연령 등급 · 단계 이름은 등록 API에 없어 DB에 직접 |
 | 메이트 배경 · 의상 목록 | 관리용 API `PUT /internal/content/mates/{mateId}/backgrounds` · `/outfits` (`character_backgrounds` · `character_outfits`) |
 | 장면마다 배경 · 의상 | `profile.yml`의 `episodes[].background` · `outfit` (ADR 0041). 연결 내내 고정, 대화 중에 바꾸지 않음 |
-| 메이트 하나 (정체성 · 에피소드 · 로어북 · 소재 · 미리 쓴 대사) | `characters/<code>/profile.yml` (바꾸면 해시로 다시 들어간다. 맨 위 `version`엔 내력을 적는다. 캐릭터 행은 `characterName`으로 찾는다) |
+| 메이트 하나 (정체성 · 에피소드 · 로어북 · 소재 · 미리 쓴 대사) | `characters/<code>/profile.yml` (바꾸면 해시로 다시 들어간다. 맨 위 `version`은 번호만, 내력은 같은 폴더 `CHANGELOG.md`. 캐릭터 행은 `characterName`으로 찾는다) |
 | 답장 · 반응 틀 | `prompts/mate.system.md` (둘 다, ADR 0047) |
 | 연결 카드 프롬프트 | `prompts/summary.system.md` (마무리 한마디는 LLM이 아니라 `profile.yml`의 `lines` CLOSING) |
 | 공통 고정 대사·대체 대사 | `prompts/fixed.lines.yml` |
