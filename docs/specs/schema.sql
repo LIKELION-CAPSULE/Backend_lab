@@ -832,7 +832,7 @@ CREATE INDEX idx_llm_usages_user ON llm_usages (user_id, created_at);
 CREATE INDEX idx_llm_usages_trace ON llm_usages (trace_id);
 
 -- 캐릭터 설정 (캐릭터당 하나, 대사를 만드는 데 쓰는 데이터, ADR 0022 결정 15). 캐릭터를 더해도 코드는 바뀌지 않는다
--- characters(6장)는 화면용 정보만 둔다. 처음 값은 git의 classpath:characters/<code>/profile.yml에서 불러온다
+-- characters(6장)는 화면용 정보만 둔다. 처음 값은 git의 classpath:characters/<code>/ 폴더(profile.yml · topics.yml · screen.yml · lines.yml · quality.yml, ADR 0059)를 합쳐 불러온다
 CREATE TABLE character_profiles (
     character_id         bigint      PRIMARY KEY REFERENCES characters (id),
     code                text        NOT NULL UNIQUE,    -- 예: malfoy
@@ -841,7 +841,7 @@ CREATE TABLE character_profiles (
     rules                text        NOT NULL,           -- 절대 규칙
     safety               text        NOT NULL CHECK (safety IN ('MINOR', 'ADULT')),  -- 미성년 설정이면 연애 · 성적 표현 금지
     expressions          text[]      NOT NULL,           -- 고를 수 있는 표정 (19 · 20 응답 emotion 값)
-    expression_guide     jsonb       NOT NULL DEFAULT '{}',  -- 표정 → 언제 쓰는지 (예: {"수줍음": "칭찬 · 다정한 말에"}). 대사를 다 만든 뒤 결정 모델이 이 설명을 보고 expressions 중 하나를 고른다
+    expression_guide     jsonb       NOT NULL DEFAULT '{}',  -- 안 씀(2026-12-04). 옛 칸 (표정 → 언제 쓰는지. ADR 0053부터 프롬프트에 안 들어가고 ADR 0059로 파일에서도 뺐다 → 빈 맵. 지우기는 새 마이그레이션)
     stage_tones          jsonb       NOT NULL DEFAULT '{}',  -- 관계 단계 → 그 단계의 관계 설명 (거리감 · 호칭 · 챙김 수위, ADR 0022 결정 19)
     study_style          text        NOT NULL,           -- 안 씀(2026-11-30). 옛 칸 (스터디 시절 답 길이 지시, 읽는 프롬프트 없음. 지우기는 운영 배포 뒤 새 마이그레이션)
     break_style          text        NOT NULL,           -- 안 씀(2026-11-30). 옛 칸 (위와 같음)
@@ -850,7 +850,7 @@ CREATE TABLE character_profiles (
     episodes             jsonb       NOT NULL DEFAULT '[]',  -- 에피소드(장면) [{"code", "title", "prompt", "unlockStage", "tone", "lore", "topics": ["할 말 없을 때 꺼내는 소재", ...], "background", "outfit", "place", "summary", "sampleLine", "intro"(도입 나레이션, 16. 프롬프트에는 안 들어감)}]. 있으면 답장이 메이트 구조로 돈다 (ADR 0037 · 0039 · 0040 · 0042)
     mate                 jsonb       NOT NULL DEFAULT '{}',  -- 옛 칸 (장면 밖 말할거리 · 이어지는 이야기. 2026-11-30부터 읽는 코드 없음, ADR 0042)
     content_version      integer     NOT NULL DEFAULT 0,     -- 불러온 profile.yml의 version (내력 표시용. 2026-11-30부터 다시 불러올지는 content_hash로 판단, ADR 0047)
-    content_hash         text,                               -- 불러온 profile.yml 본문 sha256. 파일과 다르면 앱 시작 때 다시 불러온다. NULL = 해시 도입 전 · 실험실에서 저장함 (2026-11-30)
+    content_hash         text,                               -- 불러온 폴더 파일 전체(다섯 파일 이어 붙임, ADR 0059)의 sha256. 파일과 다르면 앱 시작 때 다시 불러온다. NULL = 해시 도입 전 · 실험실에서 저장함 (2026-11-30)
     voice                jsonb       NOT NULL DEFAULT '{}',  -- 목소리 태그 {"delivery": [{"name", "tag", "when"}], "sounds": [같은 모양]}. 메이트 답의 '목소리:' 줄 이름 → 음성 공급자 태그 (2026-11-30, ADR 0045)
     lab_edited_at        timestamptz,                        -- 실험실에서 마지막으로 고친 때. NULL이면 파일 값 그대로. 실험실이 켜진 서버에서만 파일로 안 덮고, 운영(실험실 꺼짐)은 파일이 바뀌면 덮는다 (ADR 0047). 파일 값으로 바꾸면(reseed) NULL
     updated_at           timestamptz NOT NULL DEFAULT now()

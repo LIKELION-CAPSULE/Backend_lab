@@ -863,7 +863,7 @@ H02에서 아바타를 저장하면 `onboardingRequired`가 false가 되고 H03 
 | background | String | 지금 배경 `code`. 에피소드에 배경이 붙은 메이트(채린 · 서도현)는 이 연결에 고정한 에피소드의 배경, 아니면 메이트 기본 배경. 배경이 없는 메이트면 null |
 | episode | String | 이 연결의 장면(에피소드) 코드(`EP01`). 연결이 끝날 때까지 그대로. 에피소드가 없는 메이트면 null (2026-11-29) |
 | outfit | Object | 이 장면의 의상 `code` · `name` · `imageUrl`(의상 그림, 없으면 null). 의상에 Live2D 모델이 등록돼 있으면 `mate`의 모델 칸(`format` · `modelJsonUrl` · … · `reactionsUrl`)이 그 의상 모델이다. 의상이 없는 메이트 · 장면이면 null (2026-11-29). **Aliving2D 모델(`format` `ALIVING2D_V2`)은 모델 하나 안에서 갈아입는다**: 플레이어 `player.outfits`에서 `label`이 `outfit.code`와 같은 의상을 찾아 `setOutfit(name)`, 없거나 `outfit`이 null이면 `setOutfit('default')` (2026-11-29 ADR 0041 추가) |
-| intro | Object | 이 장면(세계관)의 **도입 나레이션** `text`. 이 사용자가 이 메이트의 이 장면으로 **처음 연결할 때만** 있고, 그 밖에는 null. 처음 = 이 장면으로 시작한 연결(`mate_connection_episodes`)이 이번 연결뿐일 때(서버 기준이라 기기를 바꿔도 같다. 시작했다가 바로 취소한 연결도 한 번 본 것으로 셈). 다 열린 뒤 옛 장면을 나중에 처음 골라도 그 장면은 처음이라 나온다. 프론트는 첫마디(`greeting.line`) 전에 검은 화면에 문단(`\n\n`)마다 타이핑으로 보여 준다. 음성 없음. 문구는 캐릭터 설정 `profile.yml` `episodes[].intro`(PM 문서 「세계관 도입부 나레이션」, 아직 PM 확인 전 초안). 에피소드가 없는 메이트 · 문구가 없는 장면이면 null. 47 대화 초기화를 해도 다시 나오지 않는다(장면 연결 기록은 남음). `firstMeet`과 기준이 다르다(`firstMeet`은 취소한 연결을 안 셈. 확정 필요: PM). 20 · 28 · 32의 `narration`(답장마다 붙는 지문)과는 별개 (2026-12-03) |
+| intro | Object | 이 장면(세계관)의 **도입 나레이션** `text`. 이 사용자가 이 메이트의 이 장면으로 **처음 연결할 때만** 있고, 그 밖에는 null. 처음 = 이 장면으로 시작한 연결(`mate_connection_episodes`)이 이번 연결뿐일 때(서버 기준이라 기기를 바꿔도 같다. 시작했다가 바로 취소한 연결도 한 번 본 것으로 셈). 다 열린 뒤 옛 장면을 나중에 처음 골라도 그 장면은 처음이라 나온다. 프론트는 첫마디(`greeting.line`) 전에 검은 화면에 문단(`\n\n`)마다 타이핑으로 보여 준다. 음성 없음. 문구는 캐릭터 설정 `characters/<code>/screen.yml`의 에피소드별 `intro`(PM 문서 「세계관 도입부 나레이션」, 아직 PM 확인 전 초안. 2026-12-05: 파일 분리 ADR 0059로 경로만 바뀜). 에피소드가 없는 메이트 · 문구가 없는 장면이면 null. 47 대화 초기화를 해도 다시 나오지 않는다(장면 연결 기록은 남음). `firstMeet`과 기준이 다르다(`firstMeet`은 취소한 연결을 안 셈. 확정 필요: PM). 20 · 28 · 32의 `narration`(답장마다 붙는 지문)과는 별개 (2026-12-03) |
 
 > 2026-12-03: `intro` 추가 (프론트 요청 '세계관 도입 나레이션', PM 기획 추가분). 17 이어하기에는 없다(이미 시작한 연결)
 
@@ -2566,7 +2566,7 @@ data: {"chunks":2,"complete":true}
 
 > 2026-11-29: 에피소드마다 `background` · `outfit` 추가 (ADR 0041). 장면 고르기 · 해금 화면에서 미리 보여 줄 수 있다. 실제로 바뀌는 건 다음 연결(16)부터
 >
-> 2026-11-29: `place` · `summary` · `sampleLine` · `unlockedAt` 추가 (프론트 요청 '세계관'). 세계관 = 이 에피소드라 37 `unlocks[]`에 `WORLD`를 따로 두지 않고 여기서 읽는다. 문구는 대화 설정(`profile.yml`)에 있고 프롬프트에는 안 들어간다. 의상 이름은 `outfit.name`
+> 2026-11-29: `place` · `summary` · `sampleLine` · `unlockedAt` 추가 (프론트 요청 '세계관'). 세계관 = 이 에피소드라 37 `unlocks[]`에 `WORLD`를 따로 두지 않고 여기서 읽는다. 문구는 캐릭터 설정 `characters/<code>/screen.yml`에 있고 프롬프트에는 안 들어간다(2026-12-05: 파일 분리 ADR 0059로 경로만 바뀜). 의상 이름은 `outfit.name`
 
 ```json
 { "current": "EP03", "selectable": true, "stage": 3,
