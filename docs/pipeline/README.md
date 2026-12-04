@@ -762,7 +762,7 @@ sequenceDiagram
 3. 다르면(파일을 고침) 다시 불러온다. 단, 실험실이 켜진 서버에서 실험실로 고친 적이 있으면(`lab_edited_at`) 덮지 않는다. 실험실 [파일 값으로 바꾸기]를 눌러야 들어간다. 실험실이 꺼진 운영은 파일로 덮는다.
 4. 붙을 메이트 행은 `characterName`으로 찾는다(DB마다 id가 다르다). 없으면 건너뛴다.
 5. 검사: 대사의 표정 · `expressionGuide` 키가 `expressions` 안에 있어야 하고, 목소리 태그 이름이 겹치거나 비면 안 된다. 틀리면 그 메이트만 건너뛰고 앱은 뜬다.
-6. 맨 위 `version`은 바꾼 내력을 적는 자리다. 비교에는 안 쓰지만 같이 올린다.
+6. 맨 위 `version`은 비교에 안 쓰지만 바꿀 때 같이 올린다. 내력은 같은 폴더 `CHANGELOG.md`에 적는다(12/4 전에는 `version` 줄 주석에 쌓았다).
 7. 서버는 설정을 메모리에 30초 들고 있다(`CharacterContents`, `content-cache-ttl`).
 
 프롬프트 파일(`PromptSeeder`): 본문이 DB에 공통 버전으로 없으면 새 버전으로 넣고 바로 켠다. 쓰는 버전은 실험에서 고정한 것 → 캐릭터 전용 ACTIVE → 공통 ACTIVE 순서다(`PromptService.resolve`).

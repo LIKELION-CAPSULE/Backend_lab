@@ -21,7 +21,7 @@
 - 마이그레이션 생성: `scripts/new-migration.sh <모듈> <설명>` (파일을 직접 만들지 않는다)
 - 로컬 실행: `scripts/run-local.sh` (Docker 로컬 DB) / `scripts/run-local.sh --shared` (공용 개발 DB, 마이그레이션은 develop 머지 때 Actions만, ADR 0017)
 - 실제 요청 흐름 확인: 서버를 백그라운드로 띄우고 `scripts/smoke-flow.sh` (끝나면 띄운 서버를 끈다)
-- 캐릭터 설정(`characters/<code>/profile.yml`)은 파일 본문이 바뀌면 앱 시작 때 DB에 다시 들어간다(해시 비교, ADR 0047). 맨 위 `version`은 바꾼 내력을 적는 자리라 같이 올린다
+- 캐릭터 설정(`characters/<code>/profile.yml`)은 파일 본문이 바뀌면 앱 시작 때 DB에 다시 들어간다(해시 비교, ADR 0047). 맨 위 `version`을 같이 올리고 내력은 같은 폴더 `CHANGELOG.md`에 적는다. 파일 주석은 칸 설명만(설계 이유는 ADR)
 - 이 파일 누구 담당?: `python3 .harness/zones.py explain <경로>`
 
 ## 구조 규칙
