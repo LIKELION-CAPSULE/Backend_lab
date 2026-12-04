@@ -5,6 +5,7 @@ import com.capsule.content.api.ContentTypes.CharacterInfo;
 import com.capsule.dialogue.dto.CharacterContent;
 import com.capsule.dialogue.dto.CharacterContent.Line;
 import com.capsule.dialogue.repository.CharacterContentRepository;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
@@ -13,6 +14,7 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.HexFormat;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -29,8 +31,11 @@ import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * classpath:characters/<code>/의 처음 값(profile.yml)을 DB 캐릭터 설정으로 불러온다 (ADR 0022 결정 15).
- * 시작할 때 profile.yml 본문의 sha256을 DB의 content_hash와 견준다: 같으면 그대로 두고, 다르거나(파일을 고침) DB에 없으면
+ * classpath:characters/<code>/ 폴더의 캐릭터 설정을 DB로 불러온다 (ADR 0022 결정 15). 폴더는 파일 다섯으로 나뉜다 (ADR 0059):
+ * profile.yml(매 턴 프롬프트에 들어가는 것 + 로어북 + 에피소드 장면) · topics.yml(에피소드 code → 소재) · screen.yml(에피소드 code →
+ * 화면 문구 · 배경 · 의상) · lines.yml(미리 쓴 대사) · quality.yml(대화 예시 + 품질 테스트 대본). profile.yml만 필수고 나머지는 있으면 합친다
+ * (옛 한 파일 모양도 그대로 읽힌다). 합친 결과가 {@link ProfileFile}.
+ * 시작할 때 폴더 파일 전체의 sha256을 DB의 content_hash와 견준다: 같으면 그대로 두고, 다르거나(파일을 고침) DB에 없으면
  * (처음 · 해시 도입 전 · 실험실 저장) 파일로 다시 불러온다. version은 정보용으로 저장 · 로그만 하고 견주지 않는다
  * (사람이 안 올려도 들어간다). 실험실에서 고친 설정(lab_edited_at)은 실험실이 켜져 있으면(capsule.llm.lab.enabled) 덮지 않는다:
  * 실험실이 "파일에 새 버전"을 띄우고, 사람이 [파일 값으로 바꾸기](reseed)를 눌러야 들어간다. 실험실이 꺼진 운영에서는 git이
@@ -48,7 +53,10 @@ public class CharacterContentSeeder implements ApplicationRunner {
             .disable(DeserializationFeature.FAIL_ON_NULL_FOR_PRIMITIVES) // 빠진 숫자 칸은 0
             .build();
 
-    /** profile.yml 모양 */
+    /** 폴더의 파일. profile.yml만 필수. 해시도 이 순서로 이어 붙여 센다 */
+    static final List<String> PARTS = List.of("profile.yml", "topics.yml", "screen.yml", "lines.yml", "quality.yml");
+
+    /** 폴더 다섯 파일을 합친 모양 (= 옛 profile.yml 한 파일 모양) */
     public record ProfileFile(
             Integer version,
             String characterName,
@@ -91,7 +99,7 @@ public class CharacterContentSeeder implements ApplicationRunner {
     public Optional<Long> seed(String code, boolean overwrite) {
         ProfileFile p = profile(code);
         int fileVersion = p.version() == null ? 0 : p.version();
-        String fileHash = sha256(bytes("characters/" + code + "/profile.yml"));
+        String fileHash = sha256(folderBytes(code));
         Optional<String> dbHash = contents.hashOf(code);
         if (!overwrite && dbHash.isPresent() && dbHash.get().equals(fileHash)) {
             log.info("캐릭터 설정 {}은 그대로 둠 (파일이 바뀌지 않음, 버전 {})", code, fileVersion);
@@ -149,12 +157,12 @@ public class CharacterContentSeeder implements ApplicationRunner {
         return ids.size() == 1 ? Optional.of(ids.getFirst()) : Optional.empty();
     }
 
-    /** profile.yml → 캐릭터 id에 붙일 설정 */
+    /** 폴더(다섯 파일 합침) → 캐릭터 id에 붙일 설정 */
     public static CharacterContent load(String code, long characterId) {
         return build(code, profile(code), characterId);
     }
 
-    /** profile.yml의 품질 테스트 칸. 없으면 빈 칸 (DB에는 넣지 않는다) */
+    /** quality.yml의 품질 테스트 대본. 없으면 빈 칸 (DB에는 넣지 않는다) */
     public static com.capsule.dialogue.dto.CharacterQuality quality(String code) {
         com.capsule.dialogue.dto.CharacterQuality q = profile(code).quality();
         return q == null ? new com.capsule.dialogue.dto.CharacterQuality(null, null, null) : q;
@@ -174,20 +182,86 @@ public class CharacterContentSeeder implements ApplicationRunner {
         }
     }
 
+    /**
+     * 폴더 다섯 파일을 한 모양으로 합친다 (ADR 0059). topics.yml · screen.yml은 에피소드 code별 맵이라 episodes의 같은 code 항목에 넣고,
+     * lines.yml은 lines 칸, quality.yml은 quality 칸(그 안의 examples는 최상위 examples)으로. 없는 파일은 건너뛴다
+     */
+    @SuppressWarnings("unchecked")
     private static ProfileFile profile(String code) {
-        return JSON.convertValue(new Yaml().load(read("characters/" + code + "/profile.yml")), ProfileFile.class);
+        Map<String, Object> root = new LinkedHashMap<>(yaml(code, "profile.yml"));
+        Map<String, Object> topics = yaml(code, "topics.yml");
+        Map<String, Object> screen = yaml(code, "screen.yml");
+        Map<String, Object> lines = yaml(code, "lines.yml");
+        Map<String, Object> quality = new LinkedHashMap<>(yaml(code, "quality.yml"));
+        List<Object> episodes = root.get("episodes") instanceof List<?> l ? (List<Object>) l : List.of();
+        List<Object> codes = new ArrayList<>();
+        for (Object o : episodes) {
+            Map<String, Object> ep = (Map<String, Object>) o;
+            Object epCode = ep.get("code");
+            codes.add(epCode);
+            if (topics.containsKey(epCode)) ep.put("topics", topics.get(epCode));
+            if (screen.get(epCode) instanceof Map<?, ?> s) {
+                // screen.yml이 profile.yml의 칸(prompt · tone …)을 소리 없이 덮지 않게
+                for (Map.Entry<?, ?> e : s.entrySet())
+                    if (ep.putIfAbsent((String) e.getKey(), e.getValue()) != null)
+                        throw new IllegalStateException("characters/" + code + "/screen.yml " + epCode + "."
+                                + e.getKey() + "은 profile.yml에도 있음");
+            }
+        }
+        // 에피소드 code 오타(EP0l 등)는 그 장면의 소재 · 화면 문구가 조용히 빠지므로 막는다
+        for (String file : List.of("topics.yml", "screen.yml")) {
+            Map<String, Object> m = file.equals("topics.yml") ? topics : screen;
+            List<String> orphan =
+                    m.keySet().stream().filter(k -> !codes.contains(k)).toList();
+            if (!orphan.isEmpty())
+                throw new IllegalStateException(
+                        "characters/" + code + "/" + file + "의 에피소드 code가 profile.yml에 없음: " + orphan);
+        }
+        if (!lines.isEmpty()) root.put("lines", lines);
+        if (!quality.isEmpty()) {
+            Object examples = quality.remove("examples");
+            if (examples != null) root.put("examples", examples);
+            root.put("quality", quality);
+        }
+        return JSON.convertValue(root, ProfileFile.class);
+    }
+
+    /** characters/<code>/<file>의 YAML 맵. profile.yml은 필수, 나머지는 없으면 빈 맵 */
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> yaml(String code, String file) {
+        byte[] b = bytesOrNull("characters/" + code + "/" + file);
+        if (b == null) {
+            if (file.equals("profile.yml"))
+                throw new IllegalStateException("리소스 없음: characters/" + code + "/profile.yml");
+            return Map.of();
+        }
+        Object doc = new Yaml().load(new String(b, StandardCharsets.UTF_8));
+        return doc == null ? Map.of() : (Map<String, Object>) doc;
+    }
+
+    /** 폴더 파일을 PARTS 순서로 이어 붙인 바이트 (해시용). 파일 하나를 고치거나 더해도 해시가 바뀐다 */
+    private static byte[] folderBytes(String code) {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        for (String file : PARTS) {
+            byte[] b = bytesOrNull("characters/" + code + "/" + file);
+            if (b == null) continue;
+            out.writeBytes((file + "\n").getBytes(StandardCharsets.UTF_8));
+            out.writeBytes(b);
+        }
+        return out.toByteArray();
     }
 
     /** classpath 텍스트 파일 (PromptSeeder도 씀) */
     public static String read(String path) {
-        return new String(bytes(path), StandardCharsets.UTF_8);
+        byte[] b = bytesOrNull(path);
+        if (b == null) throw new IllegalStateException("리소스 없음: " + path);
+        return new String(b, StandardCharsets.UTF_8);
     }
 
-    /** classpath 파일 바이트 그대로 (해시용. .gitattributes가 LF를 강제해 OS마다 같다) */
-    private static byte[] bytes(String path) {
+    /** classpath 파일 바이트 그대로, 없으면 null (.gitattributes가 LF를 강제해 OS마다 같다) */
+    private static byte[] bytesOrNull(String path) {
         try (InputStream in = CharacterContentSeeder.class.getClassLoader().getResourceAsStream(path)) {
-            if (in == null) throw new IllegalStateException("리소스 없음: " + path);
-            return in.readAllBytes();
+            return in == null ? null : in.readAllBytes();
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
@@ -221,7 +295,7 @@ public class CharacterContentSeeder implements ApplicationRunner {
                     .filter(e -> !faces.contains(e))
                     .forEach(unknown::add);
         if (!unknown.isEmpty())
-            throw new IllegalStateException("characters/" + code + "/profile.yml: expressions에 없는 표정 "
+            throw new IllegalStateException("characters/" + code + "/: expressions에 없는 표정 "
                     + unknown.stream().distinct().toList());
         if (p.voice() != null) {
             // 이름이 겹치거나 태그가 비면 '목소리:' 줄의 이름이 엉뚱한 태그로 가거나 아무것도 안 붙는다
@@ -232,7 +306,7 @@ public class CharacterContentSeeder implements ApplicationRunner {
                     all.stream().map(CharacterContent.Voice.Tag::name).toList();
             if (names.stream().distinct().count() != names.size()
                     || all.stream().anyMatch(t -> blank(t.name()) || blank(t.tag())))
-                throw new IllegalStateException("characters/" + code + "/profile.yml: voice 이름이 겹치거나 이름 · 태그가 비었음");
+                throw new IllegalStateException("characters/" + code + "/profile.yml voice: 이름이 겹치거나 이름 · 태그가 비었음");
         }
         return new CharacterContent(
                 characterId,

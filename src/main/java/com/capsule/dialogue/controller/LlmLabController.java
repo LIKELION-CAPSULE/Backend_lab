@@ -276,7 +276,7 @@ public class LlmLabController {
         return eval.rate(id, r);
     }
 
-    // --- 캐릭터 품질 테스트: profile.yml의 quality 칸을 에피소드마다 돌린다 ---
+    // --- 캐릭터 품질 테스트: characters/<code>/quality.yml 대본을 에피소드마다 돌린다 ---
 
     /** body는 실험 조건(공급자 · 모델). 결과 대화는 평가 탭에도 그대로 보인다 */
     @PostMapping("/api/characters/{id}/quality")

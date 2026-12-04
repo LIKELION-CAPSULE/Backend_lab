@@ -62,7 +62,7 @@ class CharacterContentTest {
         assertThat(c.safety()).isEqualTo(CharacterContent.MINOR);
         // 표정 = 모델 표정 파일 8개 이름 그대로 (2026-11-29)
         assertThat(c.expressions()).containsExactly("삐짐", "행복", "경멸", "하품", "화남", "웃음", "수줍음", "집중");
-        assertThat(c.expressionGuide()).containsKeys("웃음", "수줍음"); // 결정 모델 보기 설명이 DB까지 간다
+        assertThat(c.expressionGuide()).isEmpty(); // 표정 설명 칸은 프롬프트에 안 들어가 파일에서 뺐다 (ADR 0053 · 0059)
         assertThat(c.episodes()).hasSize(5);
         // 목소리 태그 (ADR 0045): DB까지 가서 이름 → 태그로 찾힌다. 말투 8 · 소리 6 (ADR 0053)
         assertThat(c.voice().delivery()).hasSize(8);

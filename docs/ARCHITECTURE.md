@@ -84,7 +84,7 @@ flowchart LR
 | `src/main/resources/db/migration/` | Flyway 마이그레이션 `V<타임스탬프>__<모듈>_<설명>.sql`. `scripts/new-migration.sh`로만 만든다 |
 | `src/main/resources/db/seed/` | 예시 데이터 (local·test·공용 개발 DB만, 운영 제외). `R__demo_content.sql`: 메이트 1 채린 · 2 서도현, 모델, 아바타. 공용 DB 맞추기도 같이 한다: 관리 API로 만든 채린이 따로 있으면 캐릭터 1을 '말포이'로 되돌리고 숨김(#263), 빈 채린 `stage_names` 채우기. 옛 '서진' 행 정리(서도현으로 · 숨김 · 지운 `seojin/` 모델 떼기)는 마이그레이션 `content_remove_old_seojin_mate`(2026-11-30). `R__demo_terms.sql`은 비어 있다(`SELECT 1`, 실제 약관은 마이그레이션) |
 | `src/main/resources/prompts/` | 공통 프롬프트 시드 (`PromptSeeder`가 DB `prompt_versions`에 넣음) |
-| `src/main/resources/characters/<code>/profile.yml` | 메이트 대화 설정 (`chaerin` · `dohyun`, `CharacterContentSeeder`가 이름으로 캐릭터 행을 찾아 DB에 넣음) |
+| `src/main/resources/characters/<code>/` | 메이트 대화 설정 (`chaerin` · `dohyun`). 파일 다섯: `profile.yml` 프롬프트 · `topics.yml` 소재 · `screen.yml` 화면 · `lines.yml` 고정 대사 · `quality.yml` 테스트 (ADR 0059). `CharacterContentSeeder`가 합쳐 읽어 이름으로 캐릭터 행을 찾아 DB에 넣음 |
 | `src/main/resources/llm-lab/` | 실험실 화면 `index.html` (흐름 테스트 `flow.html`은 12/2에 지움: 서버에서는 가짜 카카오가 없어 안 돌았다) |
 | `src/test/java/com/capsule/` | 모듈별 테스트, `ModularityTests`, `FlowE2ETest`, `SwaggerTest` |
 | `http/` | IntelliJ HTTP 요청 예시: `flow.http`(전체 흐름), `llm-lab.http`(실험실) |
@@ -221,7 +221,7 @@ flowchart LR
 | `LabService` | 서비스와 같은 파이프라인을 실험 조건(`LabConfig`: 공급자·모델·프롬프트 버전 고정)으로 부름. 실제 사용자 데이터는 안 건드림 |
 | `LabVoiceService` | 실험실 '음성' 탭 (ADR 0045): 요청마다 공급자(가짜 · OpenAI · ElevenLabs)를 새로 만들어 한 번 읽음. 모델 · 목소리 · 빠르기 · stability · similarity · style · speaker boost · 언어 코드 · 태그를 바꿔 듣고, 메이트 답 원문의 목소리 줄을 그 메이트 태그로 바꿔 봄. 서비스 TtsClient · 운영 설정은 그대로 |
 | `EvalService` | 골든 대본을 여러 번 돌리고 LLM 심사관(`EVAL_JUDGE`) + 사람 점수로 비교 |
-| `QualityService` | 캐릭터 품질 테스트: `profile.yml`의 `quality` 대본을 에피소드마다 돌리고 코드 검사 + 심사관 점수 (`POST /internal/llm-lab/api/characters/{id}/quality`) |
+| `QualityService` | 캐릭터 품질 테스트: `quality.yml` 대본을 에피소드마다 돌리고 코드 검사 + 심사관 점수 (`POST /internal/llm-lab/api/characters/{id}/quality`) |
 
 **client — LLM · 음성 호출**
 
@@ -243,7 +243,7 @@ flowchart LR
 | `LlmProperties` | `capsule.llm.*` (routes, models, prices, thinking) |
 | `TtsProperties`, `TtsConfig` | `capsule.tts.*`(yml에 없고 기본값은 코드: `provider` fake · `model` gpt-4o-mini-tts · `voice` coral · `wait-after-done` 30s). 켜려면 환경변수 `CAPSULE_TTS_PROVIDER=openai`, ElevenLabs는 `=elevenlabs` + `ELEVENLABS_API_KEY` + `CAPSULE_TTS_ELEVENLABS_VOICE`(`capsule.tts.elevenlabs.*`: 모델 eleven_v4_turbo · stability 0.5 · similarity-boost 0.75 · style 0 · speaker-boost true · language-code 비움). `provider`는 기본 공급자(모델이 빈 메이트)이고 이것만 키를 시작에서 검사. 다른 공급자는 키가 있으면 켜져 메이트 모델로 고름. 시작 로그 "음성 공급자: 기본 …, 메이트가 고를 수 있는 것 […]". 시작할 때 정해진다(운영 설정 아님) |
 | `PromptSeeder` | 시작할 때 `prompts/` 파일 본문이 DB에 없으면 새 ACTIVE 버전으로 |
-| `CharacterContentSeeder` | 시작할 때 `characters/<code>/profile.yml`의 `version`이 DB보다 높으면 다시 불러옴. 실험실에서 고친 설정(`lab_edited_at`)은 덮지 않고 실험실에 "파일에 새 버전"을 띄운다 |
+| `CharacterContentSeeder` | 시작할 때 `characters/<code>/`의 다섯 파일을 합쳐 읽고, 파일 전체 해시가 DB와 다르면 다시 불러옴(ADR 0047 · 0059). 실험실에서 고친 설정(`lab_edited_at`)은 덮지 않고 실험실에 "파일에 새 버전"을 띄운다 |
 | `LabSecurityConfig` | 실험실 보안: `X-Lab-Token`에 관리자 로그인 토큰 또는 고정 토큰. 둘 다 설정이 없을 때만 이 컴퓨터(loopback)에서. 프록시 뒤에서 둘 다 없이 켜면 시작 실패 |
 | `AdminProperties`, `LabAdmins` | 관리자 계정(`capsule.admin.users`, 환경변수 `CAPSULE_ADMIN_USERS_<아이디>`, `{bcrypt}`/`{noop}`)과 로그인 토큰 발급 · 확인. 비밀번호를 바꾸면 그 전 토큰은 무효 (ADR 0027) |
 | `DialogueSettingsConfig` | 운영 설정 `dialogue` · `llm` 묶음(테이블 `dialogue_settings`): 바꿀 수 있는 칸 목록과 범위 검사. API 키 · 주소 · `log-content` · `lab`은 열지 않음 |
@@ -278,7 +278,7 @@ flowchart LR
 
 옛 프롬프트 `chat.system` · `chat.context`(설정 없는 캐릭터의 답장), `reaction.system`(설정 없는 캐릭터의 반응), `closing.system`(LLM 완료 대사)은 2026-11-30에 지웠다 (ADR 0051). DB `prompt_versions`에 남은 그 키의 행은 읽지 않는다.
 
-`characters/<code>/profile.yml`(채린 · 서도현)의 키: `version`, `characterName`, `speaker`, `safety`, `expressions`, `expressionGuide`(표정마다 언제 쓰는지), `bible`, `episodes`(에피소드마다 `code` · `title` · `unlockStage` · `prompt` · `tone` · `lore` · `topics`(할 말 없을 때 꺼내는 소재, ADR 0042) · `background` · `outfit`(장면의 배경 · 의상 code, ADR 0041) · `place` · `summary` · `sampleLine`(50 화면 문구)), `quality`(품질 테스트 대본. `turns`의 `@IDLE` · `@AWAY` · `@RETURN`은 19 반응 턴), `rules`(늘 켜 두는 것 + 그 상황에서 하는 식: AI 질문 · 만남 · 고백 · 알려 달라는 말), `examples`(대화 예시 메이트당 한 벌 6쌍: 상대 얘기를 받는 법만, 장면 소품 없음. 고정 블록 `# 말하는 예`, DB `character_profiles.samples`, ADR 0055), `lore`(설정 카드만), `lines`(단계마다 첫마디 · 마무리 3줄, 말 걸기 · 자리 비움 · 복귀 · 대체 대사). 장면마다 · 턴마다 섞는 예시와 말버릇(`habits`) 칸은 없다(ADR 0042 · 0047). 칸 설명은 `characters/chaerin/profile.yml` 머리 주석.
+`characters/<code>/`(채린 · 서도현)는 파일 다섯(ADR 0059). `profile.yml`: `version`, `characterName`, `speaker`, `safety`, `expressions`, `voice`, `bible`, `rules`(늘 켜 두는 것 + 그 상황에서 하는 식: AI 질문 · 만남 · 고백 · 알려 달라는 말), `lore`(설정 카드만), `episodes`(에피소드마다 `code` · `title` · `unlockStage` · `prompt` · `tone` · `lore`). `topics.yml`: 에피소드 code → 할 말 없을 때 꺼내는 소재(ADR 0042). `screen.yml`: 에피소드 code → `background` · `outfit`(배경 · 의상 code, ADR 0041) · `place` · `summary` · `sampleLine`(50 화면 문구) · `intro`(16 도입 글). `lines.yml`: 단계마다 첫마디 · 마무리 2~3줄, 말 걸기 · 자리 비움 · 복귀 · 대체 대사. `quality.yml`: `examples`(대화 예시 6쌍, v10부터 베낌 측정에만) + 품질 테스트 대본(`turns`의 `@IDLE` · `@AWAY` · `@RETURN`은 19 반응 턴). 시더가 합친 모양은 `CharacterContentSeeder.ProfileFile`. `expressionGuide` · `habits` 칸은 없다(ADR 0053 · 0047). 칸 설명은 각 파일 머리 주석.
 문구를 git에서 고치면 앱 시작 때 파일 본문 해시(`content_hash`)가 달라 다시 들어간다(`version`은 번호만 올리고 내력은 같은 폴더 `CHANGELOG.md`, ADR 0047). 실험실 저장은 해시를 비우고 `lab_edited_at`을 찍는다: 실험실이 켜진 서버에서만 파일로 안 덮는다. 말투는 에피소드의 `tone`뿐이다(친밀도 단계별 `stageTones`는 지움, ADR 0054). `scores` 칸은 두 메이트 파일 모두 없고 점수를 매기는 코드도 없다(ADR 0051).
 
 ---
@@ -582,18 +582,18 @@ sequenceDiagram
 
 | 바꾸고 싶은 것 | 파일 |
 |---|---|
-| 메이트 페르소나 · 에피소드(장면 · 말투 · 로어북 · 소재) | `characters/<code>/profile.yml` (`bible`, `episodes`, `rules`) → `version` 올리기. 지금은 `chaerin` · `dohyun`. 로컬에서 바로 보려면 실험실 캐릭터 설정. 실험실에서 고친 적이 있는 DB에는 실험실 [파일 값으로 바꾸기]를 눌러야 들어감 |
-| 대화 예시(메이트당 6쌍, 상대 얘기를 받는 법) | `profile.yml`의 `examples` (DB `character_profiles.samples`, ADR 0055). v10부터 프롬프트에 넣지 않는다(ADR 0057), 칸은 콘텐츠 PR로 정리 |
-| 상황별 미리 쓴 대사(첫마디, 자리 비움, 말 걸기, 대체, 완료) | `profile.yml`의 `lines` |
+| 메이트 페르소나 · 에피소드(장면 · 말투 · 로어북) · 소재 | `characters/<code>/profile.yml` (`bible`, `episodes`, `rules`) · `topics.yml` → `profile.yml`의 `version` 올리기. 지금은 `chaerin` · `dohyun`. 로컬에서 바로 보려면 실험실 캐릭터 설정. 실험실에서 고친 적이 있는 DB에는 실험실 [파일 값으로 바꾸기]를 눌러야 들어감 |
+| 대화 예시(메이트당 6쌍, 상대 얘기를 받는 법) | `quality.yml`의 `examples` (DB `character_profiles.samples`, ADR 0055). v10부터 프롬프트에 넣지 않고 품질 테스트의 베낌 측정에만 쓴다(ADR 0057) |
+| 상황별 미리 쓴 대사(첫마디, 자리 비움, 말 걸기, 대체, 완료) | `lines.yml` |
 | 로어북 카드 | `profile.yml`의 `lore`(공통) · `episodes[].lore`(그 장면만). 한 턴 최대 `MateScene.LORE`장 |
-| 표정 이름 · 표정 고르는 기준 | `profile.yml`의 `expressions`(답 형식 · 스키마 enum에 이름만 들어감, `MateScene.format` · `schema`), `expressionGuide`(언제 쓰는지, 프롬프트에는 안 들어가는 실험실 메모, ADR 0053. 목록 밖 이름이 대사 · 설명에 있으면 불러오지 않음) |
+| 표정 이름 | `profile.yml`의 `expressions`(답 형식 · 스키마 enum에 이름만 들어감, `MateScene.format` · `schema`. `lines.yml` 대사에 목록 밖 이름이 있으면 불러오지 않음). 표정마다 "언제 쓰는지" 칸(`expressionGuide`)은 ADR 0053 뒤 안 읽어 파일에서 뺐다(ADR 0059) |
 | 표정 → Live2D 모션 매핑 | `live2d_reaction_maps` (content, 예시 데이터는 `db/seed/R__demo_content.sql`) |
 | 메이트 화면 칸 · 모델 · 이미지 · 목소리 | 관리용 API `/internal/content/**` (ADR 0033 · 0036). 세계관 · 내 역할 · 연령 등급 · 단계 이름은 등록 API에 없어 DB에 직접 |
 | 메이트 배경 · 의상 목록 | 관리용 API `PUT /internal/content/mates/{mateId}/backgrounds` · `/outfits` (`character_backgrounds` · `character_outfits`) |
-| 장면마다 배경 · 의상 | `profile.yml`의 `episodes[].background` · `outfit` (ADR 0041). 연결 내내 고정, 대화 중에 바꾸지 않음 |
-| 메이트 하나 (정체성 · 에피소드 · 로어북 · 소재 · 미리 쓴 대사) | `characters/<code>/profile.yml` (바꾸면 해시로 다시 들어간다. 맨 위 `version`은 번호만, 내력은 같은 폴더 `CHANGELOG.md`. 캐릭터 행은 `characterName`으로 찾는다) |
+| 장면마다 배경 · 의상 · 화면 문구 · 도입 글 | `screen.yml`의 에피소드 code별 `background` · `outfit` (ADR 0041) · `place` · `summary` · `sampleLine` · `intro`. 연결 내내 고정, 대화 중에 바꾸지 않음 |
+| 메이트 하나 (정체성 · 에피소드 · 로어북 · 소재 · 화면 문구 · 미리 쓴 대사 · 테스트) | `characters/<code>/` 폴더의 `profile.yml` · `topics.yml` · `screen.yml` · `lines.yml` · `quality.yml` (ADR 0059. 어느 파일이 바뀌어도 해시로 다시 들어간다. `profile.yml` 맨 위 `version`은 번호만, 내력은 `CHANGELOG.md`. 캐릭터 행은 `characterName`으로 찾는다) |
 | 답장 · 반응 틀 | `prompts/mate.system.md` (둘 다, ADR 0047) |
-| 연결 카드 프롬프트 | `prompts/summary.system.md` (마무리 한마디는 LLM이 아니라 `profile.yml`의 `lines` CLOSING) |
+| 연결 카드 프롬프트 | `prompts/summary.system.md` (마무리 한마디는 LLM이 아니라 `lines.yml`의 CLOSING) |
 | 공통 고정 대사·대체 대사 | `prompts/fixed.lines.yml` |
 | 상황 카드에 넣는 내용 | `MateScene.card`, 반응은 `ReactionWriter.card` |
 | 기억할 가치 기준·한 줄 쓰기 지시 | `MemoryKeeper.keepQuestion`, `MemoryKeeper.WRITE_SYSTEM` |

@@ -125,7 +125,7 @@ public class QualityService {
             else e.update(q.name(), characterId, turns, context, rubric(c, q));
             ids.add(cases.save(e).getId());
         }
-        if (ids.isEmpty()) throw new IllegalStateException("characters/" + c.code() + "/profile.yml에 quality 칸이 없음");
+        if (ids.isEmpty()) throw new IllegalStateException("characters/" + c.code() + "/quality.yml이 없거나 대본이 없음");
         return eval.start(new EvalRunRequest(
                 CharacterQuality.PREFIX + c.code() + " v" + c.version() + " · 파이프라인 " + PipelineVersion.CURRENT,
                 ids,

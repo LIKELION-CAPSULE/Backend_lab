@@ -66,7 +66,7 @@ flowchart TD
 | 에피소드(장면) | 메이트가 지금 어디서 무엇을 하는지. 메이트마다 5개, 친밀도 단계로 열린다. 연결 시작 때 하나로 정해 끝날 때까지 그대로. 배경 · 의상도 장면을 따른다 | `profile.yml`의 `episodes`, `EpisodeService.open` |
 | 친밀도 단계 | 1~5. 함께한 시간으로 오른다. 열리는 장면과 미리 쓴 대사 묶음을 정한다 | `RelationQuery.stage` |
 | 고정 블록 | 매 턴 똑같이 들어가는 시스템 프롬프트. 정체성 · 장면 · 장면 말투 · 규칙 · 답 형식. 같은 글이라 캐시된다 | `mate.system.md` + `MateScene.systemVars` |
-| 대화 예시 | v6의 메이트당 6쌍(`# 말하는 예`). v10은 쓰지 않는다: 모델이 틀과 소품을 베꼈다. `profile.yml`의 `examples`는 남아 있지만 읽지 않는다(콘텐츠 PR로 정리 예정) | ADR 0055 → 0056 |
+| 대화 예시 | v6의 메이트당 6쌍(`# 말하는 예`). v10은 쓰지 않는다: 모델이 틀과 소품을 베꼈다. `examples`는 `quality.yml`로 옮겨 품질 테스트의 베낌 측정에만 쓴다(ADR 0059) | ADR 0055 → 0056 |
 | 상황 카드 | 이번 턴에만 들어가는 사실 묶음. 사용자 말 바로 앞에 `<상황> … </상황>`으로 붙는다. 끝에 정책의 사실 줄 | `MateScene.card` |
 | 대화 상태 | 연결마다 한 행. 화제 상태 · 메이트의 마지막 질문과 그 상태(답 기다림 · 답 받음 · 넘겨짐) · 그만 꺼낼 낱말 · 최근 행동 · 쓴 소재 · 상대 기분 · 상대가 꺼내 둔 얘기 · 턴 수. 모델에는 가지 않는다. 연결이 끝나면 지운다 | `dialogue_states`, `PolicyState`, `PolicyService` |
 | 행동(move) | 이번 답에서 메이트가 할 것: follow(받아 넓힘) · ask · answer · tease · laugh_along · empathize · switch(화제 전환) · initiate(먼저 뭔가 함). 코드 또는 결정 모델이 정하고, 모델에는 안 간다. 어떤 사실 줄을 넣을지 · 후보 검사에만 쓴다 | `DialoguePolicy.MOVES` |
@@ -548,7 +548,7 @@ sequenceDiagram
 | 말 · 지문 내용 | LLM | 답장 · 반응 |
 | 표정 · 말투 · 소리 중 무엇을 | LLM (목록 안에서) | 답장 · 반응 |
 | 대체 대사로 갈지 (7초 · 실패) | 코드 | `DialogueService` |
-| 첫마디 · 마무리 한마디 · 대체 대사 문구 | 사람이 쓴 대사, 코드가 순서대로 돌림 | `profile.yml`의 `lines` |
+| 첫마디 · 마무리 한마디 · 대체 대사 문구 | 사람이 쓴 대사, 코드가 순서대로 돌림 | `characters/<code>/lines.yml` |
 | 무엇을 기억할지 (무시 · 추가 · 고치기 · 지우기) | 결정 모델 | `MemoryKeeper` + `Decider` |
 | 기억 한 줄 · 지난 만남 카드 글 | LLM (Haiku) | `MemoryKeeper.write` · `ClosingWriter.recap` |
 | 음성 자르기 · 읽기용 정리 | 코드 | `TtsSegmenter` · `SpeechText` |
@@ -755,11 +755,11 @@ sequenceDiagram
 
 ### 7-2. 캐릭터 설정이 DB에 들어가는 법 (`CharacterContentSeeder`)
 
-1. 앱 시작 때 `characters/*/profile.yml`을 전부 읽는다.
-2. 파일 바이트의 sha256을 DB `character_profiles.content_hash`와 견준다. 같으면 그대로 둔다.
+1. 앱 시작 때 `characters/*/profile.yml`이 있는 폴더마다 다섯 파일(`profile.yml` · `topics.yml` · `screen.yml` · `lines.yml` · `quality.yml`, ADR 0059)을 합쳐 읽는다. topics · screen은 에피소드 code로 맞춰 넣고, quality.yml의 `examples`는 최상위로. 없는 파일은 건너뛴다.
+2. 다섯 파일 바이트를 이어 붙인 sha256을 DB `character_profiles.content_hash`와 견준다. 같으면 그대로 둔다.
 3. 다르면(파일을 고침) 다시 불러온다. 단, 실험실이 켜진 서버에서 실험실로 고친 적이 있으면(`lab_edited_at`) 덮지 않는다. 실험실 [파일 값으로 바꾸기]를 눌러야 들어간다. 실험실이 꺼진 운영은 파일로 덮는다.
 4. 붙을 메이트 행은 `characterName`으로 찾는다(DB마다 id가 다르다). 없으면 건너뛴다.
-5. 검사: 대사의 표정 · `expressionGuide` 키가 `expressions` 안에 있어야 하고, 목소리 태그 이름이 겹치거나 비면 안 된다. 틀리면 그 메이트만 건너뛰고 앱은 뜬다.
+5. 검사: 대사의 표정이 `expressions` 안에 있어야 하고, 목소리 태그 이름이 겹치거나 비면 안 된다. topics.yml · screen.yml의 에피소드 code는 profile.yml에 있는 것이어야 하고, screen.yml이 profile.yml의 칸(prompt · tone 등)을 덮으면 안 된다. 틀리면 그 메이트만 건너뛰고 앱은 뜬다.
 6. 맨 위 `version`은 비교에 안 쓰지만 바꿀 때 같이 올린다. 내력은 같은 폴더 `CHANGELOG.md`에 적는다(12/4 전에는 `version` 줄 주석에 쌓았다).
 7. 서버는 설정을 메모리에 30초 들고 있다(`CharacterContents`, `content-cache-ttl`).
 
@@ -782,7 +782,7 @@ sequenceDiagram
 - 필요한 것: `.env.local`의 `ANTHROPIC_API_KEY`, 로컬 Docker postgres. 기본 공급자는 운영처럼 anthropic.
 - 비용 · 시간: 메이트당 약 $0.9, 두 메이트 약 10분(스크립트 주석).
 
-### 대본 (`profile.yml`의 `quality`)
+### 대본 (`characters/<code>/quality.yml`)
 
 | 묶음 | 내용 |
 |---|---|
@@ -890,4 +890,4 @@ sequenceDiagram
 - 히스토리 캐시 효과 실측 (`llm_usages` CHAT `cache_read_tokens`). 지문 칸 유무로 갈리는 캐시 두 갈래도.
 - v10 기준 답장 한 턴의 시간 · 비용 실측 (지금 있는 값은 2026-11-28 · 11-05 것과 ADR 0057의 실험실 값).
 - v10 고정 블록 길이 · `scripts/quality.sh` 점수 재측정 (8절 표의 "안 잼").
-- `profile.yml`의 `examples` 정리 (v10이 읽지 않음, 콘텐츠 PR). 같은 PR의 콘텐츠(소재 · 로어북 · 고정 대사): Claude 초안, PM 확인 (ADR 0055).
+- `examples`는 `quality.yml`로 옮겼다(ADR 0059, 베낌 측정에만). 콘텐츠(소재 · 로어북 · 고정 대사)는 Claude 초안, PM 확인 (ADR 0055).

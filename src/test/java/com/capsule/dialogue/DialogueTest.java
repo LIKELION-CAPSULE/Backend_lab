@@ -325,7 +325,7 @@ class DialogueTest {
                 .when(llm)
                 .complete(any(), any(), any(), any(), any(), any());
 
-        // 채린 1단계 RETURN 미리 쓴 대사 (profile.yml lines)
+        // 채린 1단계 RETURN 미리 쓴 대사 (lines.yml)
         react(13, "{\"requestId\":\"" + UUID.randomUUID() + "\"}")
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.characters[0].content").value(in(List.of("왔네.", "왔어? 뭐, 안 기다렸어."))))
@@ -1061,7 +1061,7 @@ class DialogueTest {
         when(relationCommands.applyChatScore(userId, CHARACTER_ID, sessionId, requestId, ChatScore.none()))
                 .thenReturn(change(0, 80));
 
-        // 채린 REPLY_FALLBACK 미리 쓴 대사 (profile.yml lines)
+        // 채린 REPLY_FALLBACK 미리 쓴 대사 (lines.yml)
         send(requestId, "이거 어려워")
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.content").value("응? 잠깐 딴생각했어. 다시 말해 봐."))
