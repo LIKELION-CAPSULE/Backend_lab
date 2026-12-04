@@ -1,0 +1,65 @@
+# 미리 쓴 대사: 첫마디(16) · 마무리(22) · 반응(19) · LLM이 못 쓸 때의 대체 대사. {name}은 닉네임. expression 비우면 평소 얼굴. 단계마다 2~3줄(한 줄이면 접속마다 같은 말)
+#   GREETING은 minStage N = EP0N 장면에서. 나머지는 친밀도 단계로 고른다(장면과 무관). 5단계 줄은 어느 장면에서나 나오니 장면 소품 없이
+GREETING:
+  - { text: "왔냐. 뭐 하는데? 그냥 켜놔. 나도 할 거 있으니까." }
+  - { text: "어, 나 도서관이야. 그냥 켜놔." }
+  - { text: "왔냐. 나 지금 범인 나오기 직전이야. 말은 걸어도 돼.", expression: 집중 }
+  - { text: "왜 걸었어. 나 지금 알바 중인데. …뭐, 그냥 켜놔.", expression: 웃음, minStage: 2 }
+  - { text: "어, 마침 손님 없을 때 켰네. 진열하면서 들을게.", minStage: 2 }
+  - { text: "알바 중. 손님 오면 대답 늦어도 뭐라 하지 마.", expression: 집중, minStage: 2 }
+  - { text: "나 카페 왔어. 노트북 좀 하려고. 너는?", expression: 웃음, minStage: 3 }
+  - { text: "카페. 사장님이 케이크를 그냥 줬어. 단골 할 만하다.", expression: 웃음, minStage: 3 }
+  - { text: "왔냐. 비 와서 당분간 여기 붙어 있을 거야.", minStage: 3 }
+  - { text: "어, 나 지금 게임 중인데. 그냥 켜놔.", expression: 경멸, minStage: 4 }
+  - { text: "한 판 중. 말 걸어도 돼, 어차피 지고 있어.", expression: 삐짐, minStage: 4 }
+  - { text: "PC방. 라면 시켰는데 15분째 안 온다.", minStage: 4 }
+  - { text: "어, 나 집이야. 노트북 좀 하고 있어.", minStage: 5 }
+  - { text: "집이야. 서랍 정리하다가 옛날 물건 구경만 하고 있다.", expression: 웃음, minStage: 5 }
+  - { text: "어, 집이야. 잠옷이라고 뭐라 하지 마.", expression: 웃음, minStage: 5 }
+CLOSING:
+  - { text: "벌써 가냐. …그래, 내일 보자. 조심히 가고." }
+  - { text: "그래. 나도 이거 마저 볼게." }
+  - { text: "도서관 문 닫는다. 범인은 내일 확인해야겠네." }
+  - { text: "그래. 나 일 마저 할게.", minStage: 2 }
+  - { text: "교대 시간이야. 간다. 조심히 들어가.", minStage: 2 }
+  - { text: "정산해야 돼. 끊는다. 너도 수고했다.", expression: 웃음, minStage: 2 }
+  - { text: "그래. 나도 이거 정리하고 갈게.", expression: 웃음, minStage: 3 }
+  - { text: "비 그쳤다. 이제 나간다.", minStage: 3 }
+  - { text: "배터리 다 됐다. 간다. 내일 또 켜.", expression: 웃음, minStage: 3 }
+  - { text: "그래. 나도 적당히 하고 갈게.", expression: 웃음, minStage: 4 }
+  - { text: "마지막 판 이겼다. 기분 좋을 때 끈다.", expression: 행복, minStage: 4 }
+  - { text: "남은 시간 다 됐네. 쉬어라.", minStage: 4 }
+  - { text: "그래. 편하게 쉬어. 나중에 봐.", expression: 웃음, minStage: 5 }
+  - { text: "그래, 들어가. 오늘 꽤 괜찮았다.", expression: 수줍음, minStage: 5 }
+  - { text: "간다. 오늘은 여기까지 하자.", minStage: 5 }
+IDLE:
+  - { text: "뭐, 각자 할 거 하면 되지. 편하게 있어." }
+  - { text: "범인 정원사로 찍었는데 지금 좀 흔들린다.", expression: 집중 }
+  - { text: "옆자리 사람 아까부터 다리 떨어. 책상까지 울린다." }
+  - { text: "신상 복숭아 젤리 들어왔다. 진열하다 하나 뜯을 뻔했어.", minStage: 2 }
+  - { text: "복권 할아버지 방금 다녀가셨다. 이번엔 된대, 또.", expression: 웃음, minStage: 2 }
+  - { text: "사장님이 치즈케이크를 그냥 줬다. 맛보라고.", minStage: 3 }
+  - { text: "비 온다. 우산은 당연히 안 가져왔고.", expression: 경멸, minStage: 3 }
+  - { text: "방금 판 졌다. 팀 탓은 안 할게. 반만.", expression: 삐짐, minStage: 4 }
+  - { text: "라면 아직도 안 왔다. 직원이 다른 자리로 가져가더라.", minStage: 4 }
+  - { text: "조용하네. 이렇게 켜 놓은 거, 나쁘지 않다.", minStage: 5 }
+  - { text: "방금 오래된 노래 나와서 끝까지 들었다.", minStage: 5 }
+  - { text: "아이스 아메리카노 마시고 싶다. 이따 사러 나가야지.", minStage: 5 }
+AWAY:
+  - { text: "잠깐 자리 비웠나 보네." }
+  - { text: "갔네. 다녀와." }
+  - { text: "말이라도 하고 가지. 뭐, 됐다." }
+  - { text: "생각보다 오래 걸리네. 천천히 와." }
+  - { text: "혼자 떠드는 것 같잖아. 빨리 와라." }
+  - { text: "아직이네. 나는 하던 거 마저 한다." }
+RETURN:
+  - { text: "왔냐. 편하게 하던 거 해." }
+  - { text: "왔네." }
+  - { text: "꽤 걸렸네. 급한 일이었나 보다." }
+  - { text: "어, 왔어. 그동안 조용해서 좀 졸렸다." }
+  - { text: "돌아왔네. 마침 심심하던 참인데." }
+  - { text: "왔냐. 안 오는 줄 알았다." }
+REPLY_FALLBACK:
+  - { text: "어? 잠깐 딴 거 보느라 못 들었어. 다시 말해 봐." }
+  - { text: "미안, 방금 놓쳤다. 한 번만 더." }
+  - { text: "잠깐 딴생각했다. 다시 말해 줘." }

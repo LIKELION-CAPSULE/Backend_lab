@@ -49,7 +49,7 @@ public class CharacterContentRepository {
                 .optional();
     }
 
-    /** 이 콘텐츠 폴더(code)에서 불러온 profile.yml 본문의 sha256. 안 들어갔거나 해시 도입 전 · 실험실 저장이면 빈 값 */
+    /** 이 콘텐츠 폴더(code)에서 불러온 파일 전체(다섯 파일 이어 붙임, ADR 0059)의 sha256. 안 들어갔거나 해시 도입 전 · 실험실 저장이면 빈 값 */
     public Optional<String> hashOf(String code) {
         return jdbc.sql("SELECT content_hash FROM character_profiles WHERE code = ? AND content_hash IS NOT NULL")
                 .param(code)
@@ -140,7 +140,7 @@ public class CharacterContentRepository {
      * 이 캐릭터의 설정을 통째로 바꾼다 (실험실 저장 · 시드). 버전도 c.version()으로
      *
      * @param labEditedAt 실험실 저장이면 그때, 파일에서 불러오면 null
-     * @param contentHash 파일에서 불러오면 그 profile.yml 본문의 sha256, 실험실 저장이면 null (파일과 다르므로)
+     * @param contentHash 파일에서 불러오면 그 폴더 파일 전체의 sha256, 실험실 저장이면 null (파일과 다르므로)
      */
     @Transactional
     public void replace(CharacterContent c, Instant labEditedAt, String contentHash) {

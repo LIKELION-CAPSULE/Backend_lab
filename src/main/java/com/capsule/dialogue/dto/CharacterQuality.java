@@ -6,7 +6,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * profile.yml의 품질 테스트 칸(quality). DB에 넣지 않고 실험실 품질 실행이 파일에서 읽는다.
+ * characters/<code>/quality.yml의 품질 테스트 대본 (ADR 0059). DB에 넣지 않고 실험실 품질 실행이 파일에서 읽는다.
  * 에피소드가 여럿이어도 빠짐없이 보려고: every는 에피소드마다, once는 첫 에피소드에서 한 번, episodes는 그 장면만의 확인.
  *
  * @param every 에피소드마다 돌리는 대본 (말투 · 틀이 장면이 바뀌어도 같은지)
@@ -48,7 +48,7 @@ public record CharacterQuality(List<Script> every, List<Script> once, Map<String
             Scene s = episodes.get(e.code());
             if (s == null || s.turns() == null || s.turns().isEmpty())
                 throw new IllegalStateException(
-                        "characters/" + code + "/profile.yml quality.episodes에 " + e.code() + " 장면 확인이 없음");
+                        "characters/" + code + "/quality.yml episodes에 " + e.code() + " 장면 확인이 없음");
             // 그 에피소드가 열리는 친밀도 단계로 돈다: 서비스에서 그 장면을 만나는 단계 그대로 (ADR 0039)
             out.add(new Case(
                     name(code, e.code(), SCENE),

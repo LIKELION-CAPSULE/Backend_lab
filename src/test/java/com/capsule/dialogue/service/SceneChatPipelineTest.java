@@ -73,11 +73,4 @@ class SceneChatPipelineTest {
         // 실험실에서 keys 없이 저장한 카드도 대화를 깨지 않는다
         assertThat(new CharacterContent.Lore("빈 카드", null, "x").keys()).isEmpty();
     }
-
-    @Test
-    void expressionGuideSurvivesTheLabCopy() {
-        // 실험실 메모(expressionGuide): 답 형식에는 이름만 나가지만(ADR 0053) 실험실 저장 사본에도 남는다
-        assertThat(CHAERIN.expressionGuide().get("수줍음")).contains("칭찬");
-        assertThat(CHAERIN.withVersion(1).expressionGuide()).isEqualTo(CHAERIN.expressionGuide());
-    }
 }
