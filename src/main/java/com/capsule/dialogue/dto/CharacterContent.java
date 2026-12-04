@@ -109,7 +109,7 @@ public record CharacterContent(
      *
      * @param prompt 답장 고정 블록의 '지금 장면'에 그대로 들어가는 글
      * @param unlockStage 이 친밀도 단계부터 열린다 (없으면 1, ADR 0039)
-     * @param tone 이 장면에서 상대를 대하는 법 (거리감 · 호칭). 없으면 '보통' (친밀도 단계별 stageTones는 지움, ADR 0054)
+     * @param tone 이 장면에서 상대를 대하는 법 (거리감 · 호칭). 없으면 고정 블록에 그 칸이 빠진다 (친밀도 단계별 stageTones는 지움, ADR 0054)
      * @param lore 이 장면에서만 걸리는 로어북 카드
      * @param topics 할 말이 없을 때 메이트가 꺼내는 소재 한 줄씩 (말 걸기 · 대화가 끊길 때 하나를 랜덤으로, ADR 0042)
      * @param background 이 장면의 화면 배경 (content 배경 code). 있으면 이 배경으로 시작하고 답장으로 바꾸지 않는다 (ADR 0041)
@@ -271,7 +271,7 @@ public record CharacterContent(
                 + "(?:이랑|에서|으로|한테|인데|이야|이지|이네|이요|까지|부터|처럼|보다|이|가|은|는|을|를|도|에|로|랑|하고|야|만)?(?!\\p{L})");
     }
 
-    /** 상대를 대하는 법: 지금 장면의 tone (ADR 0040). 없으면 null (부르는 쪽이 '보통'으로) */
+    /** 상대를 대하는 법: 지금 장면의 tone (ADR 0040). 없으면 null (고정 블록에 그 칸이 빠진다) */
     public String tone() {
         return episode() != null
                         && episode().tone() != null

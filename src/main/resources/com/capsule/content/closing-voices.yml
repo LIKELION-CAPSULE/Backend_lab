@@ -15,6 +15,6 @@
 # 예 (녹음을 올린 뒤 주석을 풀고 경로를 맞춘다)
 # 채린:
 #   - { text: "내일도 늦으면 딸기우유 쏘는 거다. …조심히 가.", audio: voice/closing/chaerin/01.mp3 }
-#   - { text: "해 다 졌다. 간다. …내일 또 늦으면 안 기다려. 진짜로.", audio: voice/closing/chaerin/02.mp3 }
+#   - { text: "열쇠 갖다주러 간다. …내일 또 늦으면 안 기다려. 진짜로.", audio: voice/closing/chaerin/02.mp3 }
 # 서도현:
 #   - { text: "벌써 가냐. …그래, 내일 보자. 조심히 가고.", audio: voice/closing/dohyun/01.mp3 }
