@@ -59,39 +59,44 @@ class MemoryKeeperTest {
     }
 
     @Test
-    void reflectionSavesOneProfileLineFromTheNewMemories() {
-        // 운영에서 회고가 매번 NullPointerException으로 실패했다 (12/1 로그 2번, 성공 0번)
+    void memoriesWithoutADateSayWhenTheyWereLearned() {
+        // 날짜 없이 들어간 기억을 모델이 방금 일처럼 썼다 (12/4): EVENT · THREAD는 알게 된 때를 사람 말로, PROFILE · 날짜 있는 글은 그대로
+        assertThat(MemoryKeeper.ago(NOW.minus(Duration.ofHours(1)), NOW)).isEqualTo("아까");
+        assertThat(MemoryKeeper.ago(NOW.minus(Duration.ofHours(5)), NOW)).isEqualTo("오늘"); // 한국 시간 같은 날 (07시 → 12시)
+        assertThat(MemoryKeeper.ago(NOW.minus(Duration.ofDays(1)), NOW)).isEqualTo("어제");
+        assertThat(MemoryKeeper.ago(NOW.minus(Duration.ofDays(4)), NOW)).isEqualTo("며칠 전");
+        assertThat(MemoryKeeper.ago(NOW.minus(Duration.ofDays(9)), NOW)).isEqualTo("지난주");
+        assertThat(MemoryKeeper.ago(NOW.minus(Duration.ofDays(20)), NOW)).isEqualTo("몇 주 전");
+        assertThat(MemoryKeeper.ago(NOW.minus(Duration.ofDays(60)), NOW)).isEqualTo("한참 전");
+
         CharacterMemoryRepository repo = mock(CharacterMemoryRepository.class);
         when(repo.findByUserIdAndCharacterIdOrderById(1, 2))
                 .thenReturn(List.of(
-                        memory(CharacterMemory.EVENT, "사용자는 떡볶이 먹음", NOW),
-                        memory(CharacterMemory.THREAD, "사용자는 다음 주 면접", NOW)));
-        com.capsule.dialogue.client.LlmGateway llm = mock(com.capsule.dialogue.client.LlmGateway.class);
-        when(llm.complete(
-                        org.mockito.ArgumentMatchers.any(),
-                        org.mockito.ArgumentMatchers.anyList(),
-                        org.mockito.ArgumentMatchers.anyList(),
-                        org.mockito.ArgumentMatchers.any(),
-                        org.mockito.ArgumentMatchers.isNull()))
-                .thenReturn(new com.capsule.dialogue.client.Llm.Result(
-                        "{\"content\":\"사용자는 면접을 앞두고도 잘 먹는 사람\"}",
-                        com.capsule.dialogue.client.Llm.Usage.ZERO,
-                        null,
-                        0,
-                        "end_turn"));
+                        memory(CharacterMemory.EVENT, "사용자는 카페 면접 봄", NOW.minus(Duration.ofDays(9))),
+                        memory(CharacterMemory.THREAD, "사용자는 면접 결과 기다림", NOW.minus(Duration.ofDays(2))),
+                        memory(CharacterMemory.EVENT, "사용자는 11/28 시험 봄", NOW.minus(Duration.ofDays(9))),
+                        memory(CharacterMemory.PROFILE, "사용자는 디자이너", NOW.minus(Duration.ofDays(30))),
+                        // 옛 회고 행은 카드에 넣지 않는다 (회고를 뺐다)
+                        memory(CharacterMemory.PROFILE, "사용자는 장난스럽게 호감을 드러낸다", NOW)
+                                .tagged(CharacterMemory.PROFILE, MemoryKeeper.REFLECTION, 3)));
         MemoryKeeper keeper = new MemoryKeeper(
-                null, llm, repo, null, RuntimeSettings.fixed(YmlDefaults.DIALOGUE), Clock.fixed(NOW, ZoneOffset.UTC));
+                null, null, repo, null, RuntimeSettings.fixed(YmlDefaults.DIALOGUE), Clock.fixed(NOW, ZoneOffset.UTC));
 
-        keeper.reflect(
-                new com.capsule.content.api.ContentTypes.CharacterInfo(2, "채린", null, List.of(), "", true, null),
-                1,
-                "민수",
-                NOW.minus(Duration.ofHours(1)),
-                com.capsule.dialogue.dto.LlmContext.app(1, 3, null));
+        assertThat(keeper.notes(1, 2))
+                .extracting(Note::content, Note::when)
+                .containsExactly(
+                        org.assertj.core.groups.Tuple.tuple("사용자는 카페 면접 봄", "지난주"),
+                        org.assertj.core.groups.Tuple.tuple("사용자는 면접 결과 기다림", "며칠 전"),
+                        org.assertj.core.groups.Tuple.tuple("사용자는 11/28(2일 전) 시험 봄", null),
+                        org.assertj.core.groups.Tuple.tuple("사용자는 디자이너", null));
+    }
 
-        org.mockito.Mockito.verify(repo)
-                .save(org.mockito.ArgumentMatchers.argThat(m -> m.getContent().equals("사용자는 면접을 앞두고도 잘 먹는 사람")
-                        && m.getKind().equals(CharacterMemory.PROFILE)));
+    @Test
+    void multiLineMemoryIsRejected() {
+        // 모델의 생각이 기억 글로 저장된 적이 있다 ("… 정도다.\n\n사용")
+        org.assertj.core.api.Assertions.assertThatThrownBy(
+                        () -> MemoryKeeper.written("{\"kind\":\"PROFILE\",\"content\":\"기억할 사실은 제품 강도 정도다.\\n\\n사용\"}"))
+                .isInstanceOf(IllegalStateException.class);
     }
 
     @Test
@@ -109,6 +114,8 @@ class MemoryKeeperTest {
         // 고치기 · 지우기는 확신이 문턱(signal-min-confidence) 이상일 때만: 보기 40개 중 낮은 확신으로 엉뚱한 기억을 지웠다
         CharacterMemoryRepository repo = mock(CharacterMemoryRepository.class);
         CharacterMemory known = memory(CharacterMemory.PROFILE, "사용자는 디자이너", NOW);
+        // 저장된 행처럼 id를 준다 (없으면 결정 모델을 부르기 전에 NPE로 끝나 아래 검사가 늘 통과했다)
+        org.springframework.test.util.ReflectionTestUtils.setField(known, "id", 7L);
         when(repo.findByUserIdAndCharacterIdOrderById(1, 2)).thenReturn(List.of(known));
         com.capsule.dialogue.client.Decider decider = mock(com.capsule.dialogue.client.Decider.class);
         when(decider.decide(
@@ -117,9 +124,10 @@ class MemoryKeeperTest {
                         org.mockito.ArgumentMatchers.any()))
                 .thenReturn(java.util.Map.of(
                         "memory", new com.capsule.dialogue.client.Decider.Decision("DELETE_" + known.getId(), 0.3)));
+        com.capsule.dialogue.client.LlmGateway llm = mock(com.capsule.dialogue.client.LlmGateway.class);
         MemoryKeeper keeper = new MemoryKeeper(
                 decider,
-                null,
+                llm,
                 repo,
                 null,
                 RuntimeSettings.fixed(YmlDefaults.DIALOGUE),
@@ -132,6 +140,34 @@ class MemoryKeeperTest {
         keeper.afterTurn(chaerin, 1, UUID.randomUUID(), "나 디자인 그만둘까 봐", List.of(), null);
 
         org.mockito.Mockito.verify(repo, org.mockito.Mockito.never()).delete(org.mockito.ArgumentMatchers.any());
+        // 결정 모델은 오늘 날짜 · 요일과 기억마다 알게 된 때를 본다 (12/4)
+        org.mockito.ArgumentCaptor<String> state = org.mockito.ArgumentCaptor.forClass(String.class);
+        org.mockito.Mockito.verify(decider)
+                .decide(state.capture(), org.mockito.ArgumentMatchers.anyMap(), org.mockito.ArgumentMatchers.any());
+        assertThat(state.getValue()).startsWith("오늘: 2026-11-30 (월)\n").contains("(11/30, 아까) 사용자는 디자이너");
+
+        // 새로 기억하기도 같은 문턱 (12/4): 낮은 확신의 ADD가 쓸모없는 기억을 쌓았다. 쓰기 LLM까지 안 간다
+        when(decider.decide(
+                        org.mockito.ArgumentMatchers.anyString(),
+                        org.mockito.ArgumentMatchers.anyMap(),
+                        org.mockito.ArgumentMatchers.any()))
+                .thenReturn(java.util.Map.of("memory", new com.capsule.dialogue.client.Decider.Decision("ADD", 0.3)));
+        keeper.afterTurn(chaerin, 1, UUID.randomUUID(), "너 보는 중", List.of(), null);
+        org.mockito.Mockito.verifyNoInteractions(llm);
+        // 대조: 확신이 넘으면 쓰기 LLM을 부른다
+        when(decider.decide(
+                        org.mockito.ArgumentMatchers.anyString(),
+                        org.mockito.ArgumentMatchers.anyMap(),
+                        org.mockito.ArgumentMatchers.any()))
+                .thenReturn(java.util.Map.of("memory", new com.capsule.dialogue.client.Decider.Decision("ADD", 0.9)));
+        keeper.afterTurn(chaerin, 1, UUID.randomUUID(), "나 다음 주에 이사 가", List.of(), null);
+        org.mockito.Mockito.verify(llm)
+                .complete(
+                        org.mockito.ArgumentMatchers.any(),
+                        org.mockito.ArgumentMatchers.anyList(),
+                        org.mockito.ArgumentMatchers.anyList(),
+                        org.mockito.ArgumentMatchers.any(),
+                        org.mockito.ArgumentMatchers.isNull());
     }
 
     @Test

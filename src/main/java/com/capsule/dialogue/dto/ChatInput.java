@@ -88,8 +88,13 @@ public record ChatInput(
      *
      * @param kind PROFILE(늘 넣음) · EVENT(keys가 사용자 말에 있을 때만) · THREAD(연결 첫 대화 · keys가 걸릴 때)
      * @param importance 1(사소) ~ 3(잊으면 서운할 것)
+     * @param when 언제 알게 된 일인지 사람 말로 ("어제" · "지난주"). 카드 줄 끝에 붙는다. 없으면 null (PROFILE · 날짜가 글에 있는 기억)
      */
-    public record Note(String kind, String content, List<String> keys, int importance) {
+    public record Note(String kind, String content, List<String> keys, int importance, String when) {
+        public Note(String kind, String content, List<String> keys, int importance) {
+            this(kind, content, keys, importance, null);
+        }
+
         public static Note profile(String content) {
             return new Note("PROFILE", content, List.of(), 2);
         }

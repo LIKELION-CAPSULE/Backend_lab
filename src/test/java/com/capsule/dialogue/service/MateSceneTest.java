@@ -21,7 +21,7 @@ class MateSceneTest {
 
     static final List<Note> NOTES = List.of(
             new Note("PROFILE", "사용자는 고2, 미대 준비 중", List.of(), 3),
-            new Note("EVENT", "사용자는 강아지 '콩이'를 키움", List.of("강아지", "콩이"), 2),
+            new Note("EVENT", "사용자는 강아지 '콩이'를 키움", List.of("강아지", "콩이"), 2, "지난주"),
             new Note("THREAD", "사용자는 11/30 실기 모의평가를 봄", List.of("실기", "모의평가"), 3));
 
     static ChatInput input(String message, List<ChatLine> history) {
@@ -56,7 +56,7 @@ class MateSceneTest {
         assertThat(first)
                 .contains("<네가 아는 이 사람>\n- 민수는 고2", "<하다 만 이야기 (오늘 한 번 묻는다)>\n- 민수는 11/30")
                 .doesNotContain("사용자", "슬쩍", "단정하지", "오늘 네 기분");
-        assertThat(later).contains("<방금 말에 떠오른 기억>\n- 민수는 강아지");
+        assertThat(later).contains("<방금 말에 떠오른 기억>\n- 민수는 강아지 '콩이'를 키움 (지난주)"); // 알게 된 때 (12/4)
         // 공부 세션 개념 · 실제 날짜 · 근황은 카드에 없다 (장면 시간을 따른다, E-8. 근황은 LLM이 장면 안에서, ADR 0042)
         assertThat(first + later).doesNotContain("공부한 지", "쉬는 시간", "실제 날짜", "채린 오늘");
         // 대화 예시(ADR 0055)는 v10에서 뺐다 (ADR 0057): 고정 블록에도 카드에도 없다

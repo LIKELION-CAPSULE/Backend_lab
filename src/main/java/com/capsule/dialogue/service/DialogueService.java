@@ -91,8 +91,6 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
@@ -945,11 +943,8 @@ public class DialogueService {
     /**
      * 연결 끊기 초안. pendingIds = 카드에 넣은 메시지 (카드를 저장할 때 recapped_at 표시).
      * silentIds = 사용자가 한 마디도 안 한 연결의 줄 (첫마디 · 반응 대사뿐, 카드에 안 넣고 카드가 없어도 표시한다)
-     *
-     * @param reflect 끊기가 커밋된 뒤 회고를 돌릴지 (이번 연결에 사용자가 말했고 기억이 켜져 있음)
      */
-    public record ClosingDraft(
-            List<Long> pendingIds, Optional<String> card, String line, List<Long> silentIds, boolean reflect)
+    public record ClosingDraft(List<Long> pendingIds, Optional<String> card, String line, List<Long> silentIds)
             implements SessionClosingHandler.Draft {}
 
     /**
@@ -966,7 +961,7 @@ public class DialogueService {
             // null을 돌려주면 close가 잠근 트랜잭션 안에서 LLM을 다시 부르므로, 카드 없는 초안으로
             log.warn("연결 {} 마무리 초안 실패, 카드 없이 끊는다", closing.sessionId(), e);
             return new ClosingDraft(
-                    List.of(), Optional.empty(), fixedLines.closingFallback(closing.characterId()), List.of(), false);
+                    List.of(), Optional.empty(), fixedLines.closingFallback(closing.characterId()), List.of());
         }
     }
 
@@ -1009,10 +1004,7 @@ public class DialogueService {
                         cardLines,
                         Map.of(),
                         ctx));
-        // 회고 (v10, ADR 0057 · Generative Agents의 reflection): 이번 연결에 새 기억이 2개 이상이면 '이 사람이 어떤 사람인지' 한 줄을
-        // PROFILE 기억으로 (사용자 · 메이트당 한 행, 갈아쓴다). 여기서 정하고 끊기가 커밋된 뒤에 돈다(close): 초안에서 바로 돌리면
-        // 끊기가 실패(롤백)해도 기억이 남았고, 두 번 누른 끊기 · 자동 마감이 겹치면 회고가 두 행 생겼다 (12/2). 실패해도 끊기는 그대로
-        boolean reflect = spoke && props.current().memoryEnabled();
+        // 연결 끝 회고(ADR 0057 결정 6)는 12/4에 뺐다: 사소한 기억 둘로 '어떤 사람인지'를 일반화해 PROFILE 중요도 3으로 평생 남겼다
         // 마무리 한마디는 미리 쓴 대사 (지금 친밀도 단계의 CLOSING 줄, 없으면 공통 대체 문구). LLM 완료 대사는 지웠다 (ADR 0051)
         int stage = relationQuery.stage(closing.userId(), closing.characterId()); // 친밀도 단계 (I-1)
         // 세션마다 한 번 나오는 대사라 순번을 세션이 아니라 사용자 단위로 잇는다: 세션 단위면 늘 그 단계의 첫 줄만 나온다
@@ -1023,7 +1015,7 @@ public class DialogueService {
                 .orElseGet(() -> fixedLines.closingFallback(closing.characterId()));
 
         Optional<String> card = recap == null ? Optional.empty() : await(recap);
-        return new ClosingDraft(pending.stream().map(ChatMessage::getId).toList(), card, text, silentIds, reflect);
+        return new ClosingDraft(pending.stream().map(ChatMessage::getId).toList(), card, text, silentIds);
     }
 
     /** 연결 끊기 2단계: 연결 끊기 트랜잭션 안에서 초안을 저장하고 완료 대사를 돌려준다. draft가 null이면 여기서 만든다 (자동 마감 배치) */
@@ -1048,36 +1040,7 @@ public class DialogueService {
         if (d.card().isPresent()) done.addAll(d.pendingIds());
         if (!done.isEmpty()) messages.markRecapped(done, Instant.now(clock));
         // 카드 쓰기에 실패하면 메시지를 남긴다: 다음 종료 때 그 세션 카드에 같이 들어간다
-        if (d.reflect() && !taken) reflectAfterCommit(closing);
         return d.line();
-    }
-
-    /** 회고 (draft 주석): 이 끊기가 커밋된 뒤에만, 다른 스레드에서 (커밋 직후 그 자리에서 쓰면 끝난 트랜잭션 자원에 묶인다) */
-    private void reflectAfterCommit(SessionClosing closing) {
-        Instant since = Instant.now(clock).minusSeconds(Math.max(0, closing.connectedSeconds()));
-        Runnable run = () -> start(() -> {
-            try { // 아무도 이 future를 기다리지 않아서, 여기서 안 잡으면 로그 없이 사라진다
-                memoryKeeper.reflect(
-                        character(closing.characterId()),
-                        closing.userId(),
-                        nickname(closing.userId()),
-                        since,
-                        LlmContext.app(closing.userId(), closing.sessionId(), deadline()));
-            } catch (RuntimeException e) {
-                log.warn("연결 {} 회고 시작 실패", closing.sessionId(), e);
-            }
-            return "";
-        });
-        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
-            run.run();
-            return;
-        }
-        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-            @Override
-            public void afterCommit() {
-                run.run();
-            }
-        });
     }
 
     // --- 공통 ---

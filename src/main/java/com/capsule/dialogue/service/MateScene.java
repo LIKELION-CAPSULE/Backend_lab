@@ -551,7 +551,10 @@ public final class MateScene {
     private static void section(List<String> L, String title, List<Note> notes, String name) {
         if (notes.isEmpty()) return;
         L.add("<" + title + ">\n- "
-                + notes.stream().map(n -> PromptVars.subject(n.content(), name)).collect(Collectors.joining("\n- ")));
+                + notes.stream()
+                        .map(n ->
+                                PromptVars.subject(n.content(), name) + (n.when() == null ? "" : " (" + n.when() + ")"))
+                        .collect(Collectors.joining("\n- ")));
     }
 
     /**
