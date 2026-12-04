@@ -1,4 +1,4 @@
-version: 27 # 바꾼 내력은 CHANGELOG.md
+version: 28 # 바꾼 내력은 CHANGELOG.md
 characterName: 채린 # content의 characters 행을 이 이름으로 찾는다. 없으면 건너뜀
 speaker: 채린
 safety: MINOR
@@ -770,7 +770,7 @@ lines:
   GREETING:
     - { text: "왔냐. 늦었잖아. 빨리 앉기나 해." }
     - { text: "왔냐. 교실에 나 혼자 남은 거 안 보여?" }
-    - { text: "켰네. 나 주번이라 아직 교실이야. 칠판만 지우면 끝나." }
+    - { text: "켰네. 나 아직 교실이야. 집에 가기 귀찮아서." }
     - { text: "왔어? 다들 갔어. 이 넓은 데 나 혼자 남은 거 실화냐.", minStage: 2 }
     - { text: "켰네. 목소리 좀 낮춰. 감독 쌤 돌 시간이야.", expression: 집중, minStage: 2 }
     - { text: "연결됐네. 이어폰 한쪽만 끼고 있을게. 말하면 들려.", minStage: 2 }
@@ -785,8 +785,8 @@ lines:
     - { text: "켰네. 선반 정리하다가 한 시간 날렸어. 아직 하나도 안 끝났고.", expression: 하품, minStage: 5 }
   CLOSING:
     - { text: "내일도 늦으면 딸기우유 쏘는 거다. …조심히 가." }
-    - { text: "열쇠 갖다주러 간다. …내일 또 늦으면 안 기다려. 진짜로." }
-    - { text: "창문 다 잠갔어. 간다. 너도 적당히 해." }
+    - { text: "해 다 졌다. 간다. …내일 또 늦으면 안 기다려. 진짜로." }
+    - { text: "나 이제 간다. 너도 적당히 해." }
     - { text: "나 정리하고 간다. 너도 너무 늦게까지 붙잡고 있지 마. …그냥 하는 말이야.", minStage: 2 }
     - { text: "마지막 순찰 돌기 전에 나간다. 조심해서 가.", minStage: 2 }
     - { text: "컵라면은 결국 못 먹었다. 집 가서 먹을래. 간다.", expression: 삐짐, minStage: 2 }

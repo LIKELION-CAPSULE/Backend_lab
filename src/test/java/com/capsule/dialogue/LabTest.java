@@ -185,7 +185,7 @@ class LabTest {
                         .value(org.hamcrest.Matchers.allOf(
                                 org.hamcrest.Matchers.containsString("이름은 강채린"),
                                 org.hamcrest.Matchers.containsString("# 지금 장면"),
-                                org.hamcrest.Matchers.containsString("아직 어색한 단계"),
+                                org.hamcrest.Matchers.containsString("집에 바로 가기 싫어서"),
                                 org.hamcrest.Matchers.containsString(
                                         "네 얼굴과 목소리만 간다"), // 매체 사실 (v10, ADR 0057: 대화 예시는 뺌)
                                 org.hamcrest.Matchers.containsString("# 답하는 형식"),

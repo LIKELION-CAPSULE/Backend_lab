@@ -250,7 +250,7 @@ class FlowE2ETest {
                 200);
         assertThat((String) JsonPath.read(body(end2), "$.data.closingLine"))
                 // 채린 1단계 CLOSING 3줄을 사용자 단위로 순서대로: 두 번째 연결은 둘째 줄 (ADR 0047)
-                .isEqualTo("열쇠 갖다주러 간다. …내일 또 늦으면 안 기다려. 진짜로.");
+                .isEqualTo("해 다 졌다. 간다. …내일 또 늦으면 안 기다려. 진짜로.");
 
         // 21~22 갱신 (만료된 액세스 토큰이 헤더에 붙어 있어도 됨, 옛 리프레시는 10초 안이면 같은 새 토큰, 명세 7) → 로그아웃
         MvcResult refreshed = mvc.perform(post("/api/auth/refresh")
