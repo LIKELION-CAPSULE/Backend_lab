@@ -12,9 +12,9 @@ package com.capsule.dialogue.service;
 public final class PipelineVersion {
     private PipelineVersion() {}
 
-    public static final String CURRENT = "v10";
+    public static final String CURRENT = "v11";
 
     /** 한 줄 설명 (품질 보고서 · CHANGELOG의 제목) */
     public static final String NOTE =
-            "대화 상태 · 행동 정책 (ADR 0057): 턴 앞에서 코드 · 결정 모델이 행동을 정하고 카드엔 사실만, 답 뒤에 후보 검사. 대화 예시 · 지시 힌트 삭제";
+            "기억에 시간: 카드의 기억 줄에 알게 된 때, 기억 판단에 오늘 날짜 · 기억마다 날짜, 새 기억도 확신 문턱, 회고 삭제. '대하는 법' 칸은 tone 있는 장면만";
 }

@@ -81,61 +81,16 @@ public class MemoryKeeper {
 
     /** 답장 프롬프트에 넣을 사실 (오래된 것부터) */
     public List<String> facts(long userId, long characterId) {
-        return memories.findByUserIdAndCharacterIdOrderById(userId, characterId).stream()
+        return live(userId, characterId).stream()
                 .map(CharacterMemory::getContent)
                 .toList();
     }
 
-    private static final String REFLECT_SYSTEM = """
-            너는 캐릭터 {name이다}. 이번 대화에서 {nickname}에 대해 새로 알게 된 것들을 보고, 이 사람이 어떤 사람인지 한 줄로 적는다.
-            적힌 것에서만 끌어내고 추측하지 않는다. 40자 이내, 주어는 '사용자'. JSON 한 줄: {"content": "…"}""";
-
-    /** 회고 행의 표식 (keywords 칸). PROFILE은 늘 카드에 들어가고 키워드로 찾지 않으니 여기에 둔다 */
-    static final String REFLECTION = "회고";
-
     /**
-     * 회고 (v10, ADR 0057 · Generative Agents의 reflection): 이번 연결(since 이후)에 새로 생긴 기억이 2개 이상이면 그것들에서 윗줄 하나를
-     * PROFILE 기억으로. 사용자 · 메이트당 한 행만 두고 갈아쓴다 (상한 밖에서 쌓이지 않게). 연결당 한 번, 실패하면 그만 (연결 끊기는 그대로)
+     * 옛 회고 행의 표식 (keywords 칸). 회고(연결 끝에 기억 둘로 '어떤 사람인지' 한 줄을 PROFILE 중요도 3으로)는 12/4에 뺐다:
+     * 사소한 기억 둘("너 보는 중이라고 말함")로 일반화해 평생 카드에 남았다. 남은 행은 카드 · 판단에 넣지 않는다
      */
-    public void reflect(CharacterInfo character, long userId, String nickname, Instant since, LlmContext ctx) {
-        try {
-            List<CharacterMemory> all = memories.findByUserIdAndCharacterIdOrderById(userId, character.id());
-            List<CharacterMemory> fresh = all.stream()
-                    .filter(m -> !m.getCreatedAt().isBefore(since) && !REFLECTION.equals(m.getKeywords()))
-                    .toList();
-            if (fresh.size() < 2) return;
-            String system = REFLECT_SYSTEM
-                    .replace("{name이다}", PromptVars.josa(character.name(), "이다", "다"))
-                    .replace("{nickname}", PromptVars.name(nickname));
-            String input = "<새로 알게 된 것>\n- "
-                    + fresh.stream()
-                            .map(CharacterMemory::getContent)
-                            .collect(java.util.stream.Collectors.joining("\n- "))
-                    + "\n</새로 알게 된 것>";
-            Llm.Result r = llm.complete(
-                    LlmPurpose.MEMORY,
-                    List.of(new Llm.SystemBlock(system, false)),
-                    List.of(new Llm.ChatTurn("user", input)),
-                    ctx,
-                    null);
-            Written w = written(r.text());
-            Instant now = Instant.now(clock);
-            CharacterMemory row = all.stream()
-                    .filter(m -> REFLECTION.equals(m.getKeywords()))
-                    .findFirst()
-                    .orElse(null);
-            if (row != null) {
-                row.rewrite(w.content(), null, now);
-                memories.save(row);
-            } else {
-                memories.save(new CharacterMemory(userId, character.id(), w.content(), null, now)
-                        .tagged(CharacterMemory.PROFILE, REFLECTION, 3));
-            }
-            log.debug("회고 저장: {}", w.content()); // 사용자에 대한 요약이라 운영 로그에 남기지 않는다 (log-content false와 같게)
-        } catch (RuntimeException e) {
-            log.warn("회고 실패 (연결 끊기는 그대로)", e);
-        }
-    }
+    static final String REFLECTION = "회고";
 
     /** 대화 한 턴 뒤 (답장 저장 후) */
     public void afterTurn(
@@ -162,17 +117,19 @@ public class MemoryKeeper {
         if (userMessage == null
                 || userMessage.isBlank()
                 || PRIVATE.matcher(userMessage).find()) return;
-        List<CharacterMemory> known = memories.findByUserIdAndCharacterIdOrderById(userId, character.id());
+        List<CharacterMemory> known = live(userId, character.id());
+        // 이미 아는 기억마다 언제 알게 됐는지 붙인다 (12/4): 없으면 열흘 전 일을 방금 일처럼 고치거나 그대로 두었다
         Decision d = decide(
                 character,
-                known.stream().map(m -> new Known(m.getId(), m.getContent())).toList(),
+                known.stream().map(m -> new Known(m.getId(), stamp(m))).toList(),
                 recent,
                 userMessage,
                 ctx);
         if (d == null || NOOP.equals(d.choice())) return;
         String op = d.choice();
-        // 고치기 · 지우기는 확신이 있을 때만 (말의 종류 판정과 같은 문턱): 기억 20개면 보기가 42개라 낮은 확신으로 엉뚱한 기억을 지웠다 (ADR 0047)
-        if (!ADD.equals(op) && d.confidence() < props.current().signalMinConfidence()) {
+        // 확신이 있을 때만 (말의 종류 판정과 같은 문턱): 기억 20개면 보기가 42개라 낮은 확신으로 엉뚱한 기억을 지웠다 (ADR 0047).
+        // 새로 기억하기도 (12/4): 낮은 확신의 ADD가 "장난으로 '너 보는 중'이라고 말함" 같은 쓸모없는 기억을 쌓았다
+        if (d.confidence() < props.current().signalMinConfidence()) {
             log.info(
                     "기억 {} 확신 {} < {}: 이번 턴은 그대로 둠",
                     op,
@@ -202,9 +159,9 @@ public class MemoryKeeper {
 
     /** 넘치면 하나 버린다. 결정 모델이 못 고르면 늘 알아야 하는 것(PROFILE)을 뺀 나머지 중 덜 중요한 것부터 ({@link #leastWorth}) */
     private void drop(CharacterInfo character, long userId, LlmContext ctx) {
-        List<CharacterMemory> all = memories.findByUserIdAndCharacterIdOrderById(userId, character.id());
+        List<CharacterMemory> all = live(userId, character.id());
         Map<String, String> criteria = new LinkedHashMap<>();
-        all.forEach(m -> criteria.put("m" + m.getId(), m.getContent()));
+        all.forEach(m -> criteria.put("m" + m.getId(), stamp(m)));
         Decision d = null;
         try {
             d = decider.decide(
@@ -264,10 +221,12 @@ public class MemoryKeeper {
                 .replaceAll("^[\"“-]\\s*|[\"”]$", "")
                 .strip();
         if (line.isEmpty() || line.equals("null")) throw new IllegalStateException("빈 기억");
+        // 여러 줄이면 버린다 (12/4): 모델의 생각("기억할 사실은 … 정도다.\n\n사용")이 기억 글로 저장된 적이 있다
+        if (line.contains("\n")) throw new IllegalStateException("기억 글이 한 줄이 아님");
         if (line.length() > MAX_LENGTH) line = line.substring(0, MAX_LENGTH);
         if (json == null) return new Written(CharacterMemory.PROFILE, line, "", 2);
         String kind = LlmJson.str(json.path("kind"));
-        // kind 칸이 없는 답(회고는 content만 받는다)도 PROFILE로. List.of(..).contains(null)은 NPE라 회고가 매번 실패했다 (12/1)
+        // kind 칸이 없는 답도 PROFILE로. List.of(..).contains(null)은 NPE다 (12/1)
         if (kind == null
                 || !List.of(CharacterMemory.PROFILE, CharacterMemory.EVENT, CharacterMemory.THREAD)
                         .contains(kind)) kind = CharacterMemory.PROFILE;
@@ -283,22 +242,61 @@ public class MemoryKeeper {
 
     /** 답장 프롬프트에 넣을 후보 전부 (오래된 것부터). 이번 말에 맞는 것만 고르는 건 MateScene.recall */
     public List<ChatInput.Note> notes(long userId, long characterId) {
-        Instant stale = Instant.now(clock).minus(THREAD_FRESH);
+        Instant now = Instant.now(clock);
+        Instant stale = now.minus(THREAD_FRESH);
         LocalDate today = today();
-        return memories.findByUserIdAndCharacterIdOrderById(userId, characterId).stream()
-                .map(m -> new ChatInput.Note(
-                        // 하다 만 이야기는 THREAD_FRESH 안에 갱신된 것만 첫 대화에 묻는다. 그보다 오래되면 키워드가 나올 때만(EVENT):
-                        // 안 그러면 끝났는지 모를 얘기를 연결마다 되물었다
-                        CharacterMemory.THREAD.equals(m.getKind())
-                                        && m.getUpdatedAt().isBefore(stale)
-                                ? CharacterMemory.EVENT
-                                : m.getKind(),
-                        dated(m.getContent(), today),
-                        m.getKeywords().isEmpty()
-                                ? List.of()
-                                : List.of(m.getKeywords().split(",")),
-                        m.getImportance()))
+        return live(userId, characterId).stream()
+                .map(m -> {
+                    String content = dated(m.getContent(), today);
+                    // 언제 알게 된 일인지 (12/4): 글에 날짜가 없는 EVENT · THREAD만. PROFILE(이름 · 하는 일)은 시점이 없는 사실이다
+                    String when = CharacterMemory.PROFILE.equals(m.getKind()) || !content.equals(m.getContent())
+                            ? null
+                            : ago(m.getUpdatedAt(), now);
+                    return new ChatInput.Note(
+                            // 하다 만 이야기는 THREAD_FRESH 안에 갱신된 것만 첫 대화에 묻는다. 그보다 오래되면 키워드가 나올 때만(EVENT):
+                            // 안 그러면 끝났는지 모를 얘기를 연결마다 되물었다
+                            CharacterMemory.THREAD.equals(m.getKind())
+                                            && m.getUpdatedAt().isBefore(stale)
+                                    ? CharacterMemory.EVENT
+                                    : m.getKind(),
+                            content,
+                            m.getKeywords().isEmpty()
+                                    ? List.of()
+                                    : List.of(m.getKeywords().split(",")),
+                            m.getImportance(),
+                            when);
+                })
                 .toList();
+    }
+
+    /** 카드 · 판단에 쓰는 기억 (옛 회고 행은 뺀다) */
+    private List<CharacterMemory> live(long userId, long characterId) {
+        return memories.findByUserIdAndCharacterIdOrderById(userId, characterId).stream()
+                .filter(m -> !REFLECTION.equals(m.getKeywords()))
+                .toList();
+    }
+
+    /**
+     * 알게 된 때를 사람 말로 (12/4): 카드에 날짜 없이 들어간 기억을 모델이 방금 일처럼 썼다. 날짜 계산은 한국 시간 달력으로.
+     * 3시간 안은 '아까', 같은 날 '오늘', 1일 '어제', 2~6일 '며칠 전', 7~13일 '지난주', 30일까지 '몇 주 전', 그 뒤 '한참 전'
+     */
+    static String ago(Instant at, Instant now) {
+        if (java.time.Duration.between(at, now).toHours() < 3) return "아까";
+        long days = java.time.temporal.ChronoUnit.DAYS.between(
+                at.atZone(ClockConfig.KST).toLocalDate(),
+                now.atZone(ClockConfig.KST).toLocalDate());
+        if (days <= 0) return "오늘";
+        if (days == 1) return "어제";
+        if (days < 7) return "며칠 전";
+        if (days < 14) return "지난주";
+        return days <= 30 ? "몇 주 전" : "한참 전";
+    }
+
+    /** 결정 모델에 보이는 기억 한 줄: "(12/03, 어제) 사용자는 …" */
+    private String stamp(CharacterMemory m) {
+        Instant at = m.getUpdatedAt();
+        return "(" + at.atZone(ClockConfig.KST).format(java.time.format.DateTimeFormatter.ofPattern("MM/dd")) + ", "
+                + ago(at, Instant.now(clock)) + ") " + m.getContent();
     }
 
     private static final Pattern DATE = Pattern.compile("(?<!\\d)(1[0-2]|0?[1-9])/(3[01]|[12]\\d|0?[1-9])(?!\\d)");
@@ -365,8 +363,11 @@ public class MemoryKeeper {
 
     private Decision decide(
             CharacterInfo character, List<Known> known, List<ChatLine> recent, String userMessage, LlmContext ctx) {
-        return decider.decide(state(character, known, recent, userMessage), Map.of(KEEP, keepQuestion(known)), ctx)
-                .get(KEEP);
+        LocalDate today = today();
+        String state = "오늘: " + today + " ("
+                + today.getDayOfWeek().getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.KOREAN) + ")\n"
+                + state(character, known, recent, userMessage);
+        return decider.decide(state, Map.of(KEEP, keepQuestion(known)), ctx).get(KEEP);
     }
 
     public static String state(CharacterInfo character, List<Known> known, List<ChatLine> recent, String userMessage) {
@@ -382,7 +383,9 @@ public class MemoryKeeper {
     // TODO(judgment): J-13 기억할 가치 기준 (임시: 아래 보기 설명). 실험실 평가로 다듬는다
     public static Decider.Question keepQuestion(List<Known> known) {
         Map<String, String> criteria = new LinkedHashMap<>();
-        criteria.put(NOOP, "기억할 것이 없다: 인사, 잡담, 맞장구, 그때뿐인 상태(배고파), 이미 아는 사실 그대로");
+        criteria.put(
+                NOOP,
+                "기억할 것이 없다: 인사, 잡담, 맞장구, 그때뿐인 상태(배고파), 이미 아는 사실 그대로, 캐릭터에게 한 말 · 반응 자체(장난, 놀림, '고민해볼게' 같은 대답), 이 대화 · 앱 · AI에 대한 말");
         criteria.put(
                 ADD, "새로 기억할 사실이 있다: 계획 · 앞둔 일(면접 · 약속 날짜), 이어지는 고민 · 감정, 취향 · 습관, 캐릭터와 한 약속, 자기 이야기(하는 일, 불러 달라는 이름)");
         for (Known m : known) {

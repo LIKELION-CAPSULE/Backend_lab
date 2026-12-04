@@ -9,7 +9,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * 2026-11-30에 지웠다 (ADR 0051). 실험실에 저장돼 있던 그 칸은 RuntimeSettings가 경고하고 무시한다
  *
  * @param reactionLlmTriggers 상태 반응(19)을 LLM으로 만들 trigger. 나머지는 고정 대사 (J-04)
- * @param signalMinConfidence 결정 모델(기억 정리의 고치기 · 지우기)이 이보다 낮은 확신도면 따르지 않음 (ADR 0047)
+ * @param signalMinConfidence 결정 모델(기억 정리의 새로 기억하기 · 고치기 · 지우기, 12/4부터 새로 기억하기도)이 이보다 낮은 확신도면 따르지 않음 (ADR 0047)
  * @param reactionContextLines 상태 반응 LLM에 같이 넣을 이번 세션 최근 대화 수
  * @param memoryMax 캐릭터가 아는 사실 최대 개수
  * @param recapMax 지난 세션 흐름 카드 최대 장수
