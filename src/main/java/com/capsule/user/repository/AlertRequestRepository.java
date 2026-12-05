@@ -20,6 +20,11 @@ public interface AlertRequestRepository extends Repository<User, Long> {
             nativeQuery = true)
     int joinWaitlist(String email);
 
+    /** 사전신청 이메일로 가입: 신청 행을 지우며 한 번만 (탈퇴 뒤 같은 이메일로 다시 가입해도 또 받지 않게). @return 있었으면 1 */
+    @Modifying
+    @Query(value = "DELETE FROM beta_waitlist WHERE email = :email", nativeQuery = true)
+    int claimWaitlist(String email);
+
     @Modifying
     @Query(
             value = "INSERT INTO mate_alerts (user_id, character_id) VALUES (:userId, :mateId)"

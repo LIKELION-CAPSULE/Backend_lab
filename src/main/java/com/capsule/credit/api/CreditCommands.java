@@ -1,5 +1,6 @@
 package com.capsule.credit.api;
 
+import com.capsule.credit.api.CreditTypes.Credits;
 import com.capsule.credit.api.CreditTypes.SpendResult;
 import java.util.UUID;
 
@@ -31,4 +32,10 @@ public interface CreditCommands {
      * @return 이번에 돌려줬으면 true, 이미 돌려줬으면 false
      */
     boolean refund(long userId, int amount, String title, String source);
+
+    /**
+     * 운영 지급 (ADR 0049, 사라지지 않음). 내역 문구는 "캡슐 지급", reason · grantedBy는 운영 기록(credit_business_grants)에만.
+     * 중복은 부르는 쪽이 막는다
+     */
+    Credits grantBusiness(long userId, int amount, String reason, String grantedBy);
 }
