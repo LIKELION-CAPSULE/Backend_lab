@@ -12,9 +12,9 @@ package com.capsule.dialogue.service;
 public final class PipelineVersion {
     private PipelineVersion() {}
 
-    public static final String CURRENT = "v11";
+    public static final String CURRENT = "v12";
 
     /** 한 줄 설명 (품질 보고서 · CHANGELOG의 제목) */
     public static final String NOTE =
-            "기억에 시간: 카드의 기억 줄에 알게 된 때, 기억 판단에 오늘 날짜 · 기억마다 날짜, 새 기억도 확신 문턱, 회고 삭제. '대하는 법' 칸은 tone 있는 장면만";
+            "답장 후보 둘 {a, b} → 하나 (reply-candidates false): 출력 토큰 절반, 코드 검사는 trace 기록만, 스트리밍은 첫 글자부터";
 }

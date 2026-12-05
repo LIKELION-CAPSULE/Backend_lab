@@ -37,7 +37,7 @@ flowchart TD
   TS --> TTS["RoutingTtsClient<br/>ElevenLabs · OpenAI · 가짜"]
   TTS -->|"SSE audio (mp3)"| FE
   G --> PARSE["MateScene.reply: JSON 칸 나누기"]
-  PARSE --> CHK["DialoguePolicy.check · pick: 후보 a/b 검사<br/>28은 a가 통과한 뒤에만 흘림 · 20은 나은 쪽"]
+  PARSE --> CHK["DialoguePolicy.check: 탈락 · 벌점을 trace에 기록<br/>(reply-candidates를 켜면 후보 a/b 중 pick)"]
   CHK --> SAVE["저장 트랜잭션<br/>대화 수 · 답장 · 크레딧"]
   REF --> SAVE
   SAVE -->|"SSE done"| FE
@@ -223,9 +223,8 @@ LLM · TTS가 닿는 API만 적는다. 요청 · 응답 필드 전체는 [`docs/
 4. LLM을 한 번 부른다(`SceneChatPipeline.reply`). DB 트랜잭션은 열지 않는다. 20은 다 받고, 28은 스트리밍으로.
 5. 답을 칸으로 나눈다(`MateScene.reply`): 말 → `content`, 지문 → `narration`, 표정 → `emotion`, 나머지는 숨긴 칸.
 6. 후보 검사(`DialoguePolicy.check`, v10). 탈락: 되묻기(답 기다림 · 넘겨진 질문과 겹치는 질문) · 최근 6답과 3-gram 겹침 0.5 이상 · 반말 메이트의 존댓말 문장 · 질문 연속(최근 6답에 질문이 3개인데 또 질문으로 끝남, 12/2). 벌점: 지친 낱말(넘겨진 질문의 낱말) · 말머리 · 말끝(최근 3답과 앞뒤 두 글자 같음) · 행동 밖 질문 · 80자 넘음 · 부정 꼬리 되풀이("그냥 그렇다고" · "별 뜻 없어" · "~는 아니고"가 최근 답에 있는데 또, 12/2) · 말버릇(최근 답에 되풀이된 구절, 상대가 꺼낸 낱말은 제외) · 또 인사 · 묻지 않은 조언.
-   - 답은 후보 둘 `{a, b}`로 받는다(`capsule.dialogue.reply-candidates`, `MateScene.schema(c, narrate, true)`). a가 기본이고 `pick`: a가 탈락이 아니고 벌점이 `ACCEPT`(0.5) 아래면 a, 아니면 탈락 아닌 쪽 · 벌점 낮은 쪽(b가 `A_MARGIN` 0.1 이상 나을 때만). 20은 둘을 다 보고 고른다.
-   - 28(스트리밍)은 a의 문장이 다 올 때까지(`ReplyStream.firstDone`: a의 지문 칸 또는 b 칸이 시작됨 — 지문이 다 쓰이길 기다리지 않는다) 화면 · 음성에 아무것도 보내지 않는다 — 나간 글은 못 바꾸니까. a가 탈락(되묻기 · 큰 겹침 · 존댓말)이 아니면(`DialogueService.streamed`) 그때부터 a의 문장을 흘리고 끝에서도 a로 간다(조기 확정, 파이프라인은 `TextSink.shown()`을 본다). a가 탈락이면 끝까지 기다려 고른 답만 최종(`done`)으로 보낸다. 7초 마감은 **글자가 하나도 안 왔을 때만** 대체 대사로 간다: 토큰이 흐르는 중(a가 아직 다 안 옴 · b를 기다림)이면 끝까지 기다린다(12/2). 벌점(말끝 · 말버릇)으로는 기다리지 않는다: 12/1 배포 직후 벌점 0.5로 붙잡으니 화면이 빈 채 마감에 걸려 거의 매 턴 대체 대사가 나갔다. 벌점 선택은 20과 품질 측정에서만. 첫 글자까지의 시간은 a 한 후보 길이만큼 늦어진다(안 잼).
-   - 28(스트리밍)은 이미 화면에 나갔으니 trace(`check` · `move`)에 기록만 한다.
+   - 답은 하나로 받는다(v12, `capsule.dialogue.reply-candidates: false`). 검사 결과는 trace `check`에 기록만 하고(운영은 trace를 저장하지 않는다, 실험실 턴만) 답을 바꾸지 않는다. 28(스트리밍)은 첫 글자부터 흘린다. 7초 마감은 **글자가 하나도 안 왔을 때만** 대체 대사로 간다: 토큰이 흐르는 중이면 끝까지 기다린다(12/2).
+   - 설정을 켜면(v10 · v11) 후보 둘 `{a, b}`(`MateScene.schema(c, narrate, true)`, 출력 토큰 2배). a가 기본이고 `pick`: a가 탈락이 아니고 벌점이 `ACCEPT`(0.5) 아래면 a, 아니면 탈락 아닌 쪽 · 벌점 낮은 쪽(b가 `A_MARGIN` 0.1 이상 나을 때만). 20은 둘을 다 보고 고른다. 28은 a의 문장이 다 올 때까지(`ReplyStream.firstDone`) 화면 · 음성에 아무것도 보내지 않고, a가 탈락(되묻기 · 큰 겹침 · 존댓말)이 아니면 그때부터 a를 흘리고 끝에서도 a로 간다(조기 확정, `TextSink.shown()`). a가 탈락이면 끝까지 기다려 고른 답만 최종(`done`)으로 보낸다. 벌점으로는 기다리지 않는다(12/1 배포 직후 벌점 0.5로 붙잡으니 화면이 빈 채 마감에 걸려 거의 매 턴 대체 대사). 첫 글자까지의 시간은 a 한 후보 길이만큼 늦어진다.
 7. 실패하면 대체 대사(아래 표).
 8. 저장 트랜잭션 하나. 잠금 순서는 연결 → 관계 → 대화 → 크레딧(끊기와 같아 교착이 없다).
    - 연결의 대화 수 +1(`ConnectionMessageCounter.countReply`). 그사이 연결이 끝났으면 롤백하고 409.
@@ -312,7 +311,7 @@ sequenceDiagram
   end
   G-->>P: 끝, 사용량을 llm_usages에 기록
   P->>P: MateScene.reply로 JSON 칸 나누기
-  P->>P: DialoguePolicy.check · pick 후보 a/b (28은 a가 통과한 뒤에만 흘림)
+  P->>P: DialoguePolicy.check (trace 기록만. reply-candidates를 켜면 후보 a/b 중 pick)
   P-->>S: 말 · 표정 · 숨긴 칸
   S->>DB: 트랜잭션: 대화 수 +1, 대화 턴 +1, 답장 저장, 크레딧 20/30/50
   S->>DB: PolicyService.commit: dialogue_states (마지막 질문 · 행동 · 쓴 소재 · 턴 수)
@@ -327,7 +326,7 @@ sequenceDiagram
 **7초 규칙** (`DialogueService.streamed`)
 - 20: LLM 답 전체가 7초(`llm-budget`) 안에 와야 한다. 아니면 대체 대사.
 - 28: **첫 대사가** 7초 안에 와야 한다. 첫 대사가 오면 끝까지 기다린다(상한은 LLM HTTP 한도 30초). 이미 보인 글을 대체 대사로 바꾸지 않으려고.
-- 28: 화면엔 아직 없어도 LLM이 7초 안에 글을 보내기 시작했으면(후보 a를 받는 중, a 탈락으로 b를 기다리는 중) 끝까지 기다린다. 대체 대사는 LLM이 7초 동안 아무 글도 안 보낼 때만 (2026-12-02: a를 다 받아야 흘려서 첫 글자가 7초를 넘기기 쉬웠고, 그때마다 다 써 가던 답을 버리고 "잠깐 못 들었어"가 나갔다).
+- 28: 화면엔 아직 없어도 LLM이 7초 안에 글을 보내기 시작했으면 끝까지 기다린다. 대체 대사는 LLM이 7초 동안 아무 글도 안 보낼 때만 (2026-12-02: 후보 둘 시절 a를 다 받아야 흘려서 첫 글자가 7초를 넘기기 쉬웠고, 그때마다 다 써 가던 답을 버리고 "잠깐 못 들었어"가 나갔다).
 - 7초를 넘겨 대체 대사로 넘어가도 LLM 호출은 끝까지 돌고 기록된다. 그 뒤 온 글은 보내지 않는다.
 
 **실패하면**
@@ -541,7 +540,7 @@ sequenceDiagram
 | 행동(move) | 코드 (신호가 뚜렷할 때) 또는 결정 모델 (Jev → Haiku, 객관식 여섯) | `DialoguePolicy.fastRead` · `Decider` |
 | 가드 (흐름과 어긋나는 행동 바꾸기) | 코드 | `DialoguePolicy.guard` |
 | 사실 줄 · 어떤 소재 | 코드 (행동 · 상태 · 안 쓴 것부터) | `DialoguePolicy.facts` · `material` |
-| 후보 검사 · 고르기 | 코드 (탈락 · 벌점) | `DialoguePolicy.check` · `pick` |
+| 답 검사 (기록만. 후보 둘을 켜면 고르기) | 코드 (탈락 · 벌점) | `DialoguePolicy.check` · `pick` |
 | 대화 상태 | 코드 (DB, 모델에 안 감) | `PolicyService`, `dialogue_states` |
 | 지문을 쓸 턴 | 코드 | `MateScene.narrate` + 스키마 |
 | 고를 수 있는 표정 · 태그 목록 | 코드 (스키마 enum) | `MateScene.schema` |
@@ -742,7 +741,7 @@ sequenceDiagram
 | 용도별 모델 등급 · 출력 한도 · 용도별 공급자 | `application.yml` `capsule.llm.routes` | 실험실 '운영 설정'에서 배포 없이 덮어씀 (ADR 0026) |
 | 등급 → 실제 모델 이름 · 생각 설정 | `capsule.llm.anthropic.models` · `thinking` | yml |
 | 7초 마감 · 대화 줄 수 · 기억 크기 · 반응 LLM trigger | `capsule.dialogue.*` | 실험실 '운영 설정' |
-| 답장을 후보 둘 {a, b}로 받아 코드가 고르기 | `capsule.dialogue.reply-candidates` (기본 true. 끄면 하나, 출력 토큰 절반) | 〃 |
+| 답장을 후보 둘 {a, b}로 받아 코드가 고르기 | `capsule.dialogue.reply-candidates` (기본 false = 하나, v12. 켜면 출력 토큰 2배) | 〃 |
 | 기본 · 대체 LLM 공급자 | 환경변수 `CAPSULE_LLM_PROVIDER` · `CAPSULE_LLM_FALLBACK_PROVIDER` (키 없으면 앱이 안 뜸) | 재시작 |
 | 결정 모델 공급자 | 환경변수 `CAPSULE_LLM_DECIDE_PROVIDER` (`jev`면 Jev) | 재시작, 실험실이 덮을 수 있음 |
 | 고급 모드 모델 | `capsule.llm.advanced-model` (환경변수) | 재시작 (J-16) |

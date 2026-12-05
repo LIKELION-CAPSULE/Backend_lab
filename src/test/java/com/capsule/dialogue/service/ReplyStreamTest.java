@@ -54,7 +54,7 @@ class ReplyStreamTest {
 
     @Test
     void twoCandidatesStreamOnlyTheFirstAndTellWhenItIsDone() {
-        // 후보 둘 {a, b} (ADR 0057): 화면 · 음성에 흘리는 건 a의 문장만. b가 시작되기 전엔 a가 다 안 온 것
+        // reply-candidates를 켰을 때의 후보 둘 {a, b} (ADR 0057): 화면 · 음성에 흘리는 건 a의 문장만. b가 시작되기 전엔 a가 다 안 온 것
         String aOnly = "{\"a\":{\"lines\":[{\"expression\":\"웃음\",\"line\":\"왔냐.\"}],\"narration\":\"\"}";
         assertThat(ReplyStream.partial(aOnly)).isEqualTo("왔냐.");
         // a의 지문 칸이 시작되면 문장은 다 온 것 (지문이 끝나길 기다리지 않아 첫 소리가 빠르다). 문장이 오는 중이면 아직
