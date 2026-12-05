@@ -1,5 +1,6 @@
 package com.capsule.ops.config;
 
+import java.util.List;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.bind.DefaultValue;
 
@@ -56,4 +57,6 @@ public record OpsProperties(
     public static final String DAILY = "daily";
     /** #운영-실시간: 새 가입 · 첫 대화 · 베타 정원 */
     public static final String ACTIVITY = "activity";
+
+    public static final List<String> CHANNELS = List.of(ALERTS, SAFETY, VOICES, DAILY, ACTIVITY);
 }

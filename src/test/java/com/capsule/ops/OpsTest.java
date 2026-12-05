@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.capsule.TestcontainersConfiguration;
 import com.capsule.dialogue.api.DialogueEvents.MessageAnswered;
 import com.capsule.dialogue.api.DialogueEvents.MessageReported;
+import com.capsule.ops.config.OpsProperties;
 import com.capsule.ops.repository.OutboxRepository;
 import com.capsule.ops.service.OutboxSender;
 import java.time.Duration;
@@ -154,20 +155,28 @@ class OpsTest {
         return jdbc.queryForList("SELECT target FROM ops_outbox WHERE sink = 'SLACK' ORDER BY id", String.class);
     }
 
+    /** 이 테스트 설정(토큰 + alerts · voices · activity 웹훅)의 서버가 보낼 수 있는 행 */
+    static final List<String> ALL = List.of("MIXPANEL", "SLACK:alerts", "SLACK:voices", "SLACK:activity");
+
     @Test
     void claimLeasesRowsAndRetryWaits() {
         events.publishEvent(answered(false, 0));
-        List<OutboxRepository.Row> first = outbox.claim(10);
+        // 토큰 · 웹훅이 없는 서버(로컬 기본값으로 공용 DB를 같이 볼 때)는 보낼 표를 건드리지 않는다
+        OpsProperties off =
+                new OpsProperties(new OpsProperties.Mixpanel("", ""), new OpsProperties.Slack("", "", "", "", ""), 30);
+        new OutboxSender(outbox, null, null, off).drain();
+        assertThat(outbox.claim(10, List.of("SLACK:alerts"))).isEmpty(); // 보낼 수 없는 행은 집지 않는다
+        List<OutboxRepository.Row> first = outbox.claim(10, ALL);
         assertThat(first).hasSize(1);
-        assertThat(outbox.claim(10)).isEmpty(); // 빌려 갔다: 다른 배치가 다시 집지 않는다
+        assertThat(outbox.claim(10, ALL)).isEmpty(); // 빌려 갔다: 다른 배치가 다시 집지 않는다
         outbox.later(List.of(first.get(0).id()), Duration.ZERO);
-        assertThat(outbox.claim(10))
+        assertThat(outbox.claim(10, ALL))
                 .singleElement()
                 .extracting(OutboxRepository.Row::attempts)
                 .isEqualTo(2);
         outbox.sent(List.of(first.get(0).id()));
         outbox.later(List.of(first.get(0).id()), Duration.ZERO);
-        assertThat(outbox.claim(10)).isEmpty(); // 보낸 행은 다시 안 집는다
+        assertThat(outbox.claim(10, ALL)).isEmpty(); // 보낸 행은 다시 안 집는다
     }
 
     @Test

@@ -6,6 +6,7 @@ import com.capsule.ops.config.OpsProperties;
 import com.capsule.ops.repository.OutboxRepository;
 import com.capsule.ops.repository.OutboxRepository.Row;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
@@ -36,9 +37,14 @@ public class OutboxSender {
             fixedDelayString = "${capsule.ops.send-interval:PT5S}",
             initialDelayString = "${capsule.ops.send-interval:PT5S}")
     public void drain() {
+        // 보낼 수 있는 행(토큰 · 그 채널 웹훅이 있는 것)만 집는다. 보낼 수 없는 서버(예: 공용 DB를 같이 보는 로컬)가 집으면
+        // 미루기만 하면서 attempts를 태워, 보낼 수 있는 서버의 전송이 늦거나 10번이면 잃는다
+        List<String> keys = new ArrayList<>();
+        if (props.mixpanel().on()) keys.add("MIXPANEL");
+        for (String channel : OpsProperties.CHANNELS) if (props.slack().on(channel)) keys.add("SLACK:" + channel);
         List<Row> rows;
         try {
-            rows = outbox.claim(CLAIM);
+            rows = outbox.claim(CLAIM, keys);
         } catch (RuntimeException e) {
             log.warn("보낼 표 집기 실패: {}", e.toString());
             return;
@@ -64,10 +70,6 @@ public class OutboxSender {
 
     private void sendMixpanel(List<Row> rows) {
         if (rows.isEmpty()) return;
-        if (!props.mixpanel().on()) { // 토큰을 뺐다: 넣을 때까지 미뤄 둔다
-            outbox.later(ids(rows), Duration.ofHours(1));
-            return;
-        }
         for (int i = 0; i < rows.size(); i += MixpanelClient.BATCH) {
             List<Row> batch = rows.subList(i, Math.min(rows.size(), i + MixpanelClient.BATCH));
             try {
@@ -97,13 +99,8 @@ public class OutboxSender {
     }
 
     private void sendSlack(Row row) {
-        String webhook = props.slack().webhook(row.target());
-        if (webhook.isBlank()) {
-            outbox.later(List.of(row.id()), Duration.ofHours(1));
-            return;
-        }
         try {
-            slack.post(webhook, row.payload());
+            slack.post(props.slack().webhook(row.target()), row.payload());
             outbox.sent(List.of(row.id()));
         } catch (RuntimeException e) {
             // 예외 글에는 웹훅 주소(비밀)가 들어갈 수 있어 종류만 남긴다
