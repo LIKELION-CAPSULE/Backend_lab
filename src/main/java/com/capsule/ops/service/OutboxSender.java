@@ -37,7 +37,7 @@ public class OutboxSender {
             fixedDelayString = "${capsule.ops.send-interval:PT5S}",
             initialDelayString = "${capsule.ops.send-interval:PT5S}")
     public void drain() {
-        // 보낼 수 있는 행(토큰 · 그 채널 웹훅이 있는 것)만 집는다. 보낼 수 없는 서버(예: 공용 DB를 같이 보는 로컬)가 집으면
+        // 보낼 수 있는 행(토큰 · 그 채널 이름이 있는 것)만 집는다. 보낼 수 없는 서버(예: 공용 DB를 같이 보는 로컬)가 집으면
         // 미루기만 하면서 attempts를 태워, 보낼 수 있는 서버의 전송이 늦거나 10번이면 잃는다
         List<String> keys = new ArrayList<>();
         if (props.mixpanel().on()) keys.add("MIXPANEL");
@@ -100,15 +100,17 @@ public class OutboxSender {
 
     private void sendSlack(Row row) {
         try {
-            slack.post(props.slack().webhook(row.target()), row.payload());
+            slack.post(props.slack().botToken(), props.slack().channel(row.target()), row.payload());
             outbox.sent(List.of(row.id()));
         } catch (RuntimeException e) {
-            // 예외 글에는 웹훅 주소(비밀)가 들어갈 수 있어 종류만 남긴다
+            // HTTP 예외 글에는 요청(토큰)이 섞일 수 있어 종류만. Slack의 거절 이유(not_in_channel 등)는 남긴다
             log.warn(
                     "Slack 보내기 실패 ({}, {}번째 시도): {}",
                     row.target(),
                     row.attempts(),
-                    e.getClass().getSimpleName());
+                    e instanceof SlackClient.Rejected
+                            ? e.getMessage()
+                            : e.getClass().getSimpleName());
             outbox.later(List.of(row.id()), backoff(row.attempts()));
         }
     }

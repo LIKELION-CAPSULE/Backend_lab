@@ -1,6 +1,7 @@
 package com.capsule.ops.config;
 
 import java.util.List;
+import java.util.Map;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.bind.DefaultValue;
 
@@ -25,29 +26,17 @@ public record OpsProperties(
         }
     }
 
-    /** 채널 키 → Incoming Webhook 주소 */
-    public record Slack(
-            @DefaultValue("") String alerts,
-            @DefaultValue("") String safety,
-            @DefaultValue("") String voices,
-            @DefaultValue("") String daily,
-            @DefaultValue("") String activity) {
+    /** Slack 앱 봇 토큰 하나 + 채널 키 → 채널 이름 (ADR 0060) */
+    public record Slack(@DefaultValue("") String botToken, Map<String, String> channels) {
 
-        /** 채널 키의 웹훅. 없으면 빈 값 */
-        public String webhook(String channel) {
-            String url = switch (channel) {
-                case ALERTS -> alerts;
-                case SAFETY -> safety;
-                case VOICES -> voices;
-                case DAILY -> daily;
-                case ACTIVITY -> activity;
-                default -> "";
-            };
-            return url == null ? "" : url;
+        /** 채널 키의 채널 이름. 없으면 빈 값 */
+        public String channel(String key) {
+            String name = channels == null ? null : channels.get(key);
+            return name == null ? "" : name;
         }
 
-        public boolean on(String channel) {
-            return !webhook(channel).isBlank();
+        public boolean on(String key) {
+            return botToken != null && !botToken.isBlank() && !channel(key).isBlank();
         }
     }
 
@@ -55,7 +44,7 @@ public record OpsProperties(
     public static final String SAFETY = "safety";
     public static final String VOICES = "voices";
     public static final String DAILY = "daily";
-    /** #운영-실시간: 새 가입 · 첫 대화 · 베타 정원 */
+    /** #운영-실시간: 새 가입 */
     public static final String ACTIVITY = "activity";
 
     public static final List<String> CHANNELS = List.of(ALERTS, SAFETY, VOICES, DAILY, ACTIVITY);

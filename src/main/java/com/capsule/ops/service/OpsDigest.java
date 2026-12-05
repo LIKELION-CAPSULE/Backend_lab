@@ -43,12 +43,13 @@ public class OpsDigest {
         return String.format(
                 """
                 :bar_chart: 캡슐 어제 요약 · %s · %s
-                가입 %d · 연결 %d · 답장 %d (음성 %d, 대체 대사 %d) · 메이트가 먼저 한 말 %d
+                가입 %d (첫 대화 %d) · 연결 %d · 답장 %d (음성 %d, 대체 대사 %d) · 메이트가 먼저 한 말 %d
                 연결 시간 %.1f시간 · 신고 %d
                 LLM 비용 $%.2f (실패 %d번) · 음성 실패 %d번 · 보이스 환불 %d번 · 하루 상한 도달 %d번""",
                 day,
                 OpsRecorder.appEnv(),
                 signals.day(day, "signups"),
+                signals.day(day, "first_chats"),
                 signals.day(day, "connections"),
                 messages,
                 signals.day(day, "voice_messages"),

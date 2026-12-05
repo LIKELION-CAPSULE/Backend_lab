@@ -192,6 +192,50 @@ public class LlmGateway {
         return s != null && !s.isBlank();
     }
 
+    /** 점검 호출: 결정(DECIDE) 모양이라 Jev도 받는다 */
+    private static final String PING = "{\"state\":\"ping\",\"questions\":{\"ping\":{\"instructions\":\"ping\","
+            + "\"criteria\":{\"OK\":\"ok\",\"NO\":\"no\"}}}}";
+
+    /**
+     * 서버 시작 점검 (ADR 0060): 지금 쓰는 공급자(기본 · 대체 · 용도별)마다 작은 결정 호출 한 번 → "✅/❌/⚠️ LLM 이름 (역할)" 한 줄씩.
+     * llm_usages에 남기지 않는다 (서비스 비용 · 실패가 아님)
+     */
+    public List<String> ping() {
+        LlmProperties s = props.current();
+        Map<String, String> roles = new java.util.LinkedHashMap<>();
+        roles.put(s.provider(), "기본");
+        if (present(s.fallbackProvider())) roles.merge(s.fallbackProvider(), "대체", (a, b) -> a + " · " + b);
+        new java.util.TreeMap<>(s.routes()).forEach((purpose, r) -> {
+            if (present(r.provider())) roles.merge(r.provider(), purpose.name(), (a, b) -> a + " · " + b);
+        });
+        List<String> lines = new java.util.ArrayList<>();
+        roles.forEach((name, role) -> lines.add(ping(s, name, "LLM " + name + " (" + role + ")")));
+        return lines;
+    }
+
+    private String ping(LlmProperties s, String name, String label) {
+        if ("fake".equals(name)) return "⚠️ " + label + ": 가짜 답 (CAPSULE_LLM_PROVIDER 확인)";
+        try {
+            LlmProvider p = provider(name);
+            if (!p.ready()) return "❌ " + label + ": 키 없음";
+            p.complete(
+                    new ProviderRequest(
+                            LlmPurpose.DECIDE,
+                            s.model(name, s.route(LlmPurpose.DECIDE)),
+                            List.of(new Llm.SystemBlock("ping", false)),
+                            List.of(new Llm.ChatTurn("user", PING)),
+                            200,
+                            null,
+                            null,
+                            null),
+                    null);
+            return "✅ " + label;
+        } catch (RuntimeException e) {
+            String why = String.valueOf(e.getMessage());
+            return "❌ " + label + ": " + (why.length() > 120 ? why.substring(0, 120) + "…" : why);
+        }
+    }
+
     private LlmProvider provider(String name) {
         LlmProvider p = providers.get(name);
         if (p == null) throw new IllegalStateException("모르는 LLM 공급자: " + name + " (있는 것: " + providers.keySet() + ")");
@@ -250,7 +294,8 @@ public class LlmGateway {
         try {
             // 운영 신호 (ADR 0056): 하루 비용 · 실패 셈. 실험실 · 평가 호출은 서비스 비용이 아니라 뺀다
             if (LlmContext.APP.equals(ctx.source()))
-                publisher.publishEvent(new LlmCalled(req.purpose().name(), req.model(), cost, error != null));
+                publisher.publishEvent(
+                        new LlmCalled(req.purpose().name(), req.model(), cost, error != null, provider, error));
         } catch (RuntimeException e) {
             log.debug("LLM 호출 신호 실패 (호출 결과는 그대로 씀): {}", e.toString());
         }

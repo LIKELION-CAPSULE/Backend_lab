@@ -54,7 +54,18 @@ public final class DialogueEvents {
     public record SafetyFlagged(long userId, long connectionId, String category, Instant at) {}
 
     /** LLM 호출 한 번 (비용 · 실패 셈). 용도는 CHAT · REACTION · MEMORY · DECIDE · SUMMARY … */
-    public record LlmCalled(String purpose, String model, double costUsd, boolean failed) {}
+    public record LlmCalled(
+            String purpose, String model, double costUsd, boolean failed, String provider, String error) {
+
+        public LlmCalled(String purpose, String model, double costUsd, boolean failed) {
+            this(purpose, model, costUsd, failed, null, null);
+        }
+    }
+
+    /**
+     * 서버가 뜬 뒤 공급자 점검 결과 한 줄씩 (ADR 0060). 예: "✅ LLM anthropic (기본)", "❌ LLM openai (대체): openai HTTP 401"
+     */
+    public record ProvidersChecked(java.util.List<String> lines) {}
 
     /** 음성 한 조각을 못 만듦 (공급자 오류 · 동시 요청 자리 없음) */
     public record VoiceFailed(String provider, String reason) {}
