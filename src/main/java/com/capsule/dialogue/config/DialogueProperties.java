@@ -15,6 +15,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * @param recapMax 지난 세션 흐름 카드 최대 장수
  * @param memoryAsync 기억 정리를 답장 뒤 따로 돌릴지 (false면 요청 안에서 바로)
  * @param memoryEnabled 매 턴 아는 사실을 정리할지. 끄면 새 기억을 만들지 않는다 (호출 비용 0, PM이 데모데이 뒤로 미룰 때)
+ * @param replyCandidates 답장을 후보 둘 {a, b}로 받아 코드 검사로 고를지 (ADR 0057, 출력 토큰 2배). 끄면 하나로 받고 검사는 기록만
  * @param llmBudget 명세 19·20·22: 이 안에 LLM이 못 만들면 고정 대사. 실험실은 넘었는지 표시만
  * @param inFlightWait · inFlightPoll 같은 requestId가 처리 중이면 기다리는 한도와 확인 간격 (명세 20)
  * @param messageLimit · messageLimitWindow 사용자 한 명이 window 안에 보낼 수 있는 메시지 수 (명세 20, 넘으면 429)

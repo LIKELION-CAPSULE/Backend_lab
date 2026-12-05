@@ -731,18 +731,16 @@ class DialogueTest {
     }
 
     @Test
-    void streamWaitsForBWhenAIsDroppedInsteadOfFallingBack() throws Exception {
-        // a가 존댓말(탈락)이면 화면에 안 보내고 b를 기다린다. 그 사이 7초 마감이 지나도 대체 대사로 바꾸지 않는다
-        // (12/1 배포 직후: 벌점으로도 붙잡아 화면이 빈 채 마감에 걸려 거의 매 턴 "잠깐 놓쳤어"가 나갔다)
-        String a =
-                "{\"a\":{\"expression\":\"웃음\",\"line\":\"네, 알겠습니다.\",\"narration\":\"\"},\"b\":{\"expression\":\"웃음\",";
-        String full = a + "\"line\":\"알았어.\",\"narration\":\"\"}}";
+    void streamSendsTheOnlyReplyEvenIfCheckWouldDrop() throws Exception {
+        // 후보 하나(v12): 존댓말처럼 검사(DialoguePolicy.check)에 걸리는 답도 기다리지 않고 그대로 흘리고, 최종도 그 답이다.
+        // 검사는 trace에 기록만 한다 (후보 둘을 켜면 a 탈락 때 b를 기다린다)
+        String head = "{\"expression\":\"웃음\",\"line\":\"네, 알겠습니다.\",";
+        String full = head + "\"narration\":\"\"}";
         doAnswer(invocation -> {
                     java.util.function.Consumer<String> onText = invocation.getArgument(4);
                     if (invocation.getArgument(0) != LlmPurpose.CHAT || onText == null)
                         return invocation.callRealMethod();
-                    onText.accept(a);
-                    Thread.sleep(8_000);
+                    onText.accept(head);
                     onText.accept(full);
                     return new Llm.Result(full, null, 0L, 0, "end_turn");
                 })
@@ -754,9 +752,8 @@ class DialogueTest {
 
         String body = streamed(requestId, "이거 어려워", MediaType.TEXT_EVENT_STREAM);
         assertThat(body)
-                .doesNotContain("event:reply") // a는 화면에 안 나갔다
-                .doesNotContain("알겠습니다")
-                .contains("\"content\":\"알았어.\"")
+                .contains("event:reply")
+                .contains("\"content\":\"네, 알겠습니다.\"")
                 .contains("\"fallback\":false");
     }
 

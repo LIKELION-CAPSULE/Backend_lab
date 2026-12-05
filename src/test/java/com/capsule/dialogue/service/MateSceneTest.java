@@ -124,7 +124,7 @@ class MateSceneTest {
         assertThat(MateScene.narrate(List.of(user("a"), reaction, user("b"), plain, user("c"), plain)))
                 .isTrue();
         // 지문을 안 쓰는 턴은 스키마가 지문 칸을 빈 값으로 막는다 (칸을 빼면 모델이 지문을 말 칸에 밀어 넣었다, v5 1차 실제 키)
-        // 답장 스키마는 후보 둘 {a, b} (ADR 0057): 안쪽은 하나짜리와 같은 모양. 반응은 하나(2인자)
+        // reply-candidates를 켜면 답장 스키마는 후보 둘 {a, b} (ADR 0057): 안쪽은 하나짜리와 같은 모양. 반응은 하나(2인자)
         var two = MateScene.schema(CHAERIN, true, true);
         assertThat(two.path("properties").propertyNames()).containsExactly("a", "b");
         assertThat(two.path("properties").path("a")).isEqualTo(MateScene.schema(CHAERIN, true));

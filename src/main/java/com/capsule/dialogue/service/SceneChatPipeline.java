@@ -85,7 +85,8 @@ public class SceneChatPipeline {
         MateScene.Reply parsed = cands.get(0);
         // 대사가 없는 답(표정 · 지문만)은 실패로: 서비스가 대체 대사로 넘긴다 (칸 이름이 화면 · 음성으로 나가지 않게)
         if (parsed.line().isBlank()) throw new IllegalStateException("메이트 답에 대사가 없음: " + r.text());
-        // 후보 둘 (v10, ADR 0057): a가 기본, 코드 검사(되묻기 · 겹침 · 존댓말 탈락, 말끝 · 말버릇 · 조언 벌점)로 b가 뚜렷이 나으면 b.
+        // 검사 결과는 trace에 남긴다. reply-candidates를 켰을 때(후보 둘, ADR 0057): a가 기본,
+        // 코드 검사(되묻기 · 겹침 · 존댓말 탈락, 말끝 · 말버릇 · 조언 벌점)로 b가 뚜렷이 나으면 b.
         // 스트리밍(28)에서 a가 이미 화면 · 음성으로 나갔으면(shown) a로 간다 — 나간 글은 못 바꾼다 (DialogueService.streamed가 a 통과 뒤에만 흘림)
         DialoguePolicy.Check check = check(in, parsed.line());
         boolean shown = onText instanceof Llm.TextSink sink && sink.shown();

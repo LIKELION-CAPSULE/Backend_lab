@@ -178,7 +178,7 @@ public final class MateScene {
         return List.of(reply(r));
     }
 
-    /** 답장 스키마: 후보 둘 {a, b} (ADR 0057). 코드가 검사해 하나를 고른다. 반응(19)은 하나(2인자) */
+    /** 답장 스키마: two면 후보 둘 {a, b}(ADR 0057, 코드가 검사해 하나를 고른다), 아니면 하나. 반응(19)은 하나(2인자) */
     public static JsonNode schema(CharacterContent c, boolean withNarration, boolean two) {
         JsonNode one = schema(c, withNarration);
         if (!two) return one;
