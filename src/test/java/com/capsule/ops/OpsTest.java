@@ -3,6 +3,7 @@ package com.capsule.ops;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.capsule.TestcontainersConfiguration;
+import com.capsule.dialogue.api.DialogueEvents.LlmCalled;
 import com.capsule.dialogue.api.DialogueEvents.MessageAnswered;
 import com.capsule.dialogue.api.DialogueEvents.MessageReported;
 import com.capsule.ops.config.OpsProperties;
@@ -25,9 +26,7 @@ import org.springframework.test.context.ActiveProfiles;
 @SpringBootTest(
         properties = {
             "capsule.ops.mixpanel.token=test-token",
-            "capsule.ops.slack.alerts=http://127.0.0.1:9/alerts",
-            "capsule.ops.slack.voices=http://127.0.0.1:9/voices",
-            "capsule.ops.slack.activity=http://127.0.0.1:9/activity",
+            "capsule.ops.slack.bot-token=xoxb-test", // 채널 이름은 application.yml 기본값
             "capsule.ops.send-interval=PT1H", // 배치가 테스트 도중 집지 않게
             "capsule.ops.async=false" // 셈 · 알림을 그 자리에서 (운영은 커밋 뒤 따로)
         })
@@ -53,8 +52,15 @@ class OpsTest {
     @Autowired
     org.springframework.transaction.support.TransactionTemplate transactions;
 
+    /** 서버 시작 점검(ProviderCheck)은 따로 돌아 '서버가 떴습니다'를 늦게 쌓는다: 첫 테스트 전에 그것까지 기다렸다 지운다 */
+    static boolean started;
+
     @BeforeEach
-    void clean() {
+    void clean() throws InterruptedException {
+        for (int i = 0; i < 100 && !started; i++) {
+            started = !slackTexts("alerts").isEmpty();
+            if (!started) Thread.sleep(50);
+        }
         jdbc.update("DELETE FROM ops_outbox");
         redis.delete(redis.keys("ops:*"));
     }
@@ -102,8 +108,8 @@ class OpsTest {
     }
 
     @Test
-    void signupsFirstChatsAndTheBetaCapGoToActivity() {
-        // analytics.md #운영-실시간: 새 가입마다 · 새 가입자의 첫 대화 한 번 · 정원 90% 한 번
+    void signupsGoToActivityTheBetaCapToAlertsAndFirstChatsAreCounted() {
+        // #운영-실시간은 새 가입만. 정원 90%는 #장애에 한 번, 새 가입자의 첫 대화는 어제 요약용 셈에 한 번 (ADR 0060)
         signals.signedUp(41, "KAKAO", () -> 899, 1000);
         signals.signedUp(42, "EMAIL", () -> 900, 1000);
         signals.signedUp(43, "EMAIL", () -> 950, 1000); // 90% 알림은 이미 보냄
@@ -111,15 +117,31 @@ class OpsTest {
                 41, 70, 4, "BASIC", "TEXT", false, false, false, 0, "v9", 12, 2, 1500, Instant.now());
         events.publishEvent(first);
         events.publishEvent(first); // 둘째 답장부터는 안 옴
-        events.publishEvent(answered(false, 0)); // 이 알림을 켜기 전 가입자(7)는 안 옴
+        events.publishEvent(answered(false, 0)); // 7일 안에 가입하지 않은 사용자(7)는 안 셈
 
         assertThat(slackTexts("activity"))
                 .containsExactly(
                         ":tada: 새 가입 · 카카오 · 오늘 1번째 · 전체 899 / 1000명 (사용자 41)",
                         ":tada: 새 가입 · 이메일 · 오늘 2번째 · 전체 900 / 1000명 (사용자 42)",
-                        ":warning: 베타 정원의 90%: 900 / 1000명",
-                        ":tada: 새 가입 · 이메일 · 오늘 3번째 · 전체 950 / 1000명 (사용자 43)",
-                        ":speech_balloon: 첫 대화 · 사용자 41 · 메이트 4 · 가입 0분 뒤");
+                        ":tada: 새 가입 · 이메일 · 오늘 3번째 · 전체 950 / 1000명 (사용자 43)");
+        assertThat(slackTexts("alerts")).containsExactly(":warning: 베타 정원의 90%: 900 / 1000명");
+        assertThat(signals.day(java.time.LocalDate.now(java.time.ZoneId.of("Asia/Seoul")), "first_chats"))
+                .isEqualTo(1);
+    }
+
+    @Test
+    void providerFailuresAlertOncePerCause() {
+        // 원인을 나눌 수 있는 실패만, 공급자 · 원인마다 한 번 (ADR 0060)
+        events.publishEvent(new LlmCalled("CHAT", "m", 0, true, "anthropic", "anthropic HTTP 401: invalid x-api-key"));
+        events.publishEvent(new LlmCalled("CHAT", "m", 0, true, "anthropic", "anthropic HTTP 401: invalid x-api-key"));
+        events.publishEvent(new LlmCalled(
+                "MEMORY", "m", 0, true, "anthropic", "anthropic HTTP 400: Your credit balance is too low"));
+        events.publishEvent(new LlmCalled("CHAT", "m", 0, true, "openai", "openai 응답 시간 초과")); // 원인 모름: 급증 알림 몫
+
+        assertThat(slackTexts("alerts"))
+                .containsExactly(
+                        ":x: LLM 공급자 오류 · anthropic · 키 무효 · 권한 없음 (HTTP 401) · 용도 CHAT (같은 원인은 30분 동안 다시 안 보냄)",
+                        ":x: LLM 공급자 오류 · anthropic · 잔액 부족 (HTTP 400) · 용도 MEMORY (같은 원인은 30분 동안 다시 안 보냄)");
     }
 
     @Test
@@ -155,15 +177,15 @@ class OpsTest {
         return jdbc.queryForList("SELECT target FROM ops_outbox WHERE sink = 'SLACK' ORDER BY id", String.class);
     }
 
-    /** 이 테스트 설정(토큰 + alerts · voices · activity 웹훅)의 서버가 보낼 수 있는 행 */
+    /** 이 테스트 설정(Mixpanel 토큰 + 봇 토큰)의 서버가 보낼 수 있는 행 (여기서 쓰는 채널만) */
     static final List<String> ALL = List.of("MIXPANEL", "SLACK:alerts", "SLACK:voices", "SLACK:activity");
 
     @Test
     void claimLeasesRowsAndRetryWaits() {
         events.publishEvent(answered(false, 0));
-        // 토큰 · 웹훅이 없는 서버(로컬 기본값으로 공용 DB를 같이 볼 때)는 보낼 표를 건드리지 않는다
-        OpsProperties off =
-                new OpsProperties(new OpsProperties.Mixpanel("", ""), new OpsProperties.Slack("", "", "", "", ""), 30);
+        // 토큰 · 채널이 없는 서버(로컬 기본값으로 공용 DB를 같이 볼 때)는 보낼 표를 건드리지 않는다
+        OpsProperties off = new OpsProperties(
+                new OpsProperties.Mixpanel("", ""), new OpsProperties.Slack("", java.util.Map.of()), 30);
         new OutboxSender(outbox, null, null, off).drain();
         assertThat(outbox.claim(10, List.of("SLACK:alerts"))).isEmpty(); // 보낼 수 없는 행은 집지 않는다
         List<OutboxRepository.Row> first = outbox.claim(10, ALL);

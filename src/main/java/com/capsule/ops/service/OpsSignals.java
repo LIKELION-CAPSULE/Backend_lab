@@ -152,56 +152,45 @@ public class OpsSignals {
         return v == null ? 0 : Long.parseLong(v);
     }
 
-    /** 첫 대화 알림을 기다리는 새 가입자 (가입 7일 안만: 이 알림을 켜기 전 가입자에게 한꺼번에 오지 않게) */
+    /** 첫 대화를 기다리는 새 가입자 (가입 7일 안만 센다) */
     private static final Duration NEW_USER = Duration.ofDays(7);
 
     /**
-     * 새 가입 (#운영-실시간, analytics.md): 오늘 몇 번째 · 전체 / 정원. 정원 90% · 100%에 닿으면 한 번씩.
+     * 새 가입: #운영-실시간에 오늘 몇 번째 · 전체 / 정원. 정원 90% · 100%에 닿으면 #장애에 한 번씩 (가입이 막히는 일, ADR 0060).
      * 전체 수는 커밋 뒤 따로 센다 (가입 트랜잭션에서 DB를 더 읽지 않게)
      */
     public void signedUp(long userId, String method, java.util.function.LongSupplier activeUsers, long cap) {
         later(() -> {
             long today = add("signups", 1);
             redis.opsForValue().set(newUserKey(userId), Long.toString(clock.millis()), NEW_USER);
-            if (!props.slack().on(OpsProperties.ACTIVITY)) return;
+            boolean capWatched = cap > 0 && props.slack().on(OpsProperties.ALERTS);
+            if (!props.slack().on(OpsProperties.ACTIVITY) && !capWatched) return;
             long total = activeUsers.getAsLong();
             post(
                     OpsProperties.ACTIVITY,
                     ":tada: 새 가입 · " + ("KAKAO".equals(method) ? "카카오" : "이메일") + " · 오늘 " + today + "번째 · 전체 " + total
                             + (cap > 0 ? " / " + cap : "") + "명 (사용자 " + userId + ")");
-            if (cap <= 0) return;
+            if (!capWatched) return;
             if (total >= cap)
                 once(
-                        OpsProperties.ACTIVITY,
+                        OpsProperties.ALERTS,
                         "beta-full:" + cap,
                         Duration.ofDays(30),
                         ":no_entry: 베타 정원 " + cap + "명이 찼습니다. 새 가입은 403 BETA_FULL (늘리려면 CAPSULE_BETA_MAX_USERS)");
             else if (total * 10 >= cap * 9)
                 once(
-                        OpsProperties.ACTIVITY,
+                        OpsProperties.ALERTS,
                         "beta-90:" + cap,
                         Duration.ofDays(30),
                         ":warning: 베타 정원의 90%: " + total + " / " + cap + "명");
         });
     }
 
-    /** 답장 하나 (#운영-실시간): 7일 안에 가입한 사용자의 첫 답장이면 한 번 */
-    public void answered(long userId, long mateId) {
-        if (!props.slack().on(OpsProperties.ACTIVITY)) return;
+    /** 답장 하나: 7일 안에 가입한 사용자의 첫 답장이면 오늘 '첫 대화'에 하나 (어제 요약에 나옴) */
+    public void answered(long userId) {
         later(() -> {
-            String joined = redis.opsForValue().getAndDelete(newUserKey(userId));
-            if (joined == null) return;
-            long minutes = (clock.millis() - Long.parseLong(joined)) / 60_000;
-            post(
-                    OpsProperties.ACTIVITY,
-                    ":speech_balloon: 첫 대화 · 사용자 " + userId + " · 메이트 " + mateId + " · 가입 " + ago(minutes) + " 뒤");
+            if (redis.opsForValue().getAndDelete(newUserKey(userId)) != null) add("first_chats", 1);
         });
-    }
-
-    private static String ago(long minutes) {
-        if (minutes < 60) return minutes + "분";
-        if (minutes < 60 * 24) return minutes / 60 + "시간";
-        return minutes / (60 * 24) + "일";
     }
 
     private static String newUserKey(long userId) {
@@ -232,6 +221,38 @@ public class OpsSignals {
             for (StackTraceElement f : t.getStackTrace())
                 if (f.getClassName().startsWith("com.capsule.")) return f.getFileName() + ":" + f.getLineNumber();
         return "?";
+    }
+
+    private static final java.util.regex.Pattern HTTP_STATUS = java.util.regex.Pattern.compile(" HTTP (\\d{3})");
+
+    /**
+     * LLM 공급자 계정 · 상태 문제 (#장애, ADR 0060): 공급자 · 원인마다 처음 한 번, 30분 쉼.
+     * 원인을 못 나누는 실패(시간 초과 · 형식 오류 · 거절)는 대체 대사 급증이 잡는다
+     */
+    public void providerError(String provider, String purpose, String error) {
+        String cause = cause(error);
+        if (cause == null) return;
+        alertOnce(
+                OpsProperties.ALERTS,
+                "provider:" + provider + ":" + cause,
+                COOLDOWN,
+                ":x: LLM 공급자 오류 · " + provider + " · " + cause + " · 용도 " + purpose + " (같은 원인은 30분 동안 다시 안 보냄)");
+    }
+
+    /** LlmCallException 글("anthropic HTTP 401: …" · "openai 연결 실패: …")에서 원인. 못 나누면 null */
+    static String cause(String error) {
+        if (error == null) return null;
+        var m = HTTP_STATUS.matcher(error);
+        if (m.find()) {
+            int s = Integer.parseInt(m.group(1));
+            // Anthropic은 크레딧 소진을 400 "Your credit balance is too low"로 준다
+            if (s == 402 || error.contains("credit balance")) return "잔액 부족 (HTTP " + s + ")";
+            if (s == 401 || s == 403) return "키 무효 · 권한 없음 (HTTP " + s + ")";
+            if (s == 429) return "요청 한도 초과 (HTTP 429)";
+            if (s >= 500) return "공급자 장애 (HTTP " + s + ")";
+            return null;
+        }
+        return error.contains("연결 실패") ? "연결 실패" : null;
     }
 
     /** 경로의 숫자 · UUID는 {id}로 (같은 종류로 묶고, 사용자 id가 길게 남지 않게) */
@@ -279,7 +300,7 @@ public class OpsSignals {
         return "ops:day:" + day + ":" + metric;
     }
 
-    /** 채널에 알림 한 줄 (웹훅이 비면 안 보냄) */
+    /** 채널에 알림 한 줄 (봇 토큰 · 채널 이름이 비면 안 보냄) */
     public void alert(String channel, String text) {
         if (!props.slack().on(channel)) return;
         later(() -> outbox.add("SLACK", channel, com.capsule.ops.client.SlackClient.payload(text)));

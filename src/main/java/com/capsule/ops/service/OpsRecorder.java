@@ -23,7 +23,6 @@ import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Service;
 
@@ -86,7 +85,7 @@ public class OpsRecorder {
         }
         signals.addToday("messages", 1);
         signals.total("messages"); // 대체 대사 비율의 분모
-        signals.answered(e.userId(), e.mateId()); // 새 가입자의 첫 대화면 #운영-실시간
+        signals.answered(e.userId()); // 새 가입자의 첫 대화면 오늘 셈에
         if (e.voice()) signals.addToday("voice_messages", 1);
         if (e.fallback()) {
             signals.addToday("fallbacks", 1);
@@ -158,6 +157,7 @@ public class OpsRecorder {
     @EventListener
     public void on(LlmCalled e) {
         signals.addCost(Math.round(e.costUsd() * 1_000_000), e.failed());
+        if (e.failed() && e.provider() != null) signals.providerError(e.provider(), e.purpose(), e.error());
     }
 
     @EventListener
@@ -189,10 +189,12 @@ public class OpsRecorder {
         signals.addToday("chat_limits", 1);
     }
 
-    /** 배포 알림: 서버가 뜰 때 커밋 · 환경 */
-    @EventListener(ApplicationReadyEvent.class)
-    public void started() {
-        signals.alert(OpsProperties.ALERTS, ":rocket: 서버가 떴습니다 · " + appEnv() + " · " + appVersion());
+    /** 배포 알림: 서버가 뜬 뒤 공급자 점검(dialogue)이 끝나면 커밋 · 환경 + 점검 결과 (ADR 0060) */
+    @EventListener
+    public void on(com.capsule.dialogue.api.DialogueEvents.ProvidersChecked e) {
+        signals.alert(
+                OpsProperties.ALERTS,
+                ":rocket: 서버가 떴습니다 · " + appEnv() + " · " + appVersion() + "\n" + String.join("\n", e.lines()));
     }
 
     /** Mixpanel 한 줄 (토큰이 비면 쌓지 않음) */
