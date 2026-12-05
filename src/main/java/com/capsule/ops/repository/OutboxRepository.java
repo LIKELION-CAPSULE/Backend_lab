@@ -76,8 +76,12 @@ public class OutboxRepository {
                 .update();
     }
 
-    /** 보낼 때가 된 행을 오래된 것부터 limit개 집는다 (빌림: 다음 시도를 LEASE 뒤로) */
-    public List<Row> claim(int limit) {
+    /**
+     * 보낼 때가 된 행 중 keys 것만 오래된 것부터 limit개 집는다 (빌림: 다음 시도를 LEASE 뒤로).
+     * key는 `MIXPANEL` · `SLACK:<채널>`처럼 sink에 target을 붙인 것: 이 서버가 보낼 수 있는 행만 집는다
+     */
+    public List<Row> claim(int limit, List<String> keys) {
+        if (keys.isEmpty()) return List.of();
         return jdbc
                 .sql("""
                         UPDATE ops_outbox o
@@ -85,10 +89,12 @@ public class OutboxRepository {
                                next_attempt_at = now() + make_interval(secs => :lease)
                          WHERE o.id IN (SELECT id FROM ops_outbox
                                          WHERE sent_at IS NULL AND next_attempt_at <= now() AND attempts < :max
+                                           AND concat_ws(':', sink, target) IN (:keys)
                                          ORDER BY id LIMIT :limit FOR UPDATE SKIP LOCKED)
                         RETURNING o.id, o.sink, o.target, o.payload::text AS payload, o.attempts""")
                 .param("lease", LEASE.toSeconds())
                 .param("max", MAX_ATTEMPTS)
+                .param("keys", keys)
                 .param("limit", limit)
                 .query((rs, n) -> new Row(
                         rs.getLong("id"),
