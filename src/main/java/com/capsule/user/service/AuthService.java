@@ -3,6 +3,7 @@ package com.capsule.user.service;
 import com.capsule.common.error.ApiException;
 import com.capsule.common.error.CommonErrorCode;
 import com.capsule.common.ratelimit.RateLimiter;
+import com.capsule.credit.api.CreditCommands;
 import com.capsule.user.api.UserSignedUpEvent;
 import com.capsule.user.client.EmailSender;
 import com.capsule.user.client.KakaoClient;
@@ -15,6 +16,7 @@ import com.capsule.user.dto.KakaoSignupRequest;
 import com.capsule.user.dto.Login;
 import com.capsule.user.dto.SignupRequest;
 import com.capsule.user.dto.TermVersion;
+import com.capsule.user.repository.AlertRequestRepository;
 import com.capsule.user.repository.TermsRepository;
 import com.capsule.user.repository.UserRepository;
 import java.nio.charset.StandardCharsets;
@@ -55,6 +57,8 @@ public class AuthService {
     private static final int BCRYPT_MAX_BYTES = 72; // 넘으면 BCryptPasswordEncoder가 예외를 던진다
     private static final String KAKAO = "KAKAO";
     private static final SecureRandom RANDOM = new SecureRandom();
+    /** 출시 알림(45)을 신청한 이메일로 가입하면 주는 운영 지급분 (PM 12/4). 카카오 가입은 이메일을 받지 않아 해당 없음 */
+    private static final int WAITLIST_BONUS = 1500;
 
     private final UserRepository users;
     private final TermsRepository terms;
@@ -69,6 +73,8 @@ public class AuthService {
     private final LoginGuard loginGuard;
     private final MailLimits mailLimits;
     private final org.springframework.context.ApplicationEventPublisher events;
+    private final AlertRequestRepository waitlist;
+    private final CreditCommands credits;
 
     /** 없는 이메일 · 비밀번호 없는 계정도 비밀번호 비교 시간을 쓰게 (응답 시간으로 가입 여부를 알 수 없게, api.md 5) */
     private volatile String dummyHash;
@@ -166,6 +172,9 @@ public class AuthService {
         }
         terms.recordAgreements(user.getId(), agreed);
         users.insertSignupDevice(deviceHash, user.getId());
+        if (waitlist.claimWaitlist(email) > 0) {
+            credits.grantBusiness(user.getId(), WAITLIST_BONUS, "사전신청 이메일로 가입", "자동");
+        }
         redis.delete(verifiedKey);
         events.publishEvent(new UserSignedUpEvent(user.getId(), "EMAIL", now)); // 운영 신호 (ADR 0056)
         return new Login(user.getId(), true, true);

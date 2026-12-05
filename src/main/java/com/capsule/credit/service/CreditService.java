@@ -107,6 +107,7 @@ public class CreditService implements CreditQuery, CreditCommands {
      * 운영 지급 (ADR 0049, 관리용 API). 사라지지 않는 지급 건 + 내역 + 기록(credit_business_grants)을 한 트랜잭션으로.
      * 없는 사용자면 FK 위반(DataIntegrityViolationException)으로 전부 되돌린다
      */
+    @Override
     public Credits grantBusiness(long userId, int amount, String reason, String grantedBy) {
         Instant now = Instant.now(clock);
         List<CreditGrant> open = refresh(userId, now);

@@ -41,6 +41,20 @@ class AlertRequestApiTest extends UserApiTestSupport {
     }
 
     @Test
+    void waitlistEmailSignupGetsBusinessCreditOnce() throws Exception {
+        String email = uniqueEmail();
+        jdbc.update("INSERT INTO beta_waitlist (email) VALUES (?)", email);
+        signedUp(email);
+        signedUp(uniqueEmail()); // 신청 안 한 이메일은 없음
+
+        String sql = "SELECT coalesce(sum(b.amount), 0) FROM credit_business_grants b JOIN users u ON u.id = b.user_id"
+                + " WHERE u.email = ?";
+        assertThat(jdbc.queryForObject(sql, Integer.class, email)).isEqualTo(1500);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM beta_waitlist WHERE email = ?", Integer.class, email))
+                .isZero(); // 한 번 받으면 신청 행이 없어져 탈퇴 뒤 재가입으로 또 받지 않는다
+    }
+
+    @Test
     void waitlistLimitsByTheHopTheProxyAppended() throws Exception {
         // Railway 프록시 뒤: X-Forwarded-For 맨 오른쪽(프록시가 붙인 값)으로 센다. 앞쪽을 바꿔도 같은 사람
         String real = "172.16." + (int) (Math.random() * 250) + "." + (int) (Math.random() * 250);
