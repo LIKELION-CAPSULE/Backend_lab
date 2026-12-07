@@ -229,7 +229,7 @@ public class LlmGateway {
                             null,
                             null),
                     null);
-            return "✅ " + label;
+            return "✅ " + label + p.note();
         } catch (RuntimeException e) {
             String why = String.valueOf(e.getMessage());
             return "❌ " + label + ": " + (why.length() > 120 ? why.substring(0, 120) + "…" : why);

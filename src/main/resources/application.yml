@@ -38,6 +38,7 @@ capsule:
     anthropic:
       base-url: https://api.anthropic.com
       api-key: ${ANTHROPIC_API_KEY:}
+      backup-api-key: ${ANTHROPIC_BACKUP_API_KEY:} # 기본 키가 크레딧 부족 · 인증 오류로 막히면 바꿔 쓰는 키 (비우면 없음)
       version: "2023-06-01"
       models: { fast: claude-haiku-5-5, smart: claude-sonnet-5-5, judge: claude-opus-5-5 }
       # 모델별 생각 설정 (#92). 5.5는 설정이 없으면 스스로 생각하고 그 토큰이 max-tokens에서 빠져, 짧은 한도(REACTION 150 · CHAT 400)에서 빈 답이 난다

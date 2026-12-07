@@ -52,7 +52,7 @@ class ElevenLabsTtsClientTest {
 
     ElevenLabsTtsClient client(String model) {
         String base = "http://127.0.0.1:" + server.getAddress().getPort();
-        LlmProperties.Provider none = new LlmProperties.Provider(base, "", null, Map.of(), null, null);
+        LlmProperties.Provider none = new LlmProperties.Provider(base, "", null, Map.of(), null, null, null);
         LlmProperties llm = new LlmProperties(
                 "fake",
                 null,
