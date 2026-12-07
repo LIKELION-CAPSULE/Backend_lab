@@ -41,6 +41,7 @@ public record LlmProperties(
      * @param version Anthropic API 버전 헤더
      * @param reasoningEffort OpenAI 추론 모델의 reasoning_effort. 비우면 보내지 않는다
      * @param thinking Anthropic 모델 이름 → 생각 설정 (#92). 없는 모델에는 보내지 않는다(모델 기본값)
+     * @param backupApiKey 예비 키 (Anthropic만). 기본 키가 크레딧 부족 · 인증 오류로 막히면 이 키로 바꿔 계속 쓴다. 비우면 없음
      */
     public record Provider(
             String baseUrl,
@@ -48,9 +49,14 @@ public record LlmProperties(
             String version,
             Map<String, String> models,
             String reasoningEffort,
-            Map<String, Thinking> thinking) {
+            Map<String, Thinking> thinking,
+            String backupApiKey) {
         public boolean hasKey() {
             return apiKey != null && !apiKey.isBlank();
+        }
+
+        public boolean hasBackupKey() {
+            return backupApiKey != null && !backupApiKey.isBlank();
         }
 
         /** 이 모델의 생각 설정. 없으면 null */

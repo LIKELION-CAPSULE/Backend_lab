@@ -30,6 +30,10 @@ class LlmProviderTest {
     int status = 200;
     String contentType = "application/json";
     String responseBody;
+    String blockedKey; // 이 키로 온 요청은 크레딧 부족 400
+
+    static final String CREDIT_LOW = "{\"type\":\"error\",\"error\":{\"type\":\"invalid_request_error\","
+            + "\"message\":\"Your credit balance is too low to access the Anthropic API.\"}}";
 
     @BeforeEach
     void start() throws IOException {
@@ -38,9 +42,11 @@ class LlmProviderTest {
             requestPath = exchange.getRequestURI().getPath();
             requestHeaders = exchange.getRequestHeaders();
             requestBody = LlmJson.tree(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
-            byte[] out = responseBody.getBytes(StandardCharsets.UTF_8);
-            exchange.getResponseHeaders().set("Content-Type", contentType);
-            exchange.sendResponseHeaders(status, out.length);
+            boolean blocked = blockedKey != null
+                    && blockedKey.equals(exchange.getRequestHeaders().getFirst("x-api-key"));
+            byte[] out = (blocked ? CREDIT_LOW : responseBody).getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().set("Content-Type", blocked ? "application/json" : contentType);
+            exchange.sendResponseHeaders(blocked ? 400 : status, out.length);
             try (OutputStream os = exchange.getResponseBody()) {
                 os.write(out);
             }
@@ -54,6 +60,10 @@ class LlmProviderTest {
     }
 
     LlmProperties props() {
+        return props(null);
+    }
+
+    LlmProperties props(String anthropicBackupKey) {
         String base = "http://127.0.0.1:" + server.getAddress().getPort();
         return new LlmProperties(
                 "anthropic",
@@ -63,9 +73,9 @@ class LlmProviderTest {
                 0,
                 Duration.ofMillis(300),
                 false,
-                new LlmProperties.Provider(base, "test-key", "2023-06-01", Map.of(), null, null),
-                new LlmProperties.Provider(base + "/v1", "test-key", null, Map.of(), "minimal", null),
-                new LlmProperties.Provider(base, "test-key", null, Map.of(), null, null),
+                new LlmProperties.Provider(base, "test-key", "2023-06-01", Map.of(), null, null, anthropicBackupKey),
+                new LlmProperties.Provider(base + "/v1", "test-key", null, Map.of(), "minimal", null, null),
+                new LlmProperties.Provider(base, "test-key", null, Map.of(), null, null, null),
                 Map.of(),
                 Map.of(),
                 new LlmProperties.Lab(false, "", 1));
@@ -297,6 +307,38 @@ class LlmProviderTest {
         assertThatThrownBy(() -> new AnthropicProvider(props()).complete(request(null), null))
                 .isInstanceOfSatisfying(
                         LlmCallException.class, e -> assertThat(e.retryable()).isFalse());
+    }
+
+    /** 기본 키가 크레딧 부족이면 같은 요청을 예비 키로 보내고, 그 뒤로는 예비 키만 쓴다 */
+    @Test
+    void anthropicSwitchesToBackupKeyWhenCreditRunsOut() {
+        responseBody = """
+                {"content":[{"type":"text","text":"응"}],"stop_reason":"end_turn",
+                 "usage":{"input_tokens":5,"output_tokens":1}}""";
+        blockedKey = "test-key";
+        AnthropicProvider provider = new AnthropicProvider(props("backup-key"));
+        assertThat(provider.note()).isEqualTo(" · 예비 키 있음");
+
+        assertThat(provider.complete(request(null), null).text()).isEqualTo("응");
+        assertThat(requestHeaders.get("X-api-key")).containsExactly("backup-key");
+        assertThat(provider.note()).contains("예비 키로 도는 중");
+
+        blockedKey = null; // 기본 키가 다시 살아도 서버가 다시 뜰 때까지 예비 키
+        provider.complete(request(null), null);
+        assertThat(requestHeaders.get("X-api-key")).containsExactly("backup-key");
+
+        // 예비 키가 없으면 그대로 실패 (게이트웨이가 대체 공급자로)
+        blockedKey = "test-key";
+        assertThatThrownBy(() -> new AnthropicProvider(props()).complete(request(null), null))
+                .isInstanceOfSatisfying(
+                        LlmCallException.class, e -> assertThat(e.status()).isEqualTo(400));
+        // 키와 상관없는 400은 예비 키로 넘기지 않는다
+        blockedKey = null;
+        status = 400;
+        responseBody = "{\"type\":\"error\",\"error\":{\"type\":\"invalid_request_error\",\"message\":\"bad\"}}";
+        assertThatThrownBy(() -> new AnthropicProvider(props("backup-key")).complete(request(null), null))
+                .isInstanceOf(LlmCallException.class);
+        assertThat(requestHeaders.get("X-api-key")).containsExactly("test-key");
     }
 
     // --- OpenAI ---

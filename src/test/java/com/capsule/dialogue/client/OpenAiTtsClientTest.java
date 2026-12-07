@@ -62,9 +62,9 @@ class OpenAiTtsClientTest {
                 0,
                 Duration.ofMillis(300),
                 false,
-                new LlmProperties.Provider(base, "", null, Map.of(), null, null),
-                new LlmProperties.Provider(base, "test-key", null, Map.of(), "minimal", null),
-                new LlmProperties.Provider(base, "", null, Map.of(), null, null),
+                new LlmProperties.Provider(base, "", null, Map.of(), null, null, null),
+                new LlmProperties.Provider(base, "test-key", null, Map.of(), "minimal", null, null),
+                new LlmProperties.Provider(base, "", null, Map.of(), null, null, null),
                 Map.of(),
                 Map.of(),
                 new LlmProperties.Lab(false, "", 1));

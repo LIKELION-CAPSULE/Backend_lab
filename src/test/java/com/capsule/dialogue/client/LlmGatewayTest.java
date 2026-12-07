@@ -73,9 +73,9 @@ class LlmGatewayTest {
                 Duration.ofMillis(300),
                 logContent,
                 new LlmProperties.Provider(
-                        "", "k", "v", Map.of("smart", "claude-x"), null, Map.of("claude-x", THINKING)),
-                new LlmProperties.Provider("", "k", null, Map.of("smart", "gpt-x"), "minimal", null),
-                new LlmProperties.Provider("", "k", null, Map.of("smart", "jev-x"), null, null),
+                        "", "k", "v", Map.of("smart", "claude-x"), null, Map.of("claude-x", THINKING), null),
+                new LlmProperties.Provider("", "k", null, Map.of("smart", "gpt-x"), "minimal", null, null),
+                new LlmProperties.Provider("", "k", null, Map.of("smart", "jev-x"), null, null, null),
                 Map.of(
                         LlmPurpose.CHAT,
                         new LlmProperties.Route("smart", 100, null, null),
@@ -136,9 +136,9 @@ class LlmGatewayTest {
                     1,
                     Duration.ofMillis(300),
                     false,
-                    new LlmProperties.Provider("", "k", "v", Map.of("smart", "claude-x"), null, null),
-                    new LlmProperties.Provider("", openaiKey, null, Map.of("smart", "gpt-x"), "minimal", null),
-                    new LlmProperties.Provider("", "k", null, Map.of("smart", "jev-x"), null, null),
+                    new LlmProperties.Provider("", "k", "v", Map.of("smart", "claude-x"), null, null, null),
+                    new LlmProperties.Provider("", openaiKey, null, Map.of("smart", "gpt-x"), "minimal", null, null),
+                    new LlmProperties.Provider("", "k", null, Map.of("smart", "jev-x"), null, null, null),
                     all,
                     Map.of(),
                     new LlmProperties.Lab(false, "", 1));
